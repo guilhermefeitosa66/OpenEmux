@@ -322,6 +322,24 @@ class TheBiosTests(unittest.TestCase):
         self.assertEqual(save_backup._core_system_files(self.roms, "PS2"), [])
 
 
+class TheMemoryCardTests(unittest.TestCase):
+    """pcsx2's memory cards are one shared set in the save history."""
+
+    def test_the_memory_cards_are_a_shared_set(self):
+        from openemux.core import save_history
+
+        with TemporaryDirectory() as tmp:
+            games = Path(tmp) / "PS2"
+            cards = games / "pcsx2" / "memcards"
+            cards.mkdir(parents=True)
+            for name in ("Mcd001.ps2", "Mcd002.ps2", "Game.ps2"):
+                (cards / name).write_bytes(b"x")
+            game, shared = save_history.save_sets_for_rom(games / "Game.iso", "PS2")
+            self.assertEqual(shared.kind, save_history.KIND_SHARED)
+            self.assertEqual(sorted(shared.files()), ["Game.ps2", "Mcd001.ps2", "Mcd002.ps2"])
+            self.assertEqual(game.files(), {})
+
+
 class TheLaunchTests(unittest.TestCase):
     def setUp(self):
         self._dir = TemporaryDirectory()

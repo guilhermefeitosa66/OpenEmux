@@ -32165,7 +32165,8 @@ on the "Hidden" page and nowhere else.
   2. Open the in-game bar, save a state, quit and load it from the game's details.
   3. Save in the game (memory card), quit, launch again and load that save.
 - **Expected:** 1: the game runs and every control answers. 2: the state loads where it was saved.
-  3: the memory card save is there. Each launch's `override` in `~/.openemux/runtime/` has
+  3: the memory card save is there, and the game's save history lists a copy of the memory cards
+  (`PS2/pcsx2/memcards/`). Each launch's `override` in `~/.openemux/runtime/` has
   `video_driver = "glcore"` and its core options `pcsx2_renderer = "OpenGL"`.
 - **Check:** human only; the launch is `tests/test_ps2.py` (`TheLaunchTests`).
 
