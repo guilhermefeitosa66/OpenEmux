@@ -171,14 +171,23 @@ class StatisticsPage:
             self.switch.append(toggle)
             self.toggles[period] = toggle
 
-        self.total = Gtk.Label(css_classes=["title-1"], wrap=True, justify=Gtk.Justification.CENTER)
-        self.played = Gtk.Label(css_classes=["dim-label"], wrap=True, justify=Gtk.Justification.CENTER)
+        # WORD_CHAR: one long word, as in Tamil, may not set the page's width.
+        self.total = Gtk.Label(
+            css_classes=["title-1"], wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+            justify=Gtk.Justification.CENTER,
+        )
+        self.played = Gtk.Label(
+            css_classes=["dim-label"], wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+            justify=Gtk.Justification.CENTER,
+        )
         self.heading = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.heading.append(self.total)
         self.heading.append(self.played)
         self.nothing = Adw.StatusPage(icon_name=STATISTICS_ICON, css_classes=["compact"])
         self.lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
-        self.since = Gtk.Label(css_classes=["dim-label", "caption"], wrap=True, xalign=0.0)
+        self.since = Gtk.Label(
+            css_classes=["dim-label", "caption"], wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, xalign=0.0,
+        )
         self.clear_button = Gtk.Button(halign=Gtk.Align.CENTER, css_classes=["pill"])
         self.clear_button.connect("clicked", lambda _button: self.confirm_clear())
 

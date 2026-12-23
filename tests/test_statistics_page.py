@@ -204,6 +204,14 @@ class ThePageTests(_Log, WindowCase):
         self.play_a_little()
         assert_fits_360_px(self, self.open())
 
+    def test_a_long_word_does_not_widen_the_page(self):
+        self.play_a_little()
+        page = self.open()
+        for label in (page.total, page.played, page.since, page.clear_button.get_child()):
+            text = label.get_label()
+            label.set_label("W" * 100)
+            self.assertLessEqual(page.scroll.measure(Gtk.Orientation.HORIZONTAL, -1)[0], 360, text)
+
     def test_a_time_asks_for_one_line_in_a_tall_row(self):
         label = statistics_page.time_label("1 h 30 min")
         minimum, natural = label.measure(Gtk.Orientation.HORIZONTAL, -1)[:2]
