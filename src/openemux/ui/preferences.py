@@ -16,7 +16,7 @@ gi.require_version("Adw", "1")
 import logging
 from threading import Thread
 
-from gi.repository import Adw, Gio, Gtk, Gdk, GLib, Pango
+from gi.repository import Adw, Gio, Gtk, Gdk, GLib, Graphene, Pango
 
 from openemux.ui import steam_flow
 from openemux.core import (
@@ -941,7 +941,22 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         for row in getattr(self, "_bios_rows", []):
             if getattr(row, "_bios_console", None) == console_id:
                 row.set_expanded(True)
+                # Scrolled to, once laid out: a console low in the list (the
+                # PS2, issue 1415) was opened out of sight.
+                GLib.idle_add(self._scroll_to_bios_row, row)
                 return True
+        return False
+
+    @staticmethod
+    def _scroll_to_bios_row(row):
+        """Bring an opened BIOS row to the top of its page, its files under it."""
+        row.grab_focus()
+        scroller = row.get_ancestor(Gtk.ScrolledWindow)
+        if scroller is not None:
+            ok, point = row.compute_point(scroller, Graphene.Point())
+            if ok:
+                adjustment = scroller.get_vadjustment()
+                adjustment.set_value(adjustment.get_value() + point.y - 12)
         return False
 
     def _open_bios_import_picker(self, console_id):

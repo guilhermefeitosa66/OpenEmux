@@ -144,6 +144,16 @@ def bios_banner(ctx):
     ctx.win.sidebar.set_bios_warning("PS", names)
 
 
+@scene("desktop/prefs-bios-ps2", state="missing", settle=1.0)
+def prefs_bios_ps2(ctx):
+    """The PS2's BIOS row (issue 1415): the names it is known by, then any
+    other BIOS of the player's own in pcsx2/bios/."""
+    _add_ps2_games(ctx, count=1)
+    ctx.show("SFC", view_mode="cover")
+    ctx.win.open_bios_settings("PS2")
+    ctx.dialog_cleanup()
+
+
 @scene("patterns/undo-toast", state="toast", themes=("dark",))
 def undo_toast(ctx):
     from gi.repository import Adw
@@ -322,6 +332,42 @@ def _add_3ds_games(ctx, count=6):
         if done:
             break
         ctx.pump(0.05)
+
+
+def _add_ps2_games(ctx, count=6):
+    """PlayStation 2 games for one scene (issue 1415), the same way as the
+    3DS's: the PlayStation shelf's made-up titles and covers, empty files.
+    A game case shows the cover, so no label is drawn."""
+    import shutil
+
+    import demo_library
+    from openemux.core.scraper import COVER_ART, get_art_path_candidates
+
+    folder = ctx.stage.roms / "PS2"
+    ctx.cleanups.append(lambda: shutil.rmtree(folder, ignore_errors=True))
+    for index, title in enumerate(demo_library.TITLES["PS"][:count]):
+        rom = folder / demo_library.rom_filename(title, "PS2")
+        rom.parent.mkdir(parents=True, exist_ok=True)
+        rom.write_bytes(b"")
+        path = get_art_path_candidates(ctx.stage.roms, "PS2", rom.stem, COVER_ART)[0]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(demo_library.render_png(demo_library.cover_svg("PS", index, title)))
+    done = []
+    ctx.win._rescan_all_consoles(show_toast=False)
+    ctx.win.run_after_rescan(lambda: done.append(True))
+    for _ in range(200):
+        if done:
+            break
+        ctx.pump(0.05)
+
+
+@scene("desktop/cartridge-grid-ps2", settle=1.5)
+def cartridge_grid_ps2(ctx):
+    _add_ps2_games(ctx)
+    games = ctx.win.playlist_manager.load_playlist("PS2")
+    for game, color in zip(games, ("default", "blue", "white", "clear")):
+        ctx.win.config_manager.cartridge_colors.set_rom_color(game["path"], "PS2", color)
+    ctx.show("PS2", view_mode="cartridge")
 
 
 @scene("desktop/cartridge-grid-3ds", settle=1.5)
@@ -869,6 +915,21 @@ def prefs_input_3ds(ctx):
     adjustment.set_value(adjustment.get_value() + point.y - 70)
 
 
+@scene("desktop/prefs-input-ps2", settle=1.0)
+def prefs_input_ps2(ctx):
+    from gi.repository import Graphene, Gtk
+
+    ctx.show("SFC", view_mode="cover")
+    prefs = ctx.win._open_preferences(page="input", console="PS2")
+    ctx.dialog_cleanup()
+    ctx.pump(1.0)
+    group = prefs._drawing_group
+    scroller = group.get_ancestor(Gtk.ScrolledWindow)
+    _ok, point = group.compute_point(scroller, Graphene.Point())
+    adjustment = scroller.get_vadjustment()
+    adjustment.set_value(adjustment.get_value() + point.y - 70)
+
+
 @scene("desktop/theme-picker", settle=0.5, themes=("dark", "light", "nord"))
 def theme_picker(ctx):
     ctx.show("SFC", view_mode="cover")
@@ -953,6 +1014,15 @@ def bp_shelf_3ds(ctx):
     _add_3ds_games(ctx)
     shell = ctx.big_picture()
     card = next(card for card in shell.shelf.cards if card.has_css_class("bp-shelf-n3ds"))
+    card.grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/shelf-ps2", state="focus", **BP)
+def bp_shelf_ps2(ctx):
+    _add_ps2_games(ctx)
+    shell = ctx.big_picture()
+    card = next(card for card in shell.shelf.cards if card.has_css_class("bp-shelf-ps2"))
     card.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 

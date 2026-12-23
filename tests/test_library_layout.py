@@ -107,7 +107,7 @@ class InferenceTests(unittest.TestCase):
             _touch(folder / "two.bin")
             console, candidates = infer_folder_console(folder)
             self.assertIsNone(console)
-            self.assertEqual(candidates[:5], ["MD", "PS", "A2600", "SMS", "PCE"])
+            self.assertEqual(candidates[:6], ["MD", "PS", "PS2", "A2600", "SMS", "PCE"])
 
     def test_a_zip_votes_with_what_it_holds(self):
         with TemporaryDirectory() as tmp:
