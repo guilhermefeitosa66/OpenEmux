@@ -61,6 +61,7 @@ from openemux.core.retroarch_log import clamp_volume_db
 from openemux.core.session_store import SessionStore
 from openemux.core.shaders import ShaderConfigStore
 from openemux.core import library_layout
+from openemux.core.library_match import WaitingGames
 from openemux.core.systems import LEGACY_ID_MAP, SYSTEM_IDS, resolve_system_id
 from openemux.core.custom_themes import ThemeStore
 from openemux.core.theme import (
@@ -656,6 +657,9 @@ class ConfigManager:
         # Which memory card is each Dreamcast game's (issue 1213), learned
         # by the runtime around each session.
         self.vmu_cards = VmuCardStore(self.store_path("vmu_cards"))
+        # The games of a restored backup whose files are not here yet
+        # (issue 1461): the scan that finds one gives it its data.
+        self.waiting_games = WaitingGames(self.store_path("library_restore") / "waiting.json")
         # Which view the library was left on (issue #383). Its own file: it is
         # rewritten on every navigation, and config.yaml holds the settings.
         self.session = SessionStore(self.store_path("session"))

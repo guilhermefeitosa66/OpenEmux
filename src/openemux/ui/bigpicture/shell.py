@@ -819,13 +819,14 @@ class BigPictureShell(Gtk.Box):
         self.push(self._covers)
         return self._covers
 
-    def open_browser(self, mode, on_pick):
-        """The pad file browser: ``mode`` is "files" or "folder"."""
+    def open_browser(self, mode, on_pick, pick_label=None, folder=None):
+        """The pad file browser: ``mode`` is "files" or "folder". It starts in
+        ``folder``, or in the ROM folder."""
         from openemux.ui.bigpicture.file_browser import FileBrowserPage
 
         if self._browser is None:
             self._browser = FileBrowserPage(self)
-        self._browser.open(mode, on_pick)
+        self._browser.open(mode, on_pick, folder=folder, pick_label=pick_label)
         self.push(self._browser)
         return self._browser
 

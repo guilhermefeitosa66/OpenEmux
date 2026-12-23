@@ -79,6 +79,8 @@ class ConsoleFolderActions:
         win = self.win
         if self.busy:
             return "folders.blocked.busy"
+        if win.library_backup.busy:
+            return "folders.blocked.backup"
         if win.runtime_manager.is_running():
             return "folders.blocked.game"
         coordinator = getattr(win, "_share_coordinator", None)

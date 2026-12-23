@@ -1011,6 +1011,7 @@ class SystemSection(Section):
         self._build_welcome()
         self._build_trouble()
         self._build_saves()
+        self._build_library_backup()
         self._build_setup()
 
     def _build_language(self):
@@ -1105,6 +1106,30 @@ class SystemSection(Section):
                                      kind=ROW_ACTION, on_activate=self._export_saves), saves)
         self.add("import_saves", Row(t("settings.system.saves.import.title"), t("settings.system.saves.import.subtitle"),
                                      kind=ROW_ACTION, on_activate=self._confirm_import_saves), saves)
+
+    def _build_library_backup(self):
+        t, flow = self.t, self.win.library_backup
+        group = self.group(t("prefs.group.library_backup"), t("prefs.library_backup.description"))
+        for name, action in (
+            ("backup", flow.back_up),
+            ("restore", flow.restore),
+            ("undo", flow.undo),
+            ("cancel", flow.cancel_pending),
+        ):
+            self.add(f"library_{name}", Row(t(f"settings.system.library_backup.{name}.title"),
+                                            t(f"settings.system.library_backup.{name}.subtitle"),
+                                            kind=ROW_ACTION, on_activate=action), group)
+        # Again each time it shows: the page is kept between visits.
+        group.connect("map", self._sync_library_backup)
+        self._sync_library_backup()
+
+    def _sync_library_backup(self, *_args):
+        """One of the last two rows, or neither, as in Preferences."""
+        flow = self.win.library_backup
+        flow.on_change = self._sync_library_backup
+        pending = flow.has_pending()
+        self.rows["library_cancel"].set_visible(pending)
+        self.rows["library_undo"].set_visible(not pending and flow.can_undo())
 
     def _build_share(self):
         t, config = self.t, self.config

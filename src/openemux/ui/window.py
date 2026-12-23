@@ -128,6 +128,7 @@ from openemux.ui.core_offers_ui import CoreOffers
 from openemux.ui.import_flow import ImportFlow
 from openemux.ui.open_files import OpenFilesFlow
 from openemux.ui.log_panel import BugReportDialog, LogPanel
+from openemux.ui.library_backup import LibraryBackupFlow
 from openemux.ui.library_achievements import LibraryAchievements
 from openemux.ui.library_identity import LibraryIdentity
 from openemux.ui.library_metadata import LibraryMetadata
@@ -320,6 +321,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.imports = ImportFlow(self)
         # Renaming, merging and assigning console folders (issue 1147).
         self.folder_actions = ConsoleFolderActions(self)
+        # The whole library in one file, and back (issue 1461).
+        self.library_backup = LibraryBackupFlow(self)
         # A ROM double-clicked in the file manager (OpenEmuxApplication.do_open).
         self.open_files = OpenFilesFlow(self)
         # Callbacks that re-apply translated text, registered where each

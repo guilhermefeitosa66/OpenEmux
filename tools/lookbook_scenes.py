@@ -915,6 +915,54 @@ def prefs_input_3ds(ctx):
     adjustment.set_value(adjustment.get_value() + point.y - 70)
 
 
+@scene("desktop/library-backup-rows")
+def library_backup_rows(ctx):
+    from openemux.core import library_restore
+
+    ctx.show("SFC", view_mode="cover")
+    # As after a restore: "Undo the last restore" shows too.
+    ctx.patch_object(library_restore, "can_undo", return_value=True)
+    prefs = ctx.win._open_preferences(page="system")
+    ctx.pump(0.5)
+    prefs._library_backup_rows["undo"].grab_focus()
+    ctx.pump(0.5)
+    prefs._library_backup_rows["backup"].grab_focus()
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/library-backup-ask")
+def library_backup_ask(ctx):
+    from openemux.core.library_backup import plan_backup
+
+    ctx.show("SFC", view_mode="cover")
+    ctx.win.library_backup._confirm_backup(plan_backup(ctx.stage.roms))
+    ctx.dialog_cleanup()
+
+
+def _library_restore_ask(ctx):
+    """A backup from another computer: some games here already, some with no file."""
+    from openemux.core.library_backup import KIND_GAME
+    from openemux.core.library_restore import Backup, RestoreFile, RestorePlan
+
+    size = 48 * 1024 * 1024
+    plan = RestorePlan(
+        files=[RestoreFile(f"roms/PS/{n}.chd", ctx.stage.roms / "PS" / f"{n}.chd", KIND_GAME, size, 0) for n in range(26)],
+        found={f"g{n}": "" for n in range(64)},
+        waiting={"g64": "", "g65": ""},
+        kept=["one"],
+        left_out=["one"],
+        cleared=["one", "two", "three"],
+    )
+    ctx.win.library_backup._confirm_restore((Backup(None, "2026-12-20T18:30:00", {}, {}, [], {}), plan))
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/library-restore-ask")
+def library_restore_ask(ctx):
+    ctx.show("SFC", view_mode="cover")
+    _library_restore_ask(ctx)
+
+
 @scene("desktop/prefs-input-ps2", settle=1.0)
 def prefs_input_ps2(ctx):
     from gi.repository import Graphene, Gtk
@@ -1251,6 +1299,21 @@ def bp_settings(ctx):
     ctx.pump(0.3)
     page.sections["theme"].rows["bp_text_size"].grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/settings-library-backup", state="row focus", **BP)
+def bp_settings_library_backup(ctx):
+    page = ctx.big_picture().open_settings("system")
+    ctx.pump(0.3)
+    page.sections["system"].rows["library_backup"].grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/library-restore-ask", **BP)
+def bp_library_restore_ask(ctx):
+    ctx.big_picture().open_settings("system")
+    ctx.pump(0.3)
+    _library_restore_ask(ctx)
 
 
 @scene("big-picture/settings-input", **BP)

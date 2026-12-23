@@ -96,6 +96,13 @@ def _detect_candidates(path):
     return detect_console(path)
 
 
+def is_library_backup(path):
+    """Whether ``path`` has the name of a library backup (issue 1461): a zip
+    full of ROMs that is itself no game."""
+    name = Path(path).name
+    return name.startswith("openemux-library-") and name.endswith(".zip")
+
+
 def iter_console_files(folder, limit=None):
     """The files of a console folder, skipping ``covers/``, ``labels/`` and ``bios/``.
 
@@ -110,7 +117,7 @@ def iter_console_files(folder, limit=None):
             parts = file.relative_to(folder).parts[:-1]
         except ValueError:  # pragma: no cover - walk_files yields under folder
             continue
-        if any(is_reserved_subfolder(part) for part in parts):
+        if any(is_reserved_subfolder(part) for part in parts) or is_library_backup(file):
             continue
         yield file
         count += 1

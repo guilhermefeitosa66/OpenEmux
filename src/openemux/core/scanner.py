@@ -80,6 +80,8 @@ class RomScanner:
             if info is None:
                 # A link pointing nowhere, or a file that vanished mid-scan.
                 continue
+            if library_layout.is_library_backup(file):
+                continue
             suffix = file.suffix.lower()
             # A .cue always lists tracks; a .gdi or .m3u only counts where the
             # console takes it as a game, or a stray one would hide its discs.

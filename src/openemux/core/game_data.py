@@ -213,6 +213,12 @@ def library_game_data(
                 _no_console(config.vmu_cards.forget),
                 config.vmu_cards.paths,
             ),
+            # A restored game still waiting for its file (issue 1461).
+            PathStore(
+                "waiting_games",
+                _no_console(config.waiting_games.repath),
+                _no_console(config.waiting_games.forget),
+            ),
             # Kept when the game is deleted, like before.
             PathStore("save_history", _save_history_repath),
         ]

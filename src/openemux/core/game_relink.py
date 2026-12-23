@@ -82,6 +82,9 @@ class RelinkPlan:
     moves: list = field(default_factory=list)
     #: Old paths that matched more than one file, or a file another game matched.
     ambiguous: set = field(default_factory=set)
+    #: ``(console, path, new path)`` of data that only makes way for another
+    #: game's file (issue 1461): no file moved, so nothing else follows.
+    displaced: list = field(default_factory=list)
 
 
 def content_file(path, depth=SHEET_DEPTH):

@@ -127,6 +127,9 @@ STORE_FILENAMES = {
     # AI agents' access to the running app (issue 1031): the token that
     # proves an ``openemux-mcp`` process is this user's.
     "agents": "agents",
+    # A restored library backup (issue 1461): what the next start swaps in,
+    # what "Undo the last restore" brings back, and the games still waited for.
+    "library_restore": "library-restore",
 }
 
 
