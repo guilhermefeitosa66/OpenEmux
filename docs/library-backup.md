@@ -45,7 +45,9 @@ Elsewhere, and on a drive reached through another layer, the write fails there: 
 is removed and the message says what the drive cannot do.
 
 The BIOS files are the ones in the `bios/` of each console folder, the only place OpenEmux reads and
-imports them, and the arcade sets beside the games. The older `~/.openemux/bios` is not read.
+imports them, and the arcade sets beside the games. The older `~/.openemux/bios` is not read. They are
+known by name, except in `PS2/bios/pcsx2/bios/`, where the core boots a BIOS of any name: a file there
+is in the backup when its contents are a BIOS.
 
 `openemux-library.json` is written last. A file the backup could not finish reading is not named in
 it, and what it does not name is never restored.

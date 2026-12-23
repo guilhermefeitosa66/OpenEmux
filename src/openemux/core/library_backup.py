@@ -42,6 +42,8 @@ from openemux import __version__
 from openemux.core import disc_sheets, game_relink, library_layout, library_stores, rom_files
 from openemux.core.archives import is_archive
 from openemux.core.atomic_write import StagedFile, atomic_write_text
+from openemux.core.bios_catalog import folder_entry
+from openemux.core.bios_folder import accepts
 from openemux.core.bios_importer import canonical_bios_names
 from openemux.core.dir_walk import directory_stamps, relative_to_base, walk_entries
 from openemux.core.paths import PATH_ERRORS
@@ -198,10 +200,20 @@ def file_kind(console, path):
         return KIND_GAME
     kind = parts[reserved].casefold()
     if kind == KIND_BIOS:
-        return KIND_BIOS if parts[-1].lower() in canonical_bios_names(console) else None
+        return KIND_BIOS if _is_bios_place(console, parts[reserved + 1:]) else None
     if len(parts) != 2 or PurePosixPath(parts[-1]).suffix.lower().lstrip(".") not in SUPPORTED_COVER_EXTS:
         return None
     return _ART_KINDS[kind]
+
+
+def _is_bios_place(console, parts):
+    """Whether ``parts``, below ``bios/``, is where ``console`` has a BIOS: a
+    name of the catalog, or any name in a folder whose core boots whatever
+    BIOS is there (pcsx2, issue 1415)."""
+    if parts[-1].lower() in canonical_bios_names(console):
+        return True
+    folder = folder_entry(console)
+    return folder is not None and PurePosixPath(*parts[:-1]).as_posix() == folder["folder"]
 
 
 def is_file_name(text):
@@ -286,6 +298,11 @@ def _folder_files(entry, console, cancelled):
         kind = file_kind(console, relative)
         if kind is None:
             continue
+        if kind == KIND_BIOS:
+            folder = folder_entry(console)
+            if folder is not None and not accepts(folder, path):
+                # Its name says nothing, so the file itself has to.
+                continue
         if kind == KIND_GAME:
             if path.parent not in listed:
                 listed[path.parent] = disc_sheets.folder_listed_files(path.parent)

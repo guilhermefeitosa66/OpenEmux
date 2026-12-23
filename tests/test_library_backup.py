@@ -175,6 +175,18 @@ class ContentsTests(LibraryCase):
         self.assertEqual({path for path, kind in found.items() if kind == lb.KIND_BIOS}, expected)
         self.assertIn(beside, found)
 
+    def test_a_bios_of_any_name_is_in_when_its_core_boots_any(self):
+        """pcsx2 boots whatever BIOS its folder holds (issue 1415)."""
+        dump = b"\0" * 160 + b"RESET" + b"\0" * 100
+        old = self.computer("old")
+        old.add("PS2/bios/pcsx2/bios/My own dump.bin", dump)
+        old.add("PS2/bios/pcsx2/bios/readme.txt", b"no bios")
+        old.add("PS2/bios/pcsx2/cache/shaders.bin", dump)
+        archive = old.back_up()
+        new = self.computer("new")
+        new.restore(archive)
+        self.assertEqual(new.files(), {"PS2/bios/pcsx2/bios/My own dump.bin": dump})
+
     def test_two_folders_of_one_console(self):
         old = self.computer("old")
         old.add("SFC/Game.sfc", b"one")
