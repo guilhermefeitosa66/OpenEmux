@@ -576,8 +576,8 @@ travels, both devices end up with the time played on both, counted once.
   read is empty: the next merge takes the larger value.
 - An older peer ignores the keys it does not know: a desktop app from
   before this sends and reads no play time, and an Android app from before
-  this sets the received value on a game it did not have. Neither answers
-  `games`, so the sender merges nothing.
+  issue 1417 (which merges as above since) sets the received value on a game
+  it did not have. Neither answers `games`, so the sender merges nothing.
 
 **Controller skins.** An item of kind `skin` is a controller skin of the
 Android app (added to protocol v1 without a version bump, as `bios` was). Only
