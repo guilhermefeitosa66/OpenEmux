@@ -309,6 +309,9 @@ class TheAllPageTests(WindowCase):
         self.group = self.win.pages.grid_for(ALL_CONSOLES_ID)
         self.fc, self.sfc = self.group.grids()
         self.pump_until(lambda: self.fc.card_for(self.fc.entries()[0]) is not None)
+        # The groups fill a row a frame (issue 1474); these tests are about
+        # the page once it has settled.
+        self.pump_until(lambda: not any(grid.is_filling() for grid in self.group.grids()))
         self.vadj = self.fc.get_parent().get_vadjustment()
 
     def scroll_to(self, value):

@@ -38,6 +38,12 @@ in a cycle is the worst case: every page sleeps before it comes back), and each
 switch also reports `settle_ms`, until the main loop is idle again (issue 1282).
 Xvnc's frame clock paints in steps of about 250 ms, so compare `paint_ms` on the
 Wayland session or not at all; `sync_ms` and `settle_ms` are fine on both.
+`PROBE_WAYLAND=1` runs the probe on the box's headless mutter for that. A first
+visit fills its page over several frames since issue 1474, and every Xvnc frame
+costs up to a second, so `settle_ms` of first visits is only meaningful there too.
+`PROBE_EARLY=1` starts switching 300 ms after the window maps, so the first
+switches meet the start-up scan, the lookups and the checks (with `PROBE_RA=1`,
+a RetroAchievements refresh too).
 
 ```bash
 ./devbox/devbox.sh exec env OPENEMUX_SRC=$PWD/src /usr/bin/python3 -I \

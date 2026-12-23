@@ -549,7 +549,12 @@ class ActivatingAndMenusTests(_NavigationCase):
             self.nav._cmd_close_popover()
         popover.popdown.assert_called_once()
         self.assertIsNone(self.nav._tracked_popover)
-        idle_add.assert_called_once_with(self.nav._restore_focus_idle)
+        # GLib is one object for the whole process: a library page filling
+        # on the idle loop meanwhile (issue 1474) is no business of this test.
+        self.assertEqual(
+            [call for call in idle_add.call_args_list if call == mock.call(self.nav._restore_focus_idle)],
+            [mock.call(self.nav._restore_focus_idle)],
+        )
 
     def test_closing_a_menu_that_is_not_open_does_nothing(self):
         self.focus_on(None)
