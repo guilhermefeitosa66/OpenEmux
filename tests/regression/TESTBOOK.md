@@ -7391,8 +7391,10 @@ data are fingerprinted, and only a certain match moves anything.
   3. Restart OpenEmux.
 - **Expected:** The dialog says how many games match and how much is copied. After the copy a toast asks for a restart.
   After it, the games, BIOS files, covers and labels are in this computer's console folders, with their favorites,
-  collections, play time, cheats, cores and shaders.
-- **Check:** `tests/test_library_restore.py` (`RoundTripTests`, `FoldersTests`)
+  collections, play time, cheats, cores and shaders. A game hidden in the backup is hidden, and no other is; "Undo the
+  last restore" hides the ones that were hidden before.
+- **Check:** `tests/test_library_restore.py` (`RoundTripTests`, `FoldersTests`,
+  `test_a_hidden_game_is_hidden_after_the_restore_and_as_before_after_the_undo`)
 
 ### RT-2854 — A restore never overwrites a ROM or a BIOS file
 - **Area:** Library backup

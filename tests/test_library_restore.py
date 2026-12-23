@@ -12,6 +12,7 @@ from unittest import mock
 from openemux.core import game_relink, library_layout, library_stores, rom_files
 from openemux.core import library_backup as lb
 from openemux.core import library_restore as lr
+from openemux.core.game_metadata import MetadataStore
 from openemux.core.state_recovery import reset_quarantine_log
 from tests.library_backup_case import BIG, LibraryCase, relocated, stop_after
 from tests.platform_marks import posix_only
@@ -319,17 +320,23 @@ class WaitingTests(LibraryCase):
 
     def test_a_file_this_computer_cannot_name_leaves_its_game_waiting(self):
         old = self.computer("old")
-        name = "What?.sfc"
-        old.set_stores(cheat_picks={old.add(f"SFC/{name}"): "What"})
-        archive = old.back_up()
+        old.set_stores(cheat_picks={old.add("SFC/What.sfc"): "What"})
+        name = "What?.sfc"  # written into the archive only: Windows cannot make the file
+
+        def renamed(document):
+            for entry in [*document["games"], *document["files"]]:
+                entry["path"] = name
+
+        archive = rewrite(old.back_up(), self.tmp / "renamed.zip", renamed)
         new = self.computer("new")
         with mock.patch.object(lr, "IS_WINDOWS", True):
             plan = new.stage(archive)
         self.assertEqual((plan.skipped, list(plan.waiting)), ([name], ["g0"]))
 
     def test_names_each_system_can_make(self):
-        self.assertTrue(lr._can_be_named_here("sub/Game: Two?.sfc"))
         self.assertFalse(lr._can_be_named_here("x" * 252 + ".sfc"))
+        with mock.patch.object(lr, "IS_WINDOWS", False):
+            self.assertTrue(lr._can_be_named_here("sub/Game: Two?.sfc"))
         with mock.patch.object(lr, "IS_WINDOWS", True):
             for name in ("a?.sfc", "con.sfc", "trailing ", "dot./a.sfc", "tab\t.sfc", "Caf\udce9.sfc"):
                 self.assertFalse(lr._can_be_named_here(name), name)
@@ -365,6 +372,27 @@ class UndoTests(LibraryCase):
         self.assertEqual(files["SFC/Mine.sfc"], b"mine")
         self.assertFalse(lr.can_undo(self.new.config) or lr.stage_undo(self.new.config))
         self.assertEqual(list((self.new.config.store_path("library_restore")).iterdir()), [])
+
+    def test_a_hidden_game_is_hidden_after_the_restore_and_as_before_after_the_undo(self):
+        def store(computer):
+            return MetadataStore(computer.config.get_game_metadata_file())
+
+        def hidden(computer):
+            return {Path(path).relative_to(computer.roms).as_posix() for path in store(computer).hidden_paths()}
+
+        old = self.computer("hiding")
+        game = old.add("SFC/Alpha.sfc", b"alpha" * 10)
+        old.add("SFC/Beta.sfc", b"beta" * 10)
+        store(old).set_hidden([game], True)
+        archive = old.back_up()
+        # Here it is the other way round: Alpha shows, Beta and Mine do not.
+        self.new.add("SFC/Alpha.sfc", b"alpha" * 10)
+        beta = self.new.add("SFC/Beta.sfc", b"beta" * 10)
+        store(self.new).set_hidden([beta, str(self.new.roms / "SFC" / "Mine.sfc")], True)
+        self.new.restore(archive)
+        self.assertEqual(hidden(self.new), {"SFC/Alpha.sfc"})
+        self.undo()
+        self.assertEqual(hidden(self.new), {"SFC/Beta.sfc", "SFC/Mine.sfc"})
 
     def test_only_the_last_restore_can_be_undone(self):
         self.new.restore(self.archive)
