@@ -42,6 +42,7 @@ Paths starting with `core/` and `ui/` are under `src/openemux/`.
 - [ ] **Shared extensions**: if another console uses the same one, add the new ID to `_PREFERRED_BY_EXTENSION` in `core/rom_importer.py`, which says what the import offers first.
 - [ ] **Extensions only this console uses**: each needs a decision in `core/file_types.py`, registered or left out with the reason. A registered one also goes in the desktop entry, the MIME definitions and the metainfo in `packaging/common/`. `tests/test_file_types.py` checks all of them.
 - [ ] **BIOS**: an entry in `CONSOLE_BIOS_REQUIREMENTS` (`core/bios_catalog.py`) with the file names the core looks for. File names only, no hashes. If there is no BIOS, add nothing.
+  - A core that boots **any BIOS file in its folder**, whatever the name (pcsx2 reads `pcsx2/bios/`), takes an `any_in_folder` entry instead: the folder, and the names it is usually known by under `shown`. The import then keeps the player's file under its own name, so it needs a check that the file is a BIOS of that console: one function in `core/bios_folder.py`, registered in `CHECKS` (the PS2's looks for the "RESET" entry of the ROM directory). A file that fails it is refused as "Not a … BIOS". Such a folder is never copied into a save backup (`core/save_backup.py`).
 
 ### The rules carried over
 
@@ -55,8 +56,9 @@ Answer each question for the new console. "No" is a fine answer when it is writt
 | Is it too heavy for rewind? | `REWIND_HEAVY_SYSTEMS` in `core/retroarch_launcher.py` |
 | Must a zipped game be extracted on import? | `EXTRACT_ON_IMPORT_SYSTEMS` in `core/archives.py` |
 | Does it have a touch screen? | `NO_MARGIN_CONSOLES` in `core/overlay_bar.py`, so touches land where they should |
-| Is it a handheld, for shaders? Does a bezel fit? | `HANDHELD_SHADER_CONSOLES` in `core/shaders.py`; `core/bezels.py` |
-| Does the core need options of its own? | `core/core_options.py` |
+| Is it a handheld, for shaders? Does a bezel fit? | `HANDHELD_SHADER_CONSOLES` in `core/shaders.py`; `BEZEL_CONSOLES` in `core/bezels.py` |
+| Does the core need options of its own? | `core/core_options.py` (`FIXED_OPTIONS` for a value every launch needs, like the PS2's OpenGL renderer) |
+| Does the core need a hardware video driver? | `KNOWN_DRIVERS` in `core/hw_driver.py`, from `required_hw_api` in the core's `.info` |
 | Does the core keep saves in a folder shared by every game? | `SHARED_SAVE_DIRS` in `core/save_history.py` |
 | Does the core take cheats? | `NO_CHEAT_CONSOLES` in `core/cheats.py`, when it does not |
 | Does RetroAchievements support it with this core? | `RA_CONSOLE_IDS` in `core/cheevos_hash.py`, when it does |
@@ -72,10 +74,13 @@ The input page builds its rows from these tables, so it needs no change of its o
 - [ ] **Frame**, if the console has one:
   1. Create `<ID>.svg` in `ui/assets/images/cartridges/` from the closest console's file. Set the `viewBox` and the green `label-clip` area to the size and window of the Android `CartFrame`.
   2. Copy it to one file per color: `<ID>-black.svg`, `<ID>-white.svg` and so on, the same colors as the other consoles. There is no `clear` file.
-  3. Run `tools/import_cartridge_frames.py <ID>`. It puts the Android art into those files, and stops if one is missing.
+  3. Run `tools/import_cartridge_frames.py <ID>` (`--from <android checkout>/pkg/android/openemux/src/main/res/drawable-nodpi` when the Android checkout is not next to this one). It puts the Android art into those files, and stops if one is missing.
   4. Add the ID to `BASE_FRAMES` in `tools/gen_cartridge_colors.py` and to `BOARDS` in `tools/make_see_through_layers.py`, then run `tools/make_see_through_layers.py <ID>` for the "Clear" color.
+  5. **A case whose window shows the box art**, not a label (Android's `CartFrame` with `.showingCover()`, like the PS2's DVD case): add the ID to `COVER_FRAME_CONSOLES` in `core/cartridge_render.py`. The card, Game details, the shell color dialog and Big Picture then draw the cover in the window and offer no label. Its board in `BOARDS` can be empty, since the cover hides it.
+
+  The tools that draw (this one, `draw_console_icons.py`, `export_controller_art.py`) need Pillow; on a machine whose `python3` lacks it, run them with `/usr/bin/python3` and `PYTHONPATH=src`.
 - [ ] **Icon**: name the file in `CONSOLE_ICON_FILES` (`ui/console_icons.py`). If OpenEmu has no icon for the console, port the Android drawing to `tools/draw_console_icons.py`, add it to `ICONS` there and run the tool. It only draws the consoles it has code for.
-- [ ] **Controller on the input page**: `tools/export_controller_art.py <ID>`, which reads the Android skin and writes `ui/assets/controllers/<ID>/`.
+- [ ] **Controller on the input page**: `tools/export_controller_art.py <ID>` (`--android <checkout>` when it is elsewhere), which reads the Android skin and writes `ui/assets/controllers/<ID>/`. Add the ID to `EXPORTED` in `tests/test_controller_layouts.py`.
 - [ ] **Credits**: a new icon goes in `ui/assets/icons/ATTRIBUTION.md` and `packaging/common/copyright`.
 
 ### Big Picture
@@ -87,7 +92,7 @@ The input page builds its rows from these tables, so it needs no change of its o
 - [ ] **Tests** with 100% coverage of the new code. Game files are synthetic: a made-up name and a few bytes. `tests/test_n3ds.py` is a good model. A few tests count the consoles or the frames and need the new number.
 - [ ] **Regression book** (`tests/regression/TESTBOOK.md`): scenarios for scanning a folder, launching a game, the missing BIOS message, the controller on the input page and the place in the lists.
 - [ ] **Strings** in all eight files of `src/openemux/i18n/locales/`, if there is any new text.
-- [ ] **Lookbook**: scenes in `tools/lookbook_scenes.py` for the frame, the icon and the controller, with the images from `make lookbook-shots`, and screenshots on the pull request.
+- [ ] **Lookbook**: scenes in `tools/lookbook_scenes.py` for the frame, the icon and the controller (the PS2's are `desktop/cartridge-grid-ps2`, `desktop/prefs-input-ps2`, `desktop/prefs-bios-ps2` and `big-picture/shelf-ps2`), with the images from `make lookbook-shots ONLY='*<id>*'`, a line for each on `docs/design/desktop.md` or `big-picture.md`, and screenshots on the pull request.
 - [ ] **Share protocol**: the ID in the console table of [`share-protocol.md`](share-protocol.md).
 
 ## 3. Around the apps

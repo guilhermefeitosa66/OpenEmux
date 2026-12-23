@@ -933,6 +933,9 @@ class BiosImportTests(_PreferencesCase):
         self.assertIn("Atari Lynx", reason(
             {"reason": "other_console", "consoles": ["LYNX"]}, "PS"))
         self.assertIn("PlayStation", reason({"reason": "unknown"}, "PS"))
+        not_bios = reason({"reason": "not_bios"}, "PS2")
+        self.assertTrue(not_bios.startswith("bios.import.reason_not_bios:"))
+        self.assertIn("PlayStation 2", not_bios)
 
 
 def _console_box(root):
