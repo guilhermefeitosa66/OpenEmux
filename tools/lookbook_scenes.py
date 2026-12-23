@@ -333,6 +333,67 @@ def cartridge_grid_3ds(ctx):
     ctx.show("N3DS", view_mode="cartridge")
 
 
+def _play_log(ctx, empty=False):
+    """A session log for the Statistics scenes (issue 1458), counted on a fixed Friday."""
+    from datetime import datetime
+    from unittest import mock
+
+    clock = mock.Mock()
+    clock.now.return_value = datetime(2026, 11, 27, 20)
+    ctx.patch("openemux.ui.statistics_page.datetime", clock)
+    played = () if empty else (
+        ("SFC", 0, 11, 23, 95), ("GBA", 1, 11, 23, 20), ("MD", 0, 11, 24, 40), ("SFC", 0, 11, 26, 130),
+        ("PS", 0, 11, 26, 35), ("GBA", 1, 11, 27, 50), ("SFC", 3, 11, 27, 15), ("PS", 0, 11, 12, 180),
+        ("MD", 2, 11, 5, 75), ("GBA", 0, 9, 14, 240), ("SFC", 0, 6, 8, 400),
+    )
+    for console, index, month, day, minutes in played:
+        ctx.win.play_sessions.record(
+            ctx.game(console, index)["path"], console, datetime(2026, month, day, 18).timestamp(), minutes * 60
+        )
+    ctx.win.on_statistics_changed()
+
+
+def _show_statistics(ctx):
+    from openemux.ui.scopes import STATISTICS_ID
+
+    ctx.win.sidebar.sync_statistics_row()
+    ctx.win.sidebar.select(STATISTICS_ID)
+    ctx.pump(0.3)
+
+
+@scene("desktop/statistics", themes=("dark", "light", "gruvbox-light"), size=(1280, 1000), settle=0.8)
+def statistics(ctx):
+    _play_log(ctx)
+    _show_statistics(ctx)
+
+
+@scene("desktop/statistics-month", state="scrolled to the end", settle=0.8, themes=("dark",))
+def statistics_month(ctx):
+    _play_log(ctx)
+    _show_statistics(ctx)
+    ctx.win.statistics.toggles["month"].set_active(True)
+    ctx.pump(0.3)
+    bottom = ctx.win.statistics.scroll.get_vadjustment()
+    bottom.set_value(bottom.get_upper())
+
+
+@scene("desktop/statistics-clear", state="confirm", themes=("dark",), settle=0.8)
+def statistics_clear(ctx):
+    _play_log(ctx)
+    _show_statistics(ctx)
+    ctx.win.statistics.confirm_clear()
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/statistics-empty", state="empty", themes=("dark",))
+def statistics_empty(ctx):
+    # Where "Clear statistics…" leaves the page: the row goes with the user.
+    _play_log(ctx)
+    _show_statistics(ctx)
+    ctx.win.play_sessions.clear()
+    ctx.win.on_statistics_changed()
+
+
 @scene("desktop/table-view")
 def table_view(ctx):
     ctx.show("SFC", view_mode="list")
@@ -1092,6 +1153,26 @@ def bp_import(ctx):
 def bp_recent_empty(ctx):
     ctx.patch_object(ctx.win.play_history, "recent", return_value=[])
     ctx.big_picture().open_recent()
+
+
+@scene("big-picture/recent", state="focus", settle=0.8, **BP)
+def bp_recent(ctx):
+    _play_log(ctx)
+    for console in ("SFC", "GBA", "PS"):
+        ctx.win.play_history.record_launch(ctx.game(console)["path"])
+    ctx.big_picture().open_recent()
+
+
+@scene("big-picture/statistics", state="row focus", settle=0.8, **BP_THEMED)
+def bp_statistics(ctx):
+    _play_log(ctx)
+    shell = ctx.big_picture()
+    shell.open_recent()
+    page = shell.open_statistics()
+    ctx.pump(0.5)
+    ctx.pad("down")
+    ctx.keyboard_hints()
+    page.scroller.get_vadjustment().set_value(0)
 
 
 @scene("big-picture/settings", state="row focus", **BP)

@@ -4841,6 +4841,96 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   session dates (issue 1457).
 - **Check:** suite files `tests/test_setup_import_dialog.py` and `tests/test_share_coordinator.py`.
 
+### RT-2870 — "Statistics" appears after the first session and shows this week
+- **Area:** Navigation & search
+- **Mode:** MANUAL
+- **Preconditions:** A profile where no game was played yet.
+- **Steps:**
+  1. Look at the sidebar.
+  2. Play a game for two minutes and quit it. Click "Statistics" under "Recently played".
+  3. Click "Month", then "Year".
+- **Expected:** No "Statistics" row in step 1. In step 2 the page says "2 min" "played this week",
+  with a line for today, the game under "Most played games" with its cover, and its console under
+  "Most played consoles". Every bar has its time next to it. "Month" has a line for this week and
+  "Year" one for this month: later days, weeks and months add theirs, and there is none for the
+  time before the first session, which was not counted. The view
+  mode button is gone from the header. Small text at the end says since when it counts and that
+  imported time and time from other devices are not in it (issue 1458).
+- **Check:** the human confirms with a real game; suite file `tests/test_statistics_page.py`
+  (`ThePageTests`, `TheRowAndTheWindowTests`).
+
+### RT-2871 — A session counts on the day it started, in weeks that start as the region's do
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: play a game from before midnight to after it and open "Statistics".
+  Start OpenEmux with `LC_ALL=en_US.UTF-8`, then with `LC_ALL=en_GB.UTF-8`.
+- **Expected:** The whole session is on the day it started. The week starts on Sunday with the
+  first region and on Monday with the second. The lines always add up to the total (issue 1458).
+- **Check:** suite file `tests/test_play_stats.py`.
+
+### RT-2872 — "Clear statistics…" asks first and leaves every total
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, on a test profile with a played game: note the play time in its
+  details. In "Statistics" click "Clear statistics…", then "Cancel". Click it again, then "Clear".
+  Click another row in the sidebar.
+- **Expected:** The question says that the date and length of every session on this device is
+  deleted, that each game's total stays, and that it cannot be undone. "Cancel" changes nothing.
+  "Clear" shows "No play time to show yet", and the game's details still have the same play time.
+  Leaving the page removes "Statistics" from the sidebar until the next session (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py` (`ClearingTests`).
+
+### RT-2873 — Statistics with a period without play and a game that is gone
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: open "Statistics" in a week when nothing was played. In "Year", with a
+  game played this year whose file was deleted in the file manager, click that game.
+- **Expected:** The week says that nothing was played, with no empty lists. The missing game goes
+  by its file name, has no arrow and does nothing when clicked (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py` (`ThePageTests`).
+
+### RT-2874 — Statistics with a gamepad, on the desktop
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, with a controller: from "Statistics" in the sidebar press Right, then
+  Down until a game has the focus, then A. Close the details and press B.
+- **Expected:** Right lands on "Week", Down goes from there through every line to the games and
+  the page scrolls along, A opens the game's details, and B goes back to the sidebar (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py`
+  (`test_the_pad_goes_from_the_sidebar_into_the_page_and_opens_a_game`).
+
+### RT-2875 — Statistics in Big Picture
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, with a controller, in Big Picture: open "Recent" and pick "Statistics"
+  at the top. Press RB twice and LB once. Go down to a game and press A, then B twice.
+- **Expected:** "Statistics" is there only once a session was recorded. It shows the desktop's
+  numbers; RB and LB change the period. A opens the game's details, the first B comes back to that
+  game and the second to "Statistics" in Recent. There is no way to clear from here (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py` (`BigPictureTests`).
+
+### RT-2876 — Hidden games are not in the statistics
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, on a test profile with play time this week for two games: note the
+  numbers in "Statistics". Hide one of the games from its menu and open "Statistics" again. Press
+  "Undo" while the page is open. Hide both games. Do the same in Big Picture, hiding the game from
+  the details opened from "Statistics".
+- **Expected:** The hidden game is in no list and its time is in no total, line or console, and the
+  open page changes at once. "Undo" puts it all back. With both hidden, the open page says "No play
+  time to show yet" (in Big Picture "Nothing played this week"), and "Statistics" is gone from the
+  sidebar once another page is open, and from Big Picture's "Recent". "Clear statistics…" deletes the sessions of hidden games too: it
+  says "every session" (issues 1458 and 1459).
+- **Check:** suite file `tests/test_statistics_page.py` (`HiddenGamesTests`, and
+  `test_hiding_a_game_opened_from_here_takes_it_out_of_the_page_behind` and
+  `test_only_hidden_sessions_is_the_same_as_none` in `BigPictureTests`).
+
 ## Input
 
 ### RT-070 — Input profiles on disk are valid
