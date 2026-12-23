@@ -21560,9 +21560,10 @@ has no Android device, so these are `MANUAL`.
   `gsk renderer: trying GTK's default` and then `gsk renderer in use: <the GSK renderer class>`.
   When the renderer crashes the process before that second, the probe stays, and the next start
   logs `gsk renderer: cairo -- the last attempt at the GPU renderer did not reach its first
-  frame` and runs on the software renderer from then on; deleting the probe file is how to try
-  the GPU again after a driver update. `GSK_RENDERER` set by the user is honoured as it was, and
-  a probe that cannot be written picks cairo rather than guessing (issue 903).
+  frame` and runs on the software renderer until the app is updated (a probe counts as a crash
+  only when the same version wrote it, issue 1474, RT-2886); deleting the probe file is how to
+  try the GPU again after a driver update. `GSK_RENDERER` set by the user is honoured as it was,
+  and a probe that cannot be written picks cairo rather than guessing (issue 903).
 - **Check:** suite files `tests/test_startup_preparation.py` (`TheRendererPickTests`),
   `tests/test_app_bootstrap.py` (`test_the_first_window_settles_the_renderer_probe_a_moment_later`,
   `test_the_first_boot_window_settles_the_renderer_probe_too`).
@@ -32193,3 +32194,63 @@ on the "Hidden" page and nowhere else.
 - **Expected:** No "Cheats" row, no RetroAchievements line and no "Play together" anywhere for the
   game.
 - **Check:** suite file `tests/test_ps2.py` (`TheRulesOfTheConsoleTests`).
+
+## Desktop — Renderer probe and the first console visit (issue 1474)
+
+### RT-2886 — The AppImage stays on the GPU renderer after a normal session, and an old probe is not a crash
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none for the suite; for the person, the AppImage of this version on a
+  machine whose GPU driver works.
+- **Steps:**
+  1. Start the AppImage, wait for the library, quit normally (Ctrl+Q); start it again and read
+     `~/.openemux/runtime/openemux_startup.log`.
+  2. Quit, write `pid=1` alone into `~/.openemux/runtime/renderer-probe` (what 1.29.3 and earlier
+     left behind) and start it again.
+  3. Quit, write `pid=1` and on the next line `version=<this version>` into the same file and
+     start it again.
+- **Expected:** 1: both starts log `gsk renderer: trying GTK's default` and then
+  `gsk renderer in use: <a GL/Vulkan renderer>`, never `gsk renderer: cairo`; after each quit the
+  probe file is gone. 2: the log says the probe `is from an earlier version, not a crash of this
+  one`, and the GPU renderer is used. 3: `gsk renderer: cairo -- the last attempt at the GPU
+  renderer did not reach its first frame` (a crash of this version still falls back).
+  `GSK_RENDERER` set by the user still wins in every case.
+- **Check:** `tests/test_startup_preparation.py` (`TheRendererPickTests`, and
+  `TheScriptStartTests`, which starts `src/openemux/main.py` as a script the way the AppImage
+  does and fails if the probe is left behind).
+- **Restore:** remove `~/.openemux/runtime/renderer-probe` after step 3.
+
+### RT-2887 — Launching the AppImage while it is open leaves no probe behind
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-SUITE
+- **Preconditions:** the AppImage open with its library on screen for more than a second.
+- **Steps:**
+  1. Start the AppImage again from a terminal.
+  2. When that second process has exited, look in `~/.openemux/runtime/`.
+- **Expected:** The open window comes to the front; no `renderer-probe` file is there. Any
+  process that gets back from the application's run (a second launch, a window closed within a
+  second, `--play` with the window hidden) removes the probe it wrote, and only that one.
+- **Check:** `tests/test_startup_preparation.py`
+  (`test_a_process_that_returns_drops_its_own_probe`,
+  `test_a_probe_another_start_rewrote_is_left_to_it`,
+  `test_the_probe_goes_when_the_application_returns`).
+
+### RT-2888 — The first visit to a big console shows the page at once and fills it
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a console with 100 or more games, not visited since the app started; for
+  the numbers, the devbox and `tools/perf/gen_library.py <dir> 1600 0.8`.
+- **Steps:**
+  1. Click that console in the sidebar, in cartridge, cover and table views (one start each).
+  2. Right after the click, press the arrow keys (or the gamepad's D-pad); type a search.
+  3. Go to another console and back.
+- **Expected:** 1: the selection moves and the page appears at once; its cards fill in within a
+  moment, top rows first, with no stall; the title says the whole count from the first frame and
+  the scrollbar does not jump. The log's `ui console switch` line for the first visit has
+  `handler_ms` under 50 on the devbox. 2: the focus is on the first card and moves; the search
+  results are right while the page fills and once it has. 3: the page comes back as it was, at
+  its scroll position, with no rebuild. A page rebuilt while on screen (hiding a game, a new sort)
+  keeps its scroll and focus as before.
+- **Check:** `tests/test_grid_fill.py`; numbers with
+  `./devbox/devbox.sh exec env DEVBOX_REPO=$PWD PROBE_WAYLAND=1 PROBE_VIEW=cartridge
+  PROBE_CONSOLES=4 tools/perf/console_switch_probe.sh <dir>` (`first_sync_ms` under 50).
