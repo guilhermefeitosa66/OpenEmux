@@ -361,6 +361,10 @@ the work on playing together over the internet through a relay
 Asked for the Nintendo 3DS with the Azahar core, on the desktop and on Android
 ([#1392](https://github.com/guilhermefeitosa66/OpenEmux/issues/1392)).
 
+Then found that a second controller was never announced, and fixed it, and wrote the first version
+of the checklist for adding a console, [`docs/ADDING_A_CONSOLE.md`](docs/ADDING_A_CONSOLE.md)
+([#1433](https://github.com/guilhermefeitosa66/OpenEmux/pull/1433)).
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,

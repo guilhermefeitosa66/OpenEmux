@@ -59,6 +59,8 @@ tooling and are not in the repository; skip steps that need them.
 - `src/openemux/i18n/locales/`: one flat `dict` per locale; every string in all eight.
 - `tests/`: `unittest` suite; `tests/regression/TESTBOOK.md`: manual QA scenarios.
 - `docs/`: product direction, development guide, Big Picture, formats, design.
+  [`docs/ADDING_A_CONSOLE.md`](docs/ADDING_A_CONSOLE.md) is the checklist for
+  adding a new console to both apps.
 - `packaging/`, `vendors/`: package builds and the fetched RetroArch (never committed).
 
 ## Commands

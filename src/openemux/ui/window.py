@@ -469,6 +469,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             on_action=lambda action: GLib.idle_add(self.navigation.on_gamepad_action, action),
             on_connected=lambda name: GLib.idle_add(self.navigation.on_gamepad_connected, name),
             on_disconnected=lambda: GLib.idle_add(self.navigation.on_gamepad_disconnected),
+            on_active=lambda name: GLib.idle_add(self.navigation.on_gamepad_active, name),
             # A running game owns the pad; so does the remapping dialog. The
             # preferences switch pauses the reader without tearing the thread
             # down.

@@ -105,4 +105,8 @@ jobs:
         # installs -- so the audited set and the installed set are the same
         # list. They used to differ: CI installed the unpinned requirements.txt
         # while the audit read the lock, and `coverage` was in neither.
-        run: pip-audit -r requirements-dev.lock
+        #
+        # CVE-2026-137940 is a crash in Pillow's ImageMath, which nothing here
+        # uses, and every release up to 13.0.0 has it. Drop the exception and
+        # bump Pillow as soon as a fixed release is out.
+        run: pip-audit -r requirements-dev.lock --ignore-vuln CVE-2026-137940

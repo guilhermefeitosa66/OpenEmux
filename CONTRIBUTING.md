@@ -56,6 +56,11 @@ what it deliberately is not, and how the interface looks and speaks: the
 principles, the non-goals, the design system and which changes need an issue
 first. It is the document reviews point to when a change does not fit.
 
+Adding a console has its own checklist: [`docs/ADDING_A_CONSOLE.md`](docs/ADDING_A_CONSOLE.md).
+It covers both apps, starts on Android because that is where the art is made,
+and ends with tests, locales and the regression book. Read it before adding a
+console.
+
 ## What never goes into a pull request
 
 These are not style preferences: one of them in the history is enough to get
