@@ -266,7 +266,7 @@ class StatisticsPage:
         )
         cover.set_size_request(COVER_SIZE, COVER_SIZE)
         row.add_prefix(cover)
-        row.add_suffix(Gtk.Label(label=time_text(self.t, seconds), css_classes=["dim-label"]))
+        row.add_suffix(time_label(time_text(self.t, seconds)))
         if rom is not None:
             row.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
             row.connect("activated", lambda _row: self.win.open_game_details(rom))
@@ -300,6 +300,15 @@ class StatisticsPage:
         self.win._toast(self.t("stats.cleared"))
 
 
+def time_label(text):
+    """A time beside a name. It may break between its words: in Tamil, with
+    larger text, "1 h 30 min" alone is half a phone's screen."""
+    return Gtk.Label(
+        label=text, css_classes=["dim-label"], wrap=True, wrap_mode=Pango.WrapMode.WORD,
+        justify=Gtk.Justification.RIGHT, xalign=1.0,
+    )
+
+
 def bar_row(name, time, share):
     """A name and its time over a bar, for a list of times to compare.
 
@@ -310,7 +319,7 @@ def bar_row(name, time, share):
     row.update_property([Gtk.AccessibleProperty.LABEL], [f"{name}, {time}"])
     line = Gtk.Box(spacing=12)
     line.append(Gtk.Label(label=name, xalign=0.0, hexpand=True, ellipsize=Pango.EllipsizeMode.END))
-    line.append(Gtk.Label(label=time, css_classes=["dim-label"]))
+    line.append(time_label(time))
     box = Gtk.Box(
         orientation=Gtk.Orientation.VERTICAL, spacing=6,
         margin_top=12, margin_bottom=12, margin_start=12, margin_end=12,
