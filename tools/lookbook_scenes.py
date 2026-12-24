@@ -1133,7 +1133,7 @@ def trophy_case(ctx):
     _show_trophies(ctx)
 
 
-@scene("desktop/trophy-case-narrow", state="narrow", size=(360, 780), themes=("dark", "light"), settle=1.0)
+@scene("desktop/trophy-case-narrow", state="narrow", size=(360, 780), themes=("dark",), settle=1.0)
 def trophy_case_narrow(ctx):
     ctx.show("all", view_mode="cover")
     _trophies(ctx)

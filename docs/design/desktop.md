@@ -232,7 +232,7 @@ A **game case** is a frame whose window shows the box art instead of a label (`c
 **States:** one section when the other is empty; no game while the user stands on the page (`Adw.StatusPage` with the trophy, "No trophies yet"); at 360 px the second card of a row is cut, the window's [Gap D-19](#main-window).
 
 ![The Trophy Case, its row selected](img/desktop/trophy-case.webp)
-![The Trophy Case at 360 px, light (Gap D-19)](img/desktop/trophy-case-narrow.light.webp)
+![The Trophy Case at 360 px (Gap D-19)](img/desktop/trophy-case-narrow.webp)
 ![The Trophy Case with no game left](img/desktop/trophy-case-empty.webp)
 
 ### Selection

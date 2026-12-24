@@ -763,7 +763,7 @@ class LibraryPages:
             # when and for how long.
             return self._build_recent(scope, roms, display_settings, body, group)
         if scope == TROPHIES_ID:
-            return self._build_trophies(roms, display_settings, body, group)
+            return self._build_trophies(display_settings, body, group)
         for console, group_roms in group_roms_by_console(roms, win.library_consoles):
             # Asleep until the page lays it out near the viewport (issue
             # 899): a group built awake would realize up to thirty rows of
@@ -805,15 +805,13 @@ class LibraryPages:
         group.compact = grid.compact
         return group, body
 
-    def _build_trophies(self, roms, display_settings, body, group):
+    def _build_trophies(self, display_settings, body, group):
         """Mastered, then Completed (issue 1476): one grid each, mixing
         consoles like Recently played, the date and the mark under each card."""
         win = self.win
-        listed = {str(rom.get("path", "")) for rom in roms}
+        # ``roms`` are these groups' games, in their order (``ensure_trophies_loaded``).
         for tier, trophies in win.trophy_case.groups():
-            tier_roms = [t.rom for t in trophies if str(t.rom.get("path", "")) in listed]
-            if not tier_roms:
-                continue
+            tier_roms = [trophy.rom for trophy in trophies]
             grid = self._build_grid(
                 TROPHIES_ID,
                 tier_roms,

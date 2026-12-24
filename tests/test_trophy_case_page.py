@@ -14,7 +14,7 @@ setUpModule, tearDownModule = pin_not_macos("openemux.ui.window")
 if HAVE_DISPLAY:
     from gi.repository import Adw, Gtk
 
-    from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, TROPHIES_ID
+    from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, TROPHIES_ID, landing_view, sidebar_row_ids
 
 CHRONO = "Chrono Trigger"
 SUPER = "Super Metroid"
@@ -73,6 +73,20 @@ class _TrophyCase(WindowCase):
         patcher = mock.patch.object(self.win.achievements, "enabled", return_value=True)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+
+class ThePlaceInTheSidebarTests(unittest.TestCase):
+    @needs_display
+    def test_it_comes_after_favorites(self):
+        self.assertEqual(
+            sidebar_row_ids(["SFC"], has_favorites=True, has_trophies=True),
+            [ALL_CONSOLES_ID, FAVORITES_ID, TROPHIES_ID, "SFC"],
+        )
+
+    @needs_display
+    def test_it_is_a_destination_only_while_its_row_exists(self):
+        self.assertEqual(landing_view(["FC"], TROPHIES_ID, has_trophies=True), TROPHIES_ID)
+        self.assertEqual(landing_view(["FC"], TROPHIES_ID), ALL_CONSOLES_ID)
 
 
 @needs_display

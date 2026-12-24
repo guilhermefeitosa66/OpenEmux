@@ -2894,13 +2894,6 @@
    "surface": "desktop",
    "theme": "dark"
   },
-  "desktop/trophy-case-narrow.light.webp": {
-   "generator": "gallery",
-   "scene": "desktop/trophy-case-narrow",
-   "state": "narrow",
-   "surface": "desktop",
-   "theme": "light"
-  },
   "desktop/trophy-case-narrow.webp": {
    "generator": "gallery",
    "scene": "desktop/trophy-case-narrow",
