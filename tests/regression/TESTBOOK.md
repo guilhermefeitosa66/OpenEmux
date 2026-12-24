@@ -7580,7 +7580,7 @@ data are fingerprinted, and only a certain match moves anything.
   2. Walk to a folder and press "Save here".
   3. Press "Restore library" and choose the file, then "Replace".
 - **Expected:** Folders and the file are chosen in Big Picture's own browser, never in the system's picker. Replace or Merge
-  is a page of its own (RT-2897). The dialogs are the desktop's, drawn larger.
+  is a page of its own (RT-2903). The dialogs are the desktop's, drawn larger.
 - **Check:** `tests/test_library_backup_ui.py` (`BigPictureFlowTests`)
 
 ### RT-2861 — The restore says which games lose their library data
@@ -7628,7 +7628,7 @@ data are fingerprinted, and only a certain match moves anything.
 - **Check:** `tests/test_library_backup.py` (`test_a_loop_of_links_ends`,
   `test_a_folder_two_consoles_lead_to_goes_in_once`)
 
-### RT-2893 — Merge keeps everything here and adds the backup
+### RT-2899 — Merge keeps everything here and adds the backup
 - **Area:** Library backup
 - **Mode:** AUTO-SUITE
 - **Preconditions:** A backup from another library. Here: a game of the backup with a rating of its own, a favorite and a
@@ -7643,10 +7643,10 @@ data are fingerprinted, and only a certain match moves anything.
 - **Check:** `tests/test_library_restore_merge.py` (`test_nothing_here_is_lost_and_the_backup_is_added`),
   `tests/test_library_merge.py`
 
-### RT-2894 — Merging the same backup twice, or one made here, changes nothing
+### RT-2900 — Merging the same backup twice, or one made here, changes nothing
 - **Area:** Library backup
 - **Mode:** AUTO-SUITE
-- **Preconditions:** RT-2893 done; a backup made on this computer before some games were played.
+- **Preconditions:** RT-2899 done; a backup made on this computer before some games were played.
 - **Steps:**
   1. Merge the same backup again and restart.
   2. Merge the backup made here and restart.
@@ -7655,7 +7655,7 @@ data are fingerprinted, and only a certain match moves anything.
 - **Check:** `tests/test_library_restore_merge.py` (`test_merging_twice_is_merging_once`,
   `test_a_backup_made_here_raises_no_play_time`)
 
-### RT-2895 — The preview lists the games by title before anything is written
+### RT-2901 — The preview lists the games by title before anything is written
 - **Area:** Library backup
 - **Mode:** AUTO-SUITE
 - **Preconditions:** A backup with games here, games not here, one whose file is in neither, and one whose place another
@@ -7672,7 +7672,7 @@ data are fingerprinted, and only a certain match moves anything.
 - **Check:** `tests/test_library_restore_ui.py` (`DesktopPreviewTests`), `tests/test_library_restore_merge.py`
   (`PreviewTests`)
 
-### RT-2896 — The preview stays usable with a large library, the keyboard and a narrow window
+### RT-2902 — The preview stays usable with a large library, the keyboard and a narrow window
 - **Area:** Library backup
 - **Mode:** MANUAL
 - **Preconditions:** A backup with more than a thousand games.
@@ -7686,7 +7686,7 @@ data are fingerprinted, and only a certain match moves anything.
   360 px nothing is cut off: the lines wrap and the list scrolls.
 - **Check:** `MANUAL`
 
-### RT-2897 — Big Picture: Replace or Merge with the pad, and "Show Games"
+### RT-2903 — Big Picture: Replace or Merge with the pad, and "Show Games"
 - **Area:** Library backup
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Big Picture on, a backup.
@@ -7700,7 +7700,7 @@ data are fingerprinted, and only a certain match moves anything.
   brings the dialog back. Step 4 gets the restore ready to merge at the next start.
 - **Check:** `tests/test_library_restore_ui.py` (`BigPicturePreviewTests`)
 
-### RT-2898 — "Undo the last restore" after a merge, and a crash during one
+### RT-2904 — "Undo the last restore" after a merge, and a crash during one
 - **Area:** Library backup
 - **Mode:** AUTO-SUITE
 - **Preconditions:** A merge made ready; something changed in the library before the restart.
