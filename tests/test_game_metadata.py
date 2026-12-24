@@ -566,6 +566,15 @@ class StatusTests(unittest.TestCase):
         self.assertIsNone(store.status_record(ROM))
         self.assertIsNone(self.store().status_record("/elsewhere"))
 
+    def test_the_paths_with_a_status(self):
+        # Issue 1476: the Trophy Case asks for the finished games only.
+        store = self.store()
+        store.set_fields(ROM, {"status": "mastered"})
+        store.set_fields("/roms/b.sfc", {"status": "playing"})
+        store.set_fields("/roms/c.sfc", {"notes": "x"})
+        self.assertEqual(store.status_paths(("mastered", "completed")), {ROM})
+        self.assertEqual(store.status_paths(()), frozenset())
+
     def test_the_bulk_editor_marks_the_status_the_user_s(self):
         store = self.store()
         self.assertTrue(store.suggest_status(ROM, "playing", "play"))
