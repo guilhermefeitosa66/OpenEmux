@@ -186,8 +186,6 @@ class GameList:
         title = Gtk.Label(xalign=0.0, ellipsize=Pango.EllipsizeMode.END)
         line = Gtk.Label(xalign=0.0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
         if self.big:
-            box.add_css_class("bp-row")
-            box.add_css_class("bp-list-row")
             title.add_css_class("bp-row-title")
             line.add_css_class("bp-row-subtitle")
         else:
@@ -212,6 +210,10 @@ class GameList:
         heading.set_visible(not is_game)
         for widget in (cover, title, line):
             widget.set_visible(is_game)
+        if self.big:
+            # A group's title is no row the pad can land on.
+            for name in ("bp-row", "bp-list-row"):
+                (box.add_css_class if is_game else box.remove_css_class)(name)
         if not is_game:
             heading.set_label(self.t(GROUP_KEYS[listed.group][0], count=listed.count))
             box.update_property([Gtk.AccessibleProperty.LABEL], [heading.get_label()])

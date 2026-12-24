@@ -7498,7 +7498,7 @@ data are fingerprinted, and only a certain match moves anything.
 - **Preconditions:** A backup, and an OpenEmux with an empty library and another ROM folder.
 - **Steps:**
   1. Press "Restore library" and choose the backup.
-  2. Read the dialog and press "Replace".
+  2. Leave "Replace" chosen, read the dialog and press "Replace".
   3. Restart OpenEmux.
 - **Expected:** The dialog says how many games match and how much is copied. After the copy a toast asks for a restart.
   After it, the games, BIOS files, covers and labels are in this computer's console folders, with their favorites,
@@ -7578,9 +7578,9 @@ data are fingerprinted, and only a certain match moves anything.
 - **Steps:**
   1. Open "Settings" → "System" → "Library Backup" and press "Back up library", then "Choose Folder…".
   2. Walk to a folder and press "Save here".
-  3. Press "Restore library" and choose the file.
-- **Expected:** Folders and the file are chosen in Big Picture's own browser, never in the system's picker. The dialogs are the
-  desktop's, drawn larger.
+  3. Press "Restore library" and choose the file, then "Replace".
+- **Expected:** Folders and the file are chosen in Big Picture's own browser, never in the system's picker. Replace or Merge
+  is a page of its own (RT-2897). The dialogs are the desktop's, drawn larger.
 - **Check:** `tests/test_library_backup_ui.py` (`BigPictureFlowTests`)
 
 ### RT-2861 — The restore says which games lose their library data
@@ -7590,8 +7590,9 @@ data are fingerprinted, and only a certain match moves anything.
 - **Steps:**
   1. Press "Restore library" and choose the backup.
   2. Read the dialog, press "Replace" and restart.
-- **Expected:** The dialog has the line "Games not in the backup, which lose their library data: 1" before anything is replaced.
-  After the restart the game is there without its play time. "Undo the last restore" brings it back.
+- **Expected:** The dialog has the line "Games not in the backup, which lose their library data: 1" before anything is replaced,
+  and its list starts with "Lose their library data (1)" naming the game, "Its file stays". After the restart the game is
+  there without its play time. "Undo the last restore" brings it back.
 - **Check:** `tests/test_library_backup_ui.py` (`test_a_restore_shows_what_it_does_and_waits_for_the_restart`),
   `tests/test_library_restore.py` (`test_only_the_data_the_backup_replaces_is_counted`)
 
@@ -7626,6 +7627,90 @@ data are fingerprinted, and only a certain match moves anything.
 - **Expected:** The backup ends. Every file is in it once, and each console has its games of the shared folder.
 - **Check:** `tests/test_library_backup.py` (`test_a_loop_of_links_ends`,
   `test_a_folder_two_consoles_lead_to_goes_in_once`)
+
+### RT-2893 — Merge keeps everything here and adds the backup
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A backup from another library. Here: a game of the backup with a rating of its own, a favorite and a
+  collection "Best" that the backup has too, and a cover of that game.
+- **Steps:**
+  1. Press "Restore library", choose the backup, choose "Merge" and press "Merge".
+  2. Restart OpenEmux.
+- **Expected:** Everything here is still there: the rating, the favorite, the cover, the core chosen for the game. The backup's
+  favorites are favorites too, "Best" holds the games of both, its other collections are added, and the empty fields of
+  game info are filled from it. Play time is the higher of the two, never the sum. A game hidden in either one is hidden.
+  Only the covers and labels missing here are added. The toast says "Backup merged".
+- **Check:** `tests/test_library_restore_merge.py` (`test_nothing_here_is_lost_and_the_backup_is_added`),
+  `tests/test_library_merge.py`
+
+### RT-2894 — Merging the same backup twice, or one made here, changes nothing
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2893 done; a backup made on this computer before some games were played.
+- **Steps:**
+  1. Merge the same backup again and restart.
+  2. Merge the backup made here and restart.
+- **Expected:** Step 1 changes nothing. In step 2 no play time, times played or "last played" here goes down or up: the
+  sessions both have are counted once.
+- **Check:** `tests/test_library_restore_merge.py` (`test_merging_twice_is_merging_once`,
+  `test_a_backup_made_here_raises_no_play_time`)
+
+### RT-2895 — The preview lists the games by title before anything is written
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A backup with games here, games not here, one whose file is in neither, and one whose place another
+  file has here.
+- **Steps:**
+  1. Press "Restore library" and choose the backup.
+  2. Choose "Merge", then "Replace", then "Merge" again.
+  3. Press "Cancel".
+- **Expected:** The dialog lists the games with cover, title and console under "Already here", "New", "No file yet" and
+  "Not restored", with the count of each; empty groups are left out. With Merge each game here says what it gets, such as
+  "Favorite, Collections: 2, Play time 4 h 0 min → 9 h 0 min", and the ones with nothing to add say so and come last. With
+  Replace the list starts with "Lose their library data", the confirm button reads "Replace" in red, and the counts name
+  those games; with Merge it reads "Merge" in blue. Cancel writes nothing.
+- **Check:** `tests/test_library_restore_ui.py` (`DesktopPreviewTests`), `tests/test_library_restore_merge.py`
+  (`PreviewTests`)
+
+### RT-2896 — The preview stays usable with a large library, the keyboard and a narrow window
+- **Area:** Library backup
+- **Mode:** MANUAL
+- **Preconditions:** A backup with more than a thousand games.
+- **Steps:**
+  1. Open its preview and scroll the list to the end.
+  2. Press Ctrl+F, type part of a title, then a text no game has.
+  3. Use only Tab, the arrow keys, Space and Enter to choose Merge and confirm.
+  4. Make the window 360 px wide.
+- **Expected:** The list scrolls without stalls and the covers come in as the rows show. The search field appears above 20
+  games, narrows the list as typed, and shows "No games found" for no match. Every control is reached by the keyboard. At
+  360 px nothing is cut off: the lines wrap and the list scrolls.
+- **Check:** `MANUAL`
+
+### RT-2897 — Big Picture: Replace or Merge with the pad, and "Show Games"
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on, a backup.
+- **Steps:**
+  1. "Settings" → "System" → "Restore library", choose the backup.
+  2. Pick "Merge" on the "Restore Library" page.
+  3. Press "Show Games", walk the list, press B.
+  4. Press "Merge".
+- **Expected:** Step 2 opens "Replace" focused and marked. The dialog's heading is "Merge the backup into your library?",
+  with the counts. "Show Games" lists the same groups as the desktop, the group titles are not rows the pad stops on, and B
+  brings the dialog back. Step 4 gets the restore ready to merge at the next start.
+- **Check:** `tests/test_library_restore_ui.py` (`BigPicturePreviewTests`)
+
+### RT-2898 — "Undo the last restore" after a merge, and a crash during one
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A merge made ready; something changed in the library before the restart.
+- **Steps:**
+  1. Restart OpenEmux, killing it once while it merges, then start it again.
+  2. Press "Undo the last restore", then "Undo", and restart.
+- **Expected:** What was changed before the restart is kept by the merge. The killed start is finished by the next one with
+  the same result. The undo brings back the library data and covers exactly as they were before the merge.
+- **Check:** `tests/test_library_restore_merge.py` (`test_the_undo_brings_back_the_library_from_before`,
+  `test_a_crash_after_writing_is_finished_with_the_same_merge`, `test_what_is_done_after_the_copy_is_kept`)
 
 ## Disk housekeeping
 

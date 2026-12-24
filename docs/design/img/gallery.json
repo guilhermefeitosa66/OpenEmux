@@ -1931,7 +1931,21 @@
   "big-picture/library-restore-ask.webp": {
    "generator": "gallery",
    "scene": "big-picture/library-restore-ask",
-   "state": "default",
+   "state": "merge",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/library-restore-games.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/library-restore-games",
+   "state": "merge",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/library-restore-mode.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/library-restore-mode",
+   "state": "Replace focused",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -2450,6 +2464,27 @@
    "generator": "gallery",
    "scene": "desktop/library-restore-ask",
    "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/library-restore-merge.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-restore-merge",
+   "state": "merge",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/library-restore-merge.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-restore-merge",
+   "state": "merge",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/library-restore-narrow.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-restore-narrow",
+   "state": "narrow",
    "surface": "desktop",
    "theme": "dark"
   },

@@ -450,12 +450,17 @@ The order: a row in an existing group before a new group, a new group before a n
 
 ### Library backup
 **For:** the whole library in one file, and back (issue 1461, [format](../library-backup.md)).
-**Built from:** the "Library Backup" group of Settings > System: `Adw.ActionRow`s with a prefix icon and `go-next-symbolic`, a description that says what is left out. The flow is `LibraryBackupFlow` (`src/openemux/ui/library_backup.py`), one for both layouts: Settings closes, the task banner shows the work with Cancel, an `Adw.AlertDialog` shows the counts and the size before anything is written; a restore's counts include the games that lose their library data. "Choose Folder…" is suggested, "Replace" destructive, Cancel the default in both.
+**Built from:** the "Library Backup" group of Settings > System: `Adw.ActionRow`s with a prefix icon and `go-next-symbolic`, a description that says what is left out. The flow is `LibraryBackupFlow` (`src/openemux/ui/library_backup.py`), one for both layouts: Settings closes, the task banner shows the work with Cancel, an `Adw.AlertDialog` shows the counts and the size of a backup before anything is written, and a restore opens its preview (below). "Choose Folder…" is suggested, "Replace" destructive, Cancel the default in both.
 **States:** "Undo the last restore" only when there is one; "Cancel the restore" in its place while one waits for the restart. The banner's label holds the progress ("Backing up your library: 1.2 GB of 5.0 GB"): a task counted in bytes is begun with `counted=False`, which leaves the raw numbers out. A finished restore or undo that waits says so in a toast that stays. A failure is a dialog: why, then "Nothing was changed."
 
 ![Library Backup group in Settings, System](img/desktop/library-backup-rows.webp)
 ![What a backup holds, before choosing the folder](img/desktop/library-backup-ask.webp)
-![What a restore does, before it copies anything](img/desktop/library-restore-ask.webp)
+![The restore's preview with Replace chosen, before it copies anything](img/desktop/library-restore-ask.webp)
+
+**Restore preview (issue 1479):** `RestorePreviewDialog(Adw.Dialog)` 560 × 680 (`src/openemux/ui/library_restore_dialog.py`), header bar with Cancel, the title "Restore Library" and the backup's date as an `Adw.WindowTitle`, and the confirm button, which follows the choice: "Replace" `.destructive-action` or "Merge" `.suggested-action`. Content: a `.boxed-list` of two radio `Adw.ActionRow`s (a grouped `Gtk.CheckButton` prefix, Replace active), a `.dim-label` with the counts and what the choice does, a `Gtk.SearchEntry` above 20 games (Ctrl+F), and the games in a `Gtk.ListView` (`GameList`, virtualized for thousands) inside a `.card` scroller: a `.heading` title per group with its count, then rows of a 32 × 44 cover (the one here, else the backup's, decoded on the cover pool), the title and a `.dim-label .caption` line "Console · what happens". No match: `Adw.StatusPage` "No games found" (`.compact`).
+**States:** Replace (the games that lose their data first); Merge (what each game gets, the ones with nothing to add last); searching; no match; narrow (the lines wrap).
+![The preview with Merge chosen: what each game gets](img/desktop/library-restore-merge.webp)
+![The preview at 360 px](img/desktop/library-restore-narrow.webp)
 
 ### Theme card and preview
 **For:** a miniature of the app in a theme's colors and shapes.
