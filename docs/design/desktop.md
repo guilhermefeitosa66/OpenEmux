@@ -309,8 +309,9 @@ A **game case** is a frame whose window shows the box art instead of a label (`c
 - Refreshing: the header's spinner turns and the refresh button is insensitive.
 - Empty set after a refresh: one row, "RetroAchievements has no achievements for this game." The progress bar is hidden.
 - No player counts (a list cached before issue 1380, or an answer without them): no share line; "Rarest First" keeps those achievements last, in set order.
+- Rare (issue 1480): under 10% of players as the row shows it (`achievements_order.is_rare`; "10%" is not rare), the share line reads "Rare · N% of players". Unlocked, the badge holder also gets `.achievement-badge-rare`: a 2 px `outline` in `@accent_bg_color` (the card's "Mastered" pill color) with a −2 px offset, so it sits inside the box, follows the radius and changes no size. Locked rare achievements keep the word and get no ring. The section's badge strip uses the same class, and its tooltip and accessible name read "<title> · Rare · <date>" or "<title> · Rare · Locked".
 
-![Achievements list with made-up badges: short, wrapping and missing descriptions, the newest unlock first, locked last, the share of players under each](img/desktop/details-achievements-list.webp)
+![Achievements list with made-up badges: short, wrapping and missing descriptions, the newest unlock first, locked last, the share of players under each, a rare unlock with the accent ring](img/desktop/details-achievements-list.webp)
 
 ![The achievements list's sort menu open: Recently Unlocked, Set Order, Rarest First](img/desktop/details-achievements-sort.webp)
 

@@ -94,5 +94,22 @@ class RateTests(unittest.TestCase):
         self.assertEqual(order.rate_percent(1.0), "100")
 
 
+class RareTests(unittest.TestCase):
+    """Below 10% of players, as the row shows it (issue 1480)."""
+
+    def test_below_the_limit_is_rare(self):
+        self.assertTrue(order.is_rare(0.094))
+        self.assertTrue(order.is_rare(0.004))
+        self.assertTrue(order.is_rare(0.0))
+
+    def test_a_row_that_shows_ten_is_not_rare(self):
+        self.assertFalse(order.is_rare(0.096))
+        self.assertFalse(order.is_rare(0.10))
+        self.assertFalse(order.is_rare(0.84))
+
+    def test_no_rate_is_not_rare(self):
+        self.assertFalse(order.is_rare(None))
+
+
 if __name__ == "__main__":
     unittest.main()

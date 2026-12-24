@@ -341,6 +341,10 @@ Then proposed and designed merging a game's play time when it travels over Share
 ([#1336](https://github.com/guilhermefeitosa66/OpenEmux/issues/1336)): each computer remembers the
 play time it last agreed on with the other, so the time played on both since is added once and
 never twice, and both end up with the same total.
+Then proposed and designed marking the rare achievements in the achievements list
+([#1480](https://github.com/guilhermefeitosa66/OpenEmux/issues/1480)): under 10% of players the
+line says "Rare", and a badge the user unlocked gets a ring in the accent color, in the list and in
+the badge strip of Game details.
 
 ### laurorual ([@laurorual](https://github.com/laurorual))
 

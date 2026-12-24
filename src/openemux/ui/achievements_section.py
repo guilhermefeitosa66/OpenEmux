@@ -99,6 +99,12 @@ def times_text(t, times):
     return " · ".join(parts), tooltip
 
 
+def _hardcore(win):
+    """Compare with hardcore players while the user plays in hardcore."""
+    config = getattr(win, "config_manager", None)
+    return hardcore_in_effect(getattr(config, "achievements", None))
+
+
 def _plain_row(title, subtitle=""):
     """An action row showing ``title`` as text, never as markup."""
     row = Adw.ActionRow(title=title)
@@ -558,14 +564,21 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
 
         self.strip = strip = BadgeStrip()
         shown = compact_badges(items, MAX_BADGES)
+        hardcore = _hardcore(self.win)
         for item in shown:
             holder = _badge_holder()
             when = unlocked_at(item)
             title = item.get("title") or ""
+            # The same rule as the full list's line (issue 1480).
+            rare = achievements_order.is_rare(achievements_order.unlock_rate(item, detail, hardcore))
             if when:
-                label = self.t("achievements.details.badge_unlocked", title=title, date=format_date(when))
+                key = "achievements.details.badge_unlocked_rare" if rare else "achievements.details.badge_unlocked"
+                label = self.t(key, title=title, date=format_date(when))
+                if rare:
+                    holder.add_css_class("achievement-badge-rare")
             else:
-                label = self.t("achievements.details.badge_locked", title=title)
+                key = "achievements.details.badge_locked_rare" if rare else "achievements.details.badge_locked"
+                label = self.t(key, title=title)
                 holder.add_css_class("achievement-badge-locked")
             holder.set_tooltip_text(label)
             holder.set_accessible_role(Gtk.AccessibleRole.IMG)
@@ -743,11 +756,6 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         if self.detail is not None:
             self.show(self.detail)
 
-    def _hardcore(self):
-        """Compare with hardcore players while the user plays in hardcore."""
-        config = getattr(self.win, "config_manager", None)
-        return hardcore_in_effect(getattr(config, "achievements", None))
-
     def sync_busy(self, busy):
         self.refresh_button.set_sensitive(not busy)
         self.spinner.set_spinning(busy)
@@ -772,7 +780,7 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
             return
         self.bar.set_fraction(fraction)
         self.bar.set_visible(True)
-        hardcore = self._hardcore()
+        hardcore = _hardcore(self.win)
         items = achievements_order.ordered(items, self.order, detail, hardcore)
         for item in items:
             self._add(self._row(item, achievements_order.unlock_rate(item, detail, hardcore), hardcore))
@@ -819,6 +827,15 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
             # How many players have it (issue 1380); hardcore players while
             # the user plays in hardcore.
             rate_key = "achievements.details.rate_hardcore" if hardcore_players else "achievements.details.rate"
+            if achievements_order.is_rare(rate):
+                # Rare (issue 1480): the word always, the ring only for
+                # what the user earned.
+                rate_key = (
+                    "achievements.details.rate_rare_hardcore" if hardcore_players
+                    else "achievements.details.rate_rare"
+                )
+                if when:
+                    holder.add_css_class("achievement-badge-rare")
             share = Gtk.Label(label=self.t(rate_key, percent=achievements_order.rate_percent(rate)))
             share.set_xalign(1.0)
             share.add_css_class("caption")

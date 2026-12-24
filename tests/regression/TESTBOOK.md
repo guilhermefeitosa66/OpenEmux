@@ -26021,11 +26021,46 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   RetroAchievements (issue 1380). A screen reader reads the line with the row. 2: the line says
   "N% of hardcore players" and counts hardcore unlocks among hardcore players. A list cached
   before 1380, or one RetroAchievements sends without player counts, shows no line until it is
-  refreshed.
+  refreshed. Under 10% the line starts with "Rare · " (RT-2893).
 - **Check:** `tests/test_achievements_ui.py` (`test_each_row_says_how_many_players_have_it`,
   `test_in_hardcore_the_rate_counts_hardcore_players`, `test_an_older_list_has_no_rate`),
   `tests/test_achievements_order.py` (`RateTests`), `tests/test_retroachievements_web.py`
   (`test_the_unlock_counts`).
+
+### RT-2893 — Rare achievements stand out in the full list
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2632; a game with an achievement you unlocked that fewer than 10% of
+  players have, a locked one under 10%, and one at 10% or more.
+- **Steps:**
+  1. On the "Achievements" page, look at the unlocked achievement under 10%.
+  2. Look at the locked one under 10%, then at one that says 10% or more.
+  3. Turn hardcore mode on, reopen the game's details, press refresh and click "See All (M)".
+  4. Switch between the light, dark and a custom theme with the page open.
+- **Expected:** 1: its third line reads "Rare · N% of players" and its badge has a thin ring in
+  the accent color, inside the badge's rounded corners (issue 1480); a screen reader reads "Rare"
+  with the row. 2: the locked one reads "Rare · N% of players" with no ring; the other one reads
+  "N% of players" with no ring and no word. A row that shows "10%" is not rare. 3: the rare
+  lines say "Rare · N% of hardcore players" and follow hardcore counts. 4: the ring is visible in
+  each theme. Rows keep their height and order; a list with no share (an older cache) marks
+  nothing.
+- **Check:** `tests/test_achievements_ui.py` (`test_a_rare_unlock_has_the_word_and_the_ring`,
+  `test_in_hardcore_rare_counts_hardcore_players`, `test_an_older_list_has_no_rate`),
+  `tests/test_achievements_order.py` (`RareTests`).
+
+### RT-2894 — The badge strip in Game details marks rare unlocks
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2893.
+- **Steps:**
+  1. Open the game's details and look at the Achievements section's badge strip.
+  2. Hover the unlocked rare badge, then a locked rare badge.
+- **Expected:** 1: the unlocked rare badge has the same accent ring as on the "Achievements"
+  page; locked badges and common ones have none. 2: the tooltip (and the screen reader) says
+  "<title> · Rare · <date>" for the unlocked one and "<title> · Rare · Locked" for the locked one
+  (issue 1480). In hardcore, rare follows hardcore players, as the list does.
+- **Check:** `tests/test_achievements_ui.py` (`test_the_strip_marks_rare_badges`,
+  `test_in_hardcore_the_strip_counts_hardcore_players`).
 
 ### RT-1317 — Offline, the library keeps the last answer
 - **Area:** RetroAchievements library
