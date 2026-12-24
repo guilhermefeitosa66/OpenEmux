@@ -15,6 +15,7 @@ try:
     from openemux.core import library_backup as core
     from openemux.core import library_restore
     from openemux.ui import library_backup as flow_module
+    from openemux.ui.library_restore_dialog import RestorePreviewDialog
     from openemux.ui.preferences import OpenEmuxPreferences
 except ImportError:  # pragma: no cover - only without the GTK stack
     pass
@@ -30,6 +31,16 @@ class FlowCase:
         present = mock.patch.object(Adw.AlertDialog, "present", lambda dialog, _parent: self.asked.append(dialog))
         present.start()
         self.addCleanup(present.stop)
+        self.previews = []
+        real = RestorePreviewDialog.present
+
+        def preview(dialog, parent):
+            self.previews.append(dialog)
+            real(dialog, parent)
+
+        shown = mock.patch.object(RestorePreviewDialog, "present", preview)
+        shown.start()
+        self.addCleanup(shown.stop)
         picker = mock.patch.object(flow_module.Gtk, "FileDialog")
         self.picker = picker.start().return_value
         self.addCleanup(picker.stop)
@@ -125,12 +136,13 @@ class DesktopFlowTests(FlowCase, WindowCase):
         added.write_bytes(b"added since")
         self.win.play_history.record_play_time(str(added), 60)
         self.choose_backup(archive)
-        body = self.asked[-1].get_body()
+        preview = self.previews.pop()
+        body = preview.counts_label.get_label()
         # One game here is not in the backup: that is said before "Replace".
         for line in ("kept", "left_out", "cleared"):
             self.assertIn(self.said(f"library_backup.count.{line}", count=1), body)
         self.assertNotIn("{", body)
-        self.answer()
+        preview.confirm_button.emit("clicked")
         self.wait()
         self.assertIn(self.said("library_backup.toast.restore_ready"), self.toasts)
         self.assertTrue(self.flow.has_pending())
@@ -143,7 +155,8 @@ class DesktopFlowTests(FlowCase, WindowCase):
     def test_refusing_the_question_changes_nothing(self):
         archive = self.back_up()
         self.choose_backup(archive)
-        self.answer("cancel")
+        self.previews.pop().close()
+        self.pump()
         self.assertFalse(self.flow.busy or self.flow.has_pending())
 
     def test_a_file_that_is_no_backup_is_refused_in_words(self):
@@ -218,10 +231,14 @@ class DesktopFlowTests(FlowCase, WindowCase):
         self.flow.report(base)
         self.flow.report({**base, "waiting": 2})
         self.flow.report({"action": "undo", "error": None})
+        self.flow.report({**base, "mode": "merge"})
+        self.flow.report({**base, "mode": "merge", "waiting": 2})
         self.assertEqual(self.toasts, [
             self.said("library_backup.toast.restored", count=3),
             self.said("library_backup.toast.restored_waiting", count=3, waiting=2),
             self.said("library_backup.toast.undone"),
+            self.said("library_backup.toast.merged", count=3),
+            self.said("library_backup.toast.merged_waiting", count=3, waiting=2),
         ])
         self.flow.report({**base, "error": "read-only disk"})
         self.assertIn("read-only disk", self.asked[-1].get_body())
@@ -253,7 +270,7 @@ class DesktopFlowTests(FlowCase, WindowCase):
             archive = self.back_up()
             close.assert_called()
         self.choose_backup(archive)
-        self.answer()
+        self.previews.pop().confirm_button.emit("clicked")
         self.wait()
         self.assertEqual(shown(), ["backup", "restore", "cancel"])
         rows["cancel"].emit("activated")
@@ -261,7 +278,7 @@ class DesktopFlowTests(FlowCase, WindowCase):
         self.assertIn(self.said("library_backup.toast.cancelled"), self.toasts)
 
         self.choose_backup(archive)
-        self.answer()
+        self.previews.pop().confirm_button.emit("clicked")
         self.wait()
         self.restart()
         prefs._sync_library_backup_rows()
@@ -369,6 +386,11 @@ class BigPictureFlowTests(FlowCase, BigPictureCase):
         self.wait()
         self.picker.select_folder.assert_not_called()
         self.picker.open.assert_not_called()
+        # Replace or Merge on a page of its own, then the counts.
+        chooser = self.visible_page()
+        self.assertEqual([row.option_id for row in chooser.rows], ["replace", "merge"])
+        chooser.rows[0].emit("clicked")
+        self.pump()
         self.answer()
         self.wait()
         rows = page.sections["system"].rows  # built again on the way back

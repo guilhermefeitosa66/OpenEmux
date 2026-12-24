@@ -357,12 +357,16 @@ class RestorePreviewDialog(Adw.Dialog):
         shortcuts.add_shortcut(
             Gtk.Shortcut(
                 trigger=Gtk.ShortcutTrigger.parse_string("<Control>f"),
-                action=Gtk.CallbackAction.new(lambda *_args: self.search.grab_focus() or True),
+                action=Gtk.CallbackAction.new(self._focus_search),
             )
         )
         self.add_controller(shortcuts)
         self._sync()
         self.set_focus(self.mode_rows[MODE_REPLACE].check)
+
+    def _focus_search(self, *_args):
+        self.search.grab_focus()
+        return True
 
     def _on_mode_toggled(self, check, mode):
         if check.get_active() and mode != self.mode:
