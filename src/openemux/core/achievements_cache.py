@@ -299,6 +299,18 @@ class AchievementsCache:
             date = row.get("award_date")
             return kind, date if isinstance(date, str) else ""
 
+    def awarded_paths(self, kinds):
+        """The ROMs whose game has one of the award ``kinds`` (issue 1476):
+        ``{path: (kind, date)}``, from what the last refresh kept."""
+        wanted = set(kinds)
+        with self._lock:
+            found = {}
+            for path in self._roms:
+                award = self.award_for(path)
+                if award is not None and award[0] in wanted:
+                    found[path] = award
+            return found
+
     # -- one game's list ---------------------------------------------------------
     def details(self, game_id):
         with self._lock:

@@ -144,6 +144,7 @@ from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
 from openemux.ui.captures import SUBTITLE_KEYS as CAPTURE_SUBTITLE_KEYS, CaptureActions, CapturesPage
 from openemux.ui.starting_points import StartingPointActions
 from openemux.ui.statistics_page import StatisticsPage
+from openemux.ui.trophy_case import TrophyCase
 from openemux.ui.console_sidebar import ConsoleSidebar
 from openemux.core.captures import KIND_SCREENSHOTS, KIND_STATES, any_present as captures_present
 from openemux.core.game_metadata import display_title
@@ -161,6 +162,7 @@ from openemux.ui.scopes import (  # noqa: F401
     SAVE_STATES_ID,
     SCREENSHOTS_ID,
     STATISTICS_ID,
+    TROPHIES_ID,
     collection_scope,
     collection_slug,
     is_capture_scope,
@@ -295,6 +297,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.relink = LibraryRelink(self)
         # What the user hid from the library (issue 1459).
         self.hidden_games = HiddenGames(self)
+        # The games mastered or completed (issue 1476).
+        self.trophy_case = TrophyCase(self)
         #: Every console with games, and those with a game to list: a console
         #: whose games are all hidden is only in the first.
         self.library_consoles = []
@@ -2992,7 +2996,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             title = self.t("sidebar.favorites")
         elif console_id == RECENT_ID:
             title = self.t("sidebar.recent")
-        elif console_id == HIDDEN_ID or is_collection_scope(console_id) or not is_games_scope(console_id):
+        elif console_id in (HIDDEN_ID, TROPHIES_ID) or is_collection_scope(console_id) or not is_games_scope(console_id):
             title = self.sidebar.label_for(console_id)
         elif console_id:
             # The name alone (issue 912): the id is the folder, and the
@@ -3357,6 +3361,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.sidebar.sync_favorites_row()
             self.sidebar.sync_capture_rows()
             self.sidebar.sync_hidden_row()
+            self.sidebar.sync_trophies_row()
             # A capture page on screen matches its files to the library: an
             # import or a rename can turn "Not in your library" into a game.
             if is_capture_scope(previous_visible):
@@ -3392,6 +3397,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.pages.add(RECENT_ID, self.t("sidebar.recent"))
         self.pages.add(FAVORITES_ID, self.t("sidebar.favorites"))
         self.pages.add(HIDDEN_ID, self.t("sidebar.hidden"))
+        self.pages.add(TROPHIES_ID, self.t("sidebar.trophies"))
         # The capture pages live outside LibraryPages (they hold files, not
         # games), so they are put back in the stack here (issue 1133).
         for scope, page in self.capture_pages.items():
@@ -3453,6 +3459,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             has_screenshots=self.has_captures(SCREENSHOTS_ID),
             has_hidden=self.hidden_games.wants_row(),
             has_statistics=self.statistics.wants_row(),
+            has_trophies=self.trophy_case.has_trophies(),
         )
         if desired != LIBRARY_EMPTY_ID:
             if not self.sidebar.select(desired):
@@ -3561,6 +3568,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.pages.ensure_recent_loaded()
         elif self.current_console == HIDDEN_ID:
             self.pages.ensure_hidden_loaded()
+        elif self.current_console == TROPHIES_ID:
+            self.pages.ensure_trophies_loaded()
         elif is_collection_scope(self.current_console):
             self.pages.ensure_collection_loaded(collection_slug(self.current_console))
         elif is_capture_scope(self.current_console):
@@ -3630,6 +3639,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.sidebar.sync_capture_rows()
         self.sidebar.sync_hidden_row()
         self.sidebar.sync_statistics_row()
+        self.sidebar.sync_trophies_row()
         self._notify_big_picture_library()
         return GLib.SOURCE_REMOVE
 
@@ -4231,6 +4241,15 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if self.current_console == STATISTICS_ID:
             self.statistics.refresh()
 
+    def refresh_trophies(self):
+        """A status or an award changed (issue 1476): the "Trophy Case" row,
+        and its page when it was built, follow."""
+        self.sidebar.sync_trophies_row()
+        if self.pages.grid_for(TROPHIES_ID) is not None or self.current_console == TROPHIES_ID:
+            self.pages.ensure_trophies_loaded()
+        # Big Picture's shelf card and count follow too.
+        self._notify_big_picture_library()
+
     def on_statistics_changed(self):
         """The session log was cleared: every view of it follows (issue 1458)."""
         self._refresh_statistics()
@@ -4611,6 +4630,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.pages.ensure_favorites_loaded()
         elif console == RECENT_ID:
             self.pages.ensure_recent_loaded()
+        elif console == TROPHIES_ID:
+            self.pages.ensure_trophies_loaded()
         elif is_collection_scope(console):
             self.pages.ensure_collection_loaded(collection_slug(console))
         else:
@@ -5116,7 +5137,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # Only the scope on screen updates mid-run: targeted card
             # refreshes, never a full grid reload. Everything else waits for
             # the end-of-run reload, which stays as the consistency backstop.
-            if self.current_console in (ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, HIDDEN_ID) or (
+            if self.current_console in (ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, HIDDEN_ID, TROPHIES_ID) or (
                 self.current_console == rom["console"]
             ):
                 self.refresh_rom_artwork(rom, fade=True)
@@ -5149,6 +5170,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.pages.ensure_favorites_loaded()
         elif self.current_console == RECENT_ID:
             self.pages.ensure_recent_loaded()
+        elif self.current_console == TROPHIES_ID:
+            self.pages.ensure_trophies_loaded()
         elif self.pages.grid_for(self.current_console) is not None:
             self.pages.ensure_loaded(self.current_console)
         if on_finished:
@@ -5192,6 +5215,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return
         if selected_console == HIDDEN_ID:
             self.pages.ensure_hidden_loaded()
+            return
+        if selected_console == TROPHIES_ID:
+            self.pages.ensure_trophies_loaded()
             return
         if selected_console in SYSTEM_IDS:
             self._rescan_single_console(selected_console, show_toast=False)
@@ -5277,7 +5303,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """Say in the placeholder what the box searches, and offer the whole library."""
         if scope in SYSTEM_IDS:
             placeholder = self.t("search.placeholder.console", console=get_system_display_name(scope))
-        elif scope in (FAVORITES_ID, RECENT_ID, HIDDEN_ID) or is_collection_scope(scope) or is_capture_scope(scope):
+        elif scope in (FAVORITES_ID, RECENT_ID, HIDDEN_ID, TROPHIES_ID) or is_collection_scope(scope) or is_capture_scope(scope):
             placeholder = self.t("search.placeholder.scope", scope=self.sidebar.label_for(scope))
         else:
             placeholder = self.t("search.placeholder.library")

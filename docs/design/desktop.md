@@ -37,10 +37,10 @@ Where the code breaks its own rule, a gap (`D-NN`) says what and recommends a fi
 ![The window collapsed below 550sp (captured on a 520 px wide screen: see Gap D-19)](img/desktop/window-narrow.webp)
 
 ### Split view and console sidebar
-**For:** choosing where you are in the library: All, Recently played, Statistics, Favorites, Save States, Screenshots, Hidden, playlists and one row per console with games. **Use when / not when:** a new place in the library is a sidebar row (a scope), not a tab or a header button.
+**For:** choosing where you are in the library: All, Recently played, Statistics, Favorites, Trophy Case, Save States, Screenshots, Hidden, playlists and one row per console with games. **Use when / not when:** a new place in the library is a sidebar row (a scope), not a tab or a header button.
 **Built from:** `Adw.NavigationSplitView` with sidebar width 260-360 px at fraction 0.28 (`DEFAULT_SIDEBAR_WIDTHS`, `DEFAULT_SIDEBAR_FRACTION`, `window.py` lines 162-163); a custom theme with `sidebar_width` sets min `min(width, 200)`, max `width`, fraction 0.4 (lines 166-167, 1321-1327). The sidebar page is an `Adw.NavigationPage` → `Adw.ToolbarView` with an `Adw.HeaderBar` (title "Library", primary menu at the end), a `Gtk.ListBox` with `.navigation-sidebar`, and a footer `Adw.Bin` with two flat buttons: "Import ROMs" (`Adw.ButtonContent`) and "New playlist" (`Adw.SplitButton` whose arrow offers "New smart playlist…"), `src/openemux/ui/console_sidebar.py` (`ConsoleSidebar._build`, `_append_row`). The page carries `.console-sidebar-pane` (what a theme's sidebar picture paints).
 A row: `Gtk.ListBoxRow` → box with margins 10/16 px, spacing 12: console icon (`console_icons.console_icon`), name (ellipsized), a hidden `dialog-warning-symbolic` with `.warning` for missing BIOS, and on non-virtual rows a flat `view-more-symbolic` button with `.sidebar-menu-button`.
-Virtual rows appear only when they have content, or while the user stands on them: Favorites once something is favorited, Recently played once something was launched, Statistics once a play session was recorded (of a game that is not hidden), Save States and Screenshots once a capture exists, Hidden once a game is hidden (`_wants_favorites_row`, `_wants_recent_row`, `StatisticsPage.wants_row`, `_wants_capture_row`, `HiddenGames.wants_row`).
+Virtual rows appear only when they have content, or while the user stands on them: Favorites once something is favorited, Recently played once something was launched, Statistics once a play session was recorded (of a game that is not hidden), Trophy Case once a game is mastered or completed, Save States and Screenshots once a capture exists, Hidden once a game is hidden (`_wants_favorites_row`, `_wants_recent_row`, `StatisticsPage.wants_row`, `_wants_trophies_row`, `_wants_capture_row`, `HiddenGames.wants_row`).
 **States:**
 - Selected: Adwaita's `.navigation-sidebar` selection.
 - Hover: the "⋯" button fades in (`set_opacity(1)`, `set_can_target(True)`), out on leave (`_show_menu_button`, `_hide_menu_button`).
@@ -212,7 +212,7 @@ A **game case** is a frame whose window shows the box art instead of a label (`c
 ![Table view with striped rows, columns and the header](img/desktop/table-view.webp)
 
 ### Grouped pages
-**For:** All, Favorites, Recently played, Hidden and playlists, which mix consoles: games grouped under one heading per console.
+**For:** All, Favorites, Recently played, Hidden and playlists, which mix consoles: games grouped under one heading per console. The Trophy Case groups by play status instead (see below).
 **Built from:** `library_pages.LibraryPages._build_grouped` and `_group_header` (line 748): a row with `.console-group-header` (margin-bottom 2 px, `style.css` 75-81), the console icon, the name as `.heading` (forced to weight 700) and the count as `.dim-label .caption` ("9 games"), margins `GRID_MARGIN` or `LIST_MARGIN`, top 12 px. The count follows the search. `src/openemux/ui/grid_group.py` holds the sections.
 **States:** count updated by search; empty groups hidden.
 
@@ -225,6 +225,15 @@ A **game case** is a frame whose window shows the box art instead of a label (`c
 
 ![The Hidden page, its row selected](img/desktop/hidden-page.webp)
 ![All with every game hidden](img/desktop/hidden-everything.webp)
+
+### Trophy Case page
+**For:** the games the player finished (issue 1476): every game mastered, then every game completed, newest first. Read-only. **Use when / not when:** a game is there when its play status says Mastered or Completed, or when the RetroAchievements award already in the cache does; the page never changes a status and never asks the network. Beaten, achievements, points and ranks are not shown here.
+**Built from:** a [grouped page](#grouped-pages) under the sidebar row "Trophy Case" (`openemux-trophy-symbolic`, right after Favorites), with one section per status instead of per console: the header is the status's own icon and name (`play_status.ICONS`, "Mastered", "Completed") and the count; each section is one grid mixing consoles, like Recently played (cartridges fitted to one slot). The line under each card is the console and the date (`i18n.dates.full_date`), with "· RA" for an award from RetroAchievements; a screen reader hears "earned on RetroAchievements" instead (`accessible_caption`). The order is the page's own, newest first: the sort menu does not apply. `src/openemux/ui/trophy_case.py` (`TrophyCase`) picks the games, `src/openemux/core/trophy_case.py` the groups, the order, and the one file kept of two of the same RetroAchievements game. Hidden games (issue 1459) are left out.
+**States:** one section when the other is empty; no game while the user stands on the page (`Adw.StatusPage` with the trophy, "No trophies yet"); at 360 px the second card of a row is cut, the window's [Gap D-19](#main-window).
+
+![The Trophy Case, its row selected](img/desktop/trophy-case.webp)
+![The Trophy Case at 360 px (Gap D-19)](img/desktop/trophy-case-narrow.webp)
+![The Trophy Case with no game left](img/desktop/trophy-case-empty.webp)
 
 ### Selection
 **For:** acting on many games. **Use when / not when:** selection never launches a game.

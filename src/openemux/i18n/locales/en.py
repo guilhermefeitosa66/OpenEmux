@@ -2557,4 +2557,10 @@ TRANSLATIONS = {
     "hidden.all.action": "Show hidden games",
     "big_picture.details.hide.subtitle": "Keep this game out of the library; its file and saves stay",
     "big_picture.details.unhide.subtitle": "Show this game in the library again",
+    "sidebar.trophies": "Trophy Case",
+    "trophies.caption": "{console} · {date}",
+    "trophies.caption.ra": "{caption} · RA",
+    "trophies.a11y.ra": "{caption}, earned on RetroAchievements",
+    "trophies.empty.title": "No trophies yet",
+    "trophies.empty.body": "Games you mark as Mastered or Completed, or that RetroAchievements awards, show up here.",
 }

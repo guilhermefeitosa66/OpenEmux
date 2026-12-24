@@ -2047,6 +2047,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/shelf-trophies.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf-trophies",
+   "state": "Trophy Case focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/shelf.gruvbox-light.webp": {
    "generator": "gallery",
    "scene": "big-picture/shelf",
@@ -2099,6 +2106,13 @@
   "big-picture/text-entry.webp": {
    "generator": "gallery",
    "scene": "big-picture/text-entry",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/trophy-case.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/trophy-case",
    "state": "default",
    "surface": "big-picture",
    "theme": "dark"
@@ -2870,6 +2884,41 @@
    "generator": "gallery",
    "scene": "desktop/toast",
    "state": "toast",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/trophy-case-empty.webp": {
+   "generator": "gallery",
+   "scene": "desktop/trophy-case-empty",
+   "state": "empty",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/trophy-case-narrow.webp": {
+   "generator": "gallery",
+   "scene": "desktop/trophy-case-narrow",
+   "state": "narrow",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/trophy-case.gruvbox-light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/trophy-case",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "gruvbox-light"
+  },
+  "desktop/trophy-case.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/trophy-case",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/trophy-case.webp": {
+   "generator": "gallery",
+   "scene": "desktop/trophy-case",
+   "state": "default",
    "surface": "desktop",
    "theme": "dark"
   },

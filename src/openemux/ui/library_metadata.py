@@ -566,7 +566,9 @@ class LibraryMetadata:
     def status_changed(self, paths):
         """Statuses changed: the cards, the Table, the sort and Big Picture follow."""
         self.refresh_paths(paths)
-        self.win._notify_big_picture_library()
+        # A Mastered or Completed game comes and goes (issue 1476); this
+        # also tells Big Picture.
+        self.win.refresh_trophies()
         # An open Game details window on one of them shows the new status.
         for path in paths:
             self.win.refresh_game_details(path)

@@ -28,12 +28,16 @@ CAPTURE_SCOPES = (SAVE_STATES_ID, SCREENSHOTS_ID)
 #: The "Hidden" view: the games the user hid (issue 1459), listed nowhere
 #: else. Absent until there is one, like Favorites.
 HIDDEN_ID = "__hidden__"
+#: The "Trophy Case" page (issue 1476): the games mastered or completed.
+#: Absent until there is one, like Favorites.
+TROPHIES_ID = "__trophies__"
 #: The "Statistics" page (issue 1458): play time by period. Absent until a
 #: session was recorded.
 STATISTICS_ID = "__statistics__"
 #: The rows above the playlists and the consoles, in their order.
 BUILT_IN_ORDER = (
-    ALL_CONSOLES_ID, RECENT_ID, STATISTICS_ID, FAVORITES_ID, SAVE_STATES_ID, SCREENSHOTS_ID, HIDDEN_ID,
+    ALL_CONSOLES_ID, RECENT_ID, STATISTICS_ID, FAVORITES_ID, TROPHIES_ID, SAVE_STATES_ID, SCREENSHOTS_ID,
+    HIDDEN_ID,
 )
 #: The onboarding page a library with nothing in it lands on (issue #224).
 LIBRARY_EMPTY_ID = "library-empty"
@@ -72,6 +76,7 @@ def sidebar_row_ids(
     has_screenshots=False,
     has_hidden=False,
     has_statistics=False,
+    has_trophies=False,
 ):
     """The rows the sidebar shows for this library, in order.
 
@@ -107,6 +112,9 @@ def sidebar_row_ids(
         *([RECENT_ID] if has_recent else []),
         *([STATISTICS_ID] if has_statistics else []),
         *([FAVORITES_ID] if has_favorites else []),
+        # The games finished (issue 1476): a view over the library, like
+        # Favorites, and only while it has one.
+        *([TROPHIES_ID] if has_trophies else []),
         # Every save state and screenshot (issue 1133): views over the
         # captures, not the ROMs, so after the views over the library.
         *([SAVE_STATES_ID] if has_states else []),
@@ -144,6 +152,7 @@ def landing_view(
     has_screenshots=False,
     has_hidden=False,
     has_statistics=False,
+    has_trophies=False,
 ):
     """Which page a rebuilt library lands on.
 
@@ -187,6 +196,8 @@ def landing_view(
         known.add(HIDDEN_ID)
     if has_statistics:
         known.add(STATISTICS_ID)
+    if has_trophies:
+        known.add(TROPHIES_ID)
     if target_view in known:
         return target_view
     return fallback

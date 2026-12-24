@@ -2551,4 +2551,10 @@ TRANSLATIONS = {
     "hidden.all.action": "显示已隐藏的游戏",
     "big_picture.details.hide.subtitle": "不在游戏库中显示此游戏；文件和存档会保留",
     "big_picture.details.unhide.subtitle": "在游戏库中重新显示此游戏",
+    "sidebar.trophies": "奖杯陈列柜",
+    "trophies.caption": "{console} · {date}",
+    "trophies.caption.ra": "{caption} · RA",
+    "trophies.a11y.ra": "{caption}，在 RetroAchievements 获得",
+    "trophies.empty.title": "还没有奖杯",
+    "trophies.empty.body": "标记为“已精通”或“已完成”的游戏，以及 RetroAchievements 授予奖励的游戏，会显示在这里。",
 }

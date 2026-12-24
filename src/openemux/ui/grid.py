@@ -200,6 +200,7 @@ class RomGrid(Gtk.GridView):
         play_caption=None,
         has_auto_state=None,
         mixed_cartridges=False,
+        accessible_caption=None,
         table_columns=(),
         column_groups=None,
         game_info=None,
@@ -384,6 +385,7 @@ class RomGrid(Gtk.GridView):
             # played page, and the resume badge on a game with an automatic
             # state (issue 910).
             play_caption=play_caption,
+            accessible_caption=accessible_caption,
             has_auto_state=has_auto_state,
             fit_titles=bool(self.ui_settings.get("big_picture")),
             table_columns=table_columns,

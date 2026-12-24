@@ -2551,4 +2551,10 @@ TRANSLATIONS = {
     "hidden.all.action": "Ausgeblendete Spiele anzeigen",
     "big_picture.details.hide.subtitle": "Dieses Spiel nicht in der Bibliothek zeigen; Datei und Spielstände bleiben",
     "big_picture.details.unhide.subtitle": "Dieses Spiel wieder in der Bibliothek zeigen",
+    "sidebar.trophies": "Trophäenschrank",
+    "trophies.caption": "{console} · {date}",
+    "trophies.caption.ra": "{caption} · RA",
+    "trophies.a11y.ra": "{caption}, bei RetroAchievements verdient",
+    "trophies.empty.title": "Noch keine Trophäen",
+    "trophies.empty.body": "Spiele, die du als „Gemeistert“ oder „Komplett“ markierst oder die RetroAchievements auszeichnet, erscheinen hier.",
 }

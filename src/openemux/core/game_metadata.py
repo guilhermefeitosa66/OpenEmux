@@ -495,6 +495,13 @@ class MetadataStore:
         with self._lock:
             return frozenset(path for path, entry in self._entries.items() if entry.get(HIDDEN_KEY))
 
+    def status_paths(self, statuses):
+        """The games whose play status is one of ``statuses`` (issue 1476),
+        whether or not their files are there now."""
+        wanted = set(statuses)
+        with self._lock:
+            return frozenset(path for path, entry in self._entries.items() if entry.get("status") in wanted)
+
     def _user_record(self):
         return {"by": play_status.BY_USER, "at": time.strftime("%Y-%m-%d", time.localtime(self._clock()))}
 

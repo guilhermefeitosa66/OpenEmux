@@ -3,7 +3,7 @@
 "Shelf" in big letters, "10 consoles · 145 games" under it, a "Search all
 consoles" field and an accent "Import ROMs" button on the right; the task
 banners; then the console cards, three to a row. "All games" comes first,
-then Favorites, Hidden (while a game is) and the playlists, then one card per console that has games,
+then Favorites, the Trophy Case and Hidden (while they have a game) and the playlists, then one card per console that has games,
 each in the console's own color (``core.big_picture_shelf``) with its pixel
 art, its short code over its name, and how many games it holds. A on a card
 opens its games; Y opens the console order; View searches every console.
@@ -185,7 +185,7 @@ class ShelfPage(BigPage):
         elif kind == "favorites" or scope_id == FAVORITES_ID:
             card = ShelfCard(scope_id, t("big_picture.shelf.library"), name, count,
                              icon_name="starred-symbolic")
-        elif scope_id == HIDDEN_ID:
+        elif scope_id == HIDDEN_ID or kind == "trophies":
             card = ShelfCard(scope_id, t("big_picture.shelf.library"), name, count,
                              icon_name=scope_icon_name(scope_id))
         elif kind == "collection":

@@ -2551,4 +2551,10 @@ TRANSLATIONS = {
     "hidden.all.action": "非表示のゲームを表示",
     "big_picture.details.hide.subtitle": "このゲームをライブラリに表示しません。ファイルとセーブは残ります",
     "big_picture.details.unhide.subtitle": "このゲームをライブラリに再び表示します",
+    "sidebar.trophies": "トロフィーケース",
+    "trophies.caption": "{console} · {date}",
+    "trophies.caption.ra": "{caption} · RA",
+    "trophies.a11y.ra": "{caption}、RetroAchievements で獲得",
+    "trophies.empty.title": "トロフィーはまだありません",
+    "trophies.empty.body": "「マスター」や「コンプリート」にしたゲーム、RetroAchievements で達成したゲームがここに表示されます。",
 }

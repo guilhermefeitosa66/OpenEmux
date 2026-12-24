@@ -38,7 +38,7 @@ from openemux.ui.bigpicture.rail import (
     NavRail,
 )
 from openemux.ui.bigpicture.widgets import HintBar, once, reveal_whole
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID, RECENT_ID, collection_slug, is_collection_scope, is_games_scope
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID, RECENT_ID, TROPHIES_ID, collection_slug, is_collection_scope, is_games_scope
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ CTX_PAGE = "bp-page"
 
 
 def scope_kind(scope_id):
-    """What a library scope is: all, favorites, recent, hidden, a playlist, a console.
+    """What a library scope is: all, favorites, recent, hidden, trophies, a playlist, a console.
 
     A smart playlist (issue 1170) is a "collection" here too: everything a
     playlist card does, it does.
@@ -66,6 +66,8 @@ def scope_kind(scope_id):
         return "recent"
     if scope_id == HIDDEN_ID:
         return "hidden"
+    if scope_id == TROPHIES_ID:
+        return "trophies"
     if is_collection_scope(scope_id):
         return "collection"
     return "console"
@@ -437,6 +439,8 @@ class BigPictureShell(Gtk.Box):
             return len(hidden.listed(roms))
         if kind == "hidden":
             return len(hidden.entries())
+        if kind == "trophies":
+            return len(win.trophy_case.entries())
         if kind == "all":
             return sum(self.game_count(console) for console in win.visible_consoles)
         if kind == "recent":
