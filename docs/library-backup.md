@@ -104,3 +104,51 @@ restart, the restore is dropped with a message, and an undo is offered again onl
 A game whose file is neither in the backup nor here keeps its data under the path it would have. The
 scan that finds the file, there or by the rules above, gives the data to it. If another game's file
 turns up at that path, the data moves to a free name beside it and goes on waiting.
+
+## Replace or Merge
+
+After the backup is read, a preview (`ui/library_restore_dialog.py`, issue 1479) lists its games by
+title, cover and console before anything is written: **Already here**, **New** (copied from the
+backup), **No file yet** and **Not restored**. Two choices sit above the list:
+
+- **Replace** (the default) is everything above: the backup's library data takes the place of the
+  data here. The list starts with the games that lose theirs.
+- **Merge** adds the backup's data to the data here, and no game loses any. Each game already here
+  says what it gets, such as "Favorite, Collections: 2, Play time 4 h 0 min → 9 h 0 min".
+
+Big Picture asks the same on a page of its own, shows the counts in its dialog and the list on a
+"Show Games" page.
+
+### What a merge does
+
+The rule is the same everywhere: **what is here stays**, and the backup fills what is empty
+(`core/library_merge.py`, one rule per store in `MERGE_RULES`; a test fails while a store of
+`BACKED_UP` has none).
+
+| Data | Merge |
+|---|---|
+| Favorites | A game that is a favorite in either one is a favorite |
+| Collections | Same name (case and spaces aside) and both hand-made: the games of both. Others, a smart playlist of that name here included, are added with a slug of their own |
+| Smart playlists | Same name and both smart: the one here stays. Other names are added, their rules naming the collections where they landed |
+| Game info, rating, play status, notes | Field by field: a value here stays, an empty one is filled. Which source filled a field, and who set the status, come with the field |
+| Hidden games | Hidden in either one: hidden |
+| Cheats, per-game core, shader, cartridge color, patch base, memory card | The game's choice here stays; a game with none takes the backup's |
+| Play sessions | Both; a session with the same start and length is one |
+| Total play time and times played | The higher of the two, and never less than the merged sessions add up to |
+| Last played | The later date |
+| Covers and labels | Only for a game with no picture of that kind here; none is replaced, so a merge keeps no pictures for the undo |
+| ROM and BIOS files | As for Replace: added, never overwritten or deleted |
+
+**Play time is never added up.** The two libraries often share a past: a backup made on this
+computer, or devices that already exchanged play time over Share nearby. A sum would count those
+hours twice; the higher value never does. The cost is that hours played separately on two computers
+before the session log (issue 1457) keep only the larger of the two totals.
+
+So merging the same backup twice changes nothing the second time, and merging a backup made here
+raises no play time.
+
+The merge is computed at the next start, in the swap, from the automatic backup the swap has just
+kept: what is played or changed between the copy and the restart stays, and a start that crashes
+halfway is finished with the same result. The preview computes the same merge on the data as it is
+when it is shown. `pending.json` says `"mode": "merge"`; one without a mode is a replace.
+"Undo the last restore" works the same after either.

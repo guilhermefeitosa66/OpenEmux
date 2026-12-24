@@ -940,7 +940,7 @@ def library_backup_ask(ctx):
     ctx.dialog_cleanup()
 
 
-def _library_restore_ask(ctx):
+def _library_restore_plan(ctx):
     """A backup from another computer: some games here already, some with no file."""
     from openemux.core.library_backup import KIND_GAME
     from openemux.core.library_restore import Backup, RestoreFile, RestorePlan
@@ -954,14 +954,63 @@ def _library_restore_ask(ctx):
         left_out=["one"],
         cleared=["one", "two", "three"],
     )
-    ctx.win.library_backup._confirm_restore((Backup(None, "2026-12-20T18:30:00", {}, {}, [], {}), plan))
+    return Backup(None, "2026-12-20T18:30:00", {}, {}, [], {}), plan
+
+
+def _library_restore_preview(ctx):
+    """The games of that backup, by group, with what a merge adds (issue 1479)."""
+    from openemux.core import library_preview as lp
+
+    games = sorted(ctx.win.playlist_manager.indexed_roms().items(), key=lambda item: item[1][1])
+
+    def game(path, console, name, changes=()):
+        return lp.PreviewGame(name, console, path, {"path": path, "console": console, "name": name}, changes=list(changes))
+
+    changes = [
+        [("favorite",), ("collections", 2), ("play_time", 4 * 3600, 9 * 3600)],
+        [("hidden",), ("info",)],
+        [("times_played", 3, 7), ("cover",)],
+        [],
+        [("cheats",), ("settings",)],
+        [],
+    ]
+    here = [game(path, console, name, changes[n % len(changes)]) for n, (path, (console, name, _size)) in enumerate(games[:9])]
+    new = [game(path, console, name) for path, (console, name, _size) in games[9:13]]
+    waiting = [lp.PreviewGame(name, console, path, {}) for path, (console, name, _size) in games[13:15]]
+    left_out = [lp.PreviewGame("Pixel Quest (Rev 1)", "SFC", "/x", {})]
+    cleared = [game(path, console, name) for path, (console, name, _size) in games[15:17]]
+    return lp.Preview(
+        None, {"here": here, "new": new, "waiting": waiting, "left_out": left_out, "cleared": cleared}
+    )
+
+
+def _library_restore_dialog(ctx, mode):
+    from openemux.ui.library_restore_dialog import RestorePreviewDialog
+
+    backup, plan = _library_restore_plan(ctx)
+    dialog = RestorePreviewDialog(ctx.win, backup, plan, _library_restore_preview(ctx), lambda _mode: None)
+    dialog.mode_rows[mode].check.set_active(True)
+    dialog.present(ctx.win)
     ctx.dialog_cleanup()
+    return dialog
 
 
 @scene("desktop/library-restore-ask")
 def library_restore_ask(ctx):
     ctx.show("SFC", view_mode="cover")
-    _library_restore_ask(ctx)
+    _library_restore_dialog(ctx, "replace")
+
+
+@scene("desktop/library-restore-merge", state="merge")
+def library_restore_merge(ctx):
+    ctx.show("SFC", view_mode="cover")
+    _library_restore_dialog(ctx, "merge")
+
+
+@scene("desktop/library-restore-narrow", state="narrow", size=(360, 780), themes=("dark",))
+def library_restore_narrow(ctx):
+    ctx.show("SFC", view_mode="cover")
+    _library_restore_dialog(ctx, "merge")
 
 
 @scene("desktop/prefs-input-ps2", settle=1.0)
@@ -1310,11 +1359,33 @@ def bp_settings_library_backup(ctx):
     ctx.win.navigation.refresh_hints(force=True)
 
 
-@scene("big-picture/library-restore-ask", **BP)
+@scene("big-picture/library-restore-mode", state="Replace focused", **BP)
+def bp_library_restore_mode(ctx):
+    ctx.big_picture().open_settings("system")
+    ctx.pump(0.3)
+    backup, plan = _library_restore_plan(ctx)
+    ctx.win.library_backup._choose_mode(backup, plan, _library_restore_preview(ctx))
+    ctx.pump(0.5)
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/library-restore-ask", state="merge", **BP)
 def bp_library_restore_ask(ctx):
     ctx.big_picture().open_settings("system")
     ctx.pump(0.3)
-    _library_restore_ask(ctx)
+    backup, plan = _library_restore_plan(ctx)
+    ctx.win.library_backup._ask_mode(backup, plan, _library_restore_preview(ctx), "merge")
+    ctx.dialog_cleanup()
+
+
+@scene("big-picture/library-restore-games", state="merge", **BP)
+def bp_library_restore_games(ctx):
+    ctx.big_picture().open_settings("system")
+    ctx.pump(0.3)
+    backup, plan = _library_restore_plan(ctx)
+    ctx.win.library_backup._show_games(backup, plan, _library_restore_preview(ctx), "merge")
+    ctx.pump(0.5)
+    ctx.win.navigation.refresh_hints(force=True)
 
 
 @scene("big-picture/settings-input", **BP)

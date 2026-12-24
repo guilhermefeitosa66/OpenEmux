@@ -17,8 +17,10 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk
 
 from openemux.core import library_backup as backup_core
-from openemux.core import library_restore
+from openemux.core import library_preview, library_restore
+from openemux.core.library_restore import MODE_MERGE, MODE_REPLACE, MODES
 from openemux.core.paths import display_text
+from openemux.ui.library_restore_dialog import CONFIRM_STYLE, RestorePreviewDialog, count_lines
 
 logger = logging.getLogger(__name__)
 
@@ -253,50 +255,97 @@ class LibraryBackupFlow:
 
         def check(_progress, cancelled):
             backup = library_restore.open_backup(path)
-            return backup, library_restore.plan_restore(backup, config, playlists.indexed_roms(), cancelled)
+            index = playlists.indexed_roms()
+            plan = library_restore.plan_restore(backup, config, index, cancelled)
+            return backup, plan, library_preview.build_preview(backup, plan, config, index)
 
         self._run(
             self.t("library_backup.task.reading"), check, self._confirm_restore, "library_backup.error.restore"
         )
 
     def _confirm_restore(self, checked):
-        backup, plan = checked
-        counts = [
-            self.t("library_backup.count.here", count=len(plan.found)),
-            self.t(
-                "library_backup.count.copy", count=len(plan.files), size=GLib.format_size(plan.total_bytes)
-            ),
+        """Replace or Merge, with the games, before anything is written."""
+        backup, plan, preview = checked
+        if self.win.big_picture:
+            self._choose_mode(backup, plan, preview)
+            return
+        dialog = RestorePreviewDialog(
+            self.win, backup, plan, preview, lambda mode: self._stage(backup, plan, mode)
+        )
+        dialog.present(self.win)
+
+    def _made(self, backup):
+        return self.t("library_backup.restore.made", date=backup.created[:10])
+
+    def _choose_mode(self, backup, plan, preview):
+        """Big Picture asks the choice on a page of its own, then the counts."""
+        t = self.t
+        options = [
+            {"id": mode, "label": t(f"library_backup.mode.{mode}"), "subtitle": t(f"library_backup.mode.{mode}.subtitle")}
+            for mode in MODES
         ]
-        for key in ("waiting", "kept", "left_out", "skipped", "cleared"):
-            group = getattr(plan, key)
-            if group:
-                counts.append(self.t(f"library_backup.count.{key}", count=len(group)))
-        body = "\n\n".join([
-            self.t("library_backup.restore.made", date=backup.created[:10]),
-            "\n".join(counts),
-            self.t("library_backup.restore.body"),
-        ])
-        self._ask(
-            self.t("library_backup.restore.heading"), body, self.t("library_backup.restore.confirm"),
-            lambda: self._stage(backup, plan), Adw.ResponseAppearance.DESTRUCTIVE,
+        self.win.big_picture_shell.open_chooser(
+            t("library_backup.preview.title"), options, MODE_REPLACE,
+            # After the chooser has popped, or the dialog loses the focus.
+            lambda mode: GLib.idle_add(self._ask_mode, backup, plan, preview, mode),
+            crumbs=[t("big_picture.tab.settings"), t("library_backup.preview.title")],
+            lead=self._made(backup),
         )
 
-    def _stage(self, backup, plan):
+    def _ask_mode(self, backup, plan, preview, mode):
+        t = self.t
+        body = "\n\n".join([self._made(backup), "\n".join(count_lines(t, plan, mode)), t(f"library_backup.mode.{mode}.body")])
+        dialog = self._dialog(t(f"library_backup.mode.{mode}.heading"), body)
+        dialog.add_response("cancel", t("dialog.cancel"))
+        dialog.add_response("show", t("library_backup.preview.show_games"))
+        dialog.add_response("confirm", t(f"library_backup.mode.{mode}.confirm"))
+        dialog.set_response_appearance(
+            "confirm",
+            Adw.ResponseAppearance.DESTRUCTIVE
+            if CONFIRM_STYLE[mode] == "destructive-action" else Adw.ResponseAppearance.SUGGESTED,
+        )
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+
+        def answered(_dialog, response):
+            if response == "confirm":
+                self._stage(backup, plan, mode)
+            elif response == "show":
+                self._show_games(backup, plan, preview, mode)
+
+        dialog.connect("response", answered)
+        dialog.present(self.win)
+        return GLib.SOURCE_REMOVE
+
+    def _show_games(self, backup, plan, preview, mode):
+        from openemux.ui.bigpicture.restore_games import RestoreGamesPage
+
+        t, shell = self.t, self.win.big_picture_shell
+        page = RestoreGamesPage(
+            shell, preview, mode,
+            [t("big_picture.tab.settings"), t("library_backup.preview.title"), t("library_backup.preview.games")],
+            t(f"library_backup.mode.{mode}"),
+            lambda: GLib.idle_add(self._ask_mode, backup, plan, preview, mode),
+        )
+        shell.push(page)
+
+    def _stage(self, backup, plan, mode=MODE_REPLACE):
         if self._blocked():
             return
         config = self.config
 
         def copy(progress, cancelled):
-            library_restore.stage_restore(backup, plan, config, progress, cancelled)
+            library_restore.stage_restore(backup, plan, config, progress, cancelled, mode=mode)
             return True
 
         def ready(_done):
             self.win._toast(self.t("library_backup.toast.restore_ready"), timeout=0)
             self._changed()
 
+        files = plan.for_mode(mode)
         label = (
-            self._bytes_text("library_backup.task.restore", 0, plan.total_bytes)
-            if plan.files else self.t("library_backup.task.reading")
+            self._bytes_text("library_backup.task.restore", 0, files.total_bytes)
+            if files.files else self.t("library_backup.task.reading")
         )
         self._run(
             label, copy, ready,
@@ -347,13 +396,13 @@ class LibraryBackupFlow:
             )
         elif result["action"] == library_restore.ACTION_UNDO:
             self.win._toast(self.t("library_backup.toast.undone"), timeout=8)
-        elif result["waiting"]:
-            self.win._toast(
-                self.t("library_backup.toast.restored_waiting", count=result["games"], waiting=result["waiting"]),
-                timeout=8,
-            )
         else:
-            self.win._toast(self.t("library_backup.toast.restored", count=result["games"]), timeout=8)
+            merged = result.get("mode") == MODE_MERGE
+            if result["waiting"]:
+                key = "library_backup.toast.merged_waiting" if merged else "library_backup.toast.restored_waiting"
+            else:
+                key = "library_backup.toast.merged" if merged else "library_backup.toast.restored"
+            self.win._toast(self.t(key, count=result["games"], waiting=result["waiting"]), timeout=8)
 
     def _show_error(self, heading_key, error):
         reason = error.reason

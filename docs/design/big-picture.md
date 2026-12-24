@@ -331,7 +331,10 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 
 **Library backup (issue 1461):** System's "Library Backup" group has the desktop's rows and runs the desktop's flow (`win.library_backup`): the same dialogs drawn as `.bp-dialog`, the [file browser](#file-browser) in place of the system picker, a toast when the work starts, since the [task banner](#task-banner) is on the Shelf.
 ![Settings, System, "Back up library" focused](img/big-picture/settings-library-backup.webp)
-![What a restore does, before it copies anything](img/big-picture/library-restore-ask.webp)
+Replace or Merge (issue 1479) is a [chooser](#settings) page, "Restore Library", Replace marked and focused; the dialog that follows has the chosen mode's heading, counts and three responses (the confirm, "Show Games", Cancel). "Show Games" pushes `RestoreGamesPage` (`restore_games.py`): the desktop's `GameList` drawn as `.bp-row .bp-list-row` rows, `bp-caps` group titles that the pad does not stop on, hint Back; B brings the dialog back.
+![Replace or Merge, Replace focused](img/big-picture/library-restore-mode.webp)
+![The merge's counts, before it copies anything](img/big-picture/library-restore-ask.webp)
+![The games of the backup, as a merge treats them](img/big-picture/library-restore-games.webp)
 
 ### Input settings
 **For:** the controller mapping, pad-driven. **Built from:** `InputSection` (`settings_input.py`): rows for console, device, controller type, stick and turbo tuning (`ROW_NUMBER`, steps 0.05 or 5), a `ControllerDrawing` in a desktop `card` (`controller-drawing-card`) with a focusable target per button, one row per action with its binding. Capture: a `.bp-scrim` overlay with a `card .bp-dialog` box, `.bp-dialog-heading` and a `.bp-title` countdown from 8 s (`CAPTURE_TIMEOUT`); Escape, Guide or the timeout cancel without clearing.

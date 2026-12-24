@@ -345,6 +345,10 @@ Then proposed and designed marking the rare achievements in the achievements lis
 ([#1480](https://github.com/guilhermefeitosa66/OpenEmux/issues/1480)): under 10% of players the
 line says "Rare", and a badge the user unlocked gets a ring in the accent color, in the list and in
 the badge strip of Game details.
+Then proposed and designed merging a library backup into the library already there
+([#1479](https://github.com/guilhermefeitosa66/OpenEmux/issues/1479)): Merge beside Replace, the
+rules that keep everything here and add the backup's without counting play time twice, and the
+preview that lists every game of the backup before anything is written.
 
 ### laurorual ([@laurorual](https://github.com/laurorual))
 
