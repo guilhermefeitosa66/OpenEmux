@@ -37,10 +37,10 @@ import zipfile
 import uuid
 import zlib
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
-from openemux.core import atomic_write, library_layout, library_stores, scraper
+from openemux.core import atomic_write, library_layout, library_merge, library_stores, scraper
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.game_relink import fingerprint, quick_hash
 from openemux.core.library_backup import (
@@ -84,6 +84,12 @@ _ART_FOLDERS = {KIND_COVER: scraper.COVER_ART, KIND_LABEL: scraper.LABEL_ART}
 
 ACTION_RESTORE = "restore"
 ACTION_UNDO = "undo"
+
+#: The backup's library data takes the place of the data here (issue 1461).
+MODE_REPLACE = "replace"
+#: The backup's library data is added to the data here (issue 1479).
+MODE_MERGE = "merge"
+MODES = (MODE_REPLACE, MODE_MERGE)
 
 
 # ----- reading an archive ----------------------------------------------------
@@ -247,6 +253,8 @@ class RestoreFile:
     mtime_ns: int
     #: The art it takes the place of.
     replaces: list = field(default_factory=list)
+    #: The console of the folder it is in.
+    console: str = ""
 
 
 @dataclass
@@ -258,6 +266,9 @@ class RestorePlan:
     found: dict = field(default_factory=dict)
     #: ``{game: the path it would have}`` for the ones that will not.
     waiting: dict = field(default_factory=dict)
+    #: The games of ``found`` whose file is here already: the others are
+    #: copied from the backup.
+    matched: set = field(default_factory=set)
     #: The paths of the games not restored: another game's file is there.
     left_out: list = field(default_factory=list)
     #: The games whose data here is not replaced by any, but removed.
@@ -273,6 +284,15 @@ class RestorePlan:
 
     def count(self, kind):
         return sum(1 for file in self.files if file.kind == kind)
+
+    def for_mode(self, mode):
+        """What this plan does in ``mode``. A merge takes no picture's place
+        and takes no game's data away."""
+        if mode == MODE_REPLACE:
+            return self
+        return replace(
+            self, files=[file for file in self.files if not file.replaces], cleared=[], matched=set(self.matched)
+        )
 
 
 def plan_restore(backup, config, index, cancelled=lambda: False):
@@ -310,7 +330,7 @@ def _plan(backup, roms_dir, index, cancelled):
         return fingerprint(*args)
 
     matches = match_games(wanted, index, disk, read)
-    plan = RestorePlan(found={number: path for number, (path, _how) in matches.items()})
+    plan = RestorePlan(found={number: path for number, (path, _how) in matches.items()}, matched=set(matches))
     elsewhere = _files_here_elsewhere(backup, matches)
     displaced = {number for number, game in wanted.items() if number not in matches and disk.find(game.target)}
     displaced_files, displaced_names = _only_of(backup, displaced)
@@ -348,13 +368,13 @@ def _plan(backup, roms_dir, index, cancelled):
             continue
         if there is None and target not in coming:
             coming[target] = key
-            plan.files.append(_restore_file(file, target, kind))
+            plan.files.append(_restore_file(file, target, kind, console))
         elif target in coming or not _same_file(there, file, kind, quick.get(key), checksums[file["member"]]):
             if kind in (KIND_GAME, KIND_BIOS) or target in coming:
                 plan.kept.append(str(target))
             else:
                 coming[target] = key
-                plan.files.append(_restore_file(file, there, kind))
+                plan.files.append(_restore_file(file, there, kind, console))
     for file in plan.files:
         if file.kind in _ART_FOLDERS:
             file.replaces = _art_of_same_game(file.target)
@@ -371,8 +391,8 @@ def _plan(backup, roms_dir, index, cancelled):
     return plan
 
 
-def _restore_file(file, target, kind):
-    return RestoreFile(file["member"], target, kind, file["size"], file["mtime_ns"])
+def _restore_file(file, target, kind, console):
+    return RestoreFile(file["member"], target, kind, file["size"], file["mtime_ns"], console=console)
 
 
 def _files_here_elsewhere(backup, matches):
@@ -516,12 +536,14 @@ def can_undo(config):
     return undo is not None and undo["roms_dir"] == str(config.get_roms_path())
 
 
-def stage_restore(backup, plan, config, progress=None, cancelled=lambda: False):
+def stage_restore(backup, plan, config, progress=None, cancelled=lambda: False, mode=MODE_REPLACE):
     """Copy the plan's files beside where they go, for the next start.
 
+    ``mode`` is :data:`MODE_REPLACE` or :data:`MODE_MERGE`.
     ``progress(done, total)`` is in bytes. Raises :class:`BackupError` or
     :class:`JobCancelled`, and leaves nothing behind when it does.
     """
+    plan = plan.for_mode(mode)
     discard_pending(config)
     folders = {}
     leftovers = Leftovers(config)
@@ -538,7 +560,7 @@ def stage_restore(backup, plan, config, progress=None, cancelled=lambda: False):
                 # Once for all of them: thousands of covers synced one by one
                 # would take minutes on a hard disk.
                 os.sync()
-            _write_pending(config, backup, plan, folders, entries)
+            _write_pending(config, backup, plan, folders, entries, mode)
         except BaseException:
             for folder in folders:
                 shutil.rmtree(folder, ignore_errors=True)
@@ -546,8 +568,8 @@ def stage_restore(backup, plan, config, progress=None, cancelled=lambda: False):
         finally:
             leftovers.clear()
     logger.info(
-        "library restore staged: files=%d bytes=%d games=%d waiting=%d left_out=%d cleared=%d kept=%d skipped=%d",
-        len(plan.files), plan.total_bytes, len(plan.found), len(plan.waiting), len(plan.left_out),
+        "library restore staged: mode=%s files=%d bytes=%d games=%d waiting=%d left_out=%d cleared=%d kept=%d skipped=%d",
+        mode, len(plan.files), plan.total_bytes, len(plan.found), len(plan.waiting), len(plan.left_out),
         len(plan.cleared), len(plan.kept), len(plan.skipped),
     )
 
@@ -612,7 +634,7 @@ def _pending_entry(staged, target, size, mtime_ns, replaces):
     }
 
 
-def _write_pending(config, backup, plan, folders, entries):
+def _write_pending(config, backup, plan, folders, entries, mode):
     paths = {**plan.found, **plan.waiting}
     contents = {
         path: {key: backup.games[number][key] for key in ("console", "size", "quick")}
@@ -625,13 +647,14 @@ def _write_pending(config, backup, plan, folders, entries):
     pending = {
         "id": uuid.uuid4().hex,
         "action": ACTION_RESTORE,
+        "mode": mode,
         "roms_dir": str(config.get_roms_path()),
         "files": entries,
         "staging": [str(folder) for folder in folders],
         "stores": library_stores.remap_stores(backup.stores, paths.get),
         "waiting": waiting,
         "summary": {
-            "games": len(plan.found), "waiting": len(waiting),
+            "mode": mode, "games": len(plan.found), "waiting": len(waiting),
             "kept": len(plan.kept), "skipped": len(plan.skipped),
         },
     }
@@ -740,13 +763,19 @@ class _Swap:
         self._move_art_away(before)
         for entry in self.pending["files"]:
             self._move_in(entry)
-        library_stores.write_stores(self.config, self.pending["stores"])
+        stores, waiting = self.pending["stores"], self.pending["waiting"]
+        if self.pending.get("mode") == MODE_MERGE:
+            # From the data as it was before this swap began, which a crash
+            # halfway through does not change: the retry merges the same.
+            stores = library_merge.merge_stores(before["stores"], stores)
+            waiting = {**waiting, **before["waiting"]}
+        library_stores.write_stores(self.config, stores)
         not_moved_in = {
             entry["target"]: entry["game"]
             for entry in self.pending["files"] if entry.get("game") and Path(entry["staged"]).exists()
         }
         # The next scan looks whether the file there is the game after all.
-        self.config.waiting_games.replace({**self.pending["waiting"], **not_moved_in})
+        self.config.waiting_games.replace({**waiting, **not_moved_in})
         self._finish()
 
     def _check_staged(self):
