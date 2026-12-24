@@ -48,6 +48,17 @@ def _empty(value):
     return value is None or value == "" or value == [] or value == {}
 
 
+#: The latest "last played" taken as a date: far beyond any real one, and
+#: still a date every system can write.
+MAX_TIMESTAMP = 2**33
+
+
+def _timestamp(value):
+    """A stored "last played" as seconds; anything that is no date is none."""
+    value = _number(value)
+    return value if 0 <= value <= MAX_TIMESTAMP else 0
+
+
 def _number(value):
     """A stored count or time as a number; anything else is none."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -130,7 +141,7 @@ def _history(here, backup, sessions):
         merged[game] = {
             **theirs,
             **mine,
-            "last_played": max(_number(mine.get("last_played")), _number(theirs.get("last_played"))),
+            "last_played": max(_timestamp(mine.get("last_played")), _timestamp(theirs.get("last_played"))),
             "play_count": max(_number(mine.get("play_count")), _number(theirs.get("play_count")), len(logged)),
             "play_seconds": max(
                 _number(mine.get("play_seconds")), _number(theirs.get("play_seconds")),
@@ -153,8 +164,9 @@ def _is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _collection_key(name):
-    return name.strip().casefold()
+def _collection_key(entry):
+    """Collections are the same by name, and only when they are the same kind."""
+    return entry.get("kind") == KIND_SMART, entry["name"].strip().casefold()
 
 
 def _playlists(here, backup):
@@ -162,16 +174,16 @@ def _playlists(here, backup):
     both, a smart playlist of the same name is the one here, and the others
     are added after the ones here."""
     collections = [dict(entry) for entry in here["collections"]]
-    by_name = {_collection_key(entry["name"]): entry for entry in collections}
+    by_name = {_collection_key(entry): entry for entry in collections}
     slugs = {entry["slug"] for entry in collections}
     #: Which slug each of the backup's collections has after the merge.
     landed = {}
     new = []
     for entry in backup["collections"]:
-        mine = by_name.get(_collection_key(entry["name"]))
+        mine = by_name.get(_collection_key(entry))
         if mine is not None:
             landed[entry["slug"]] = mine["slug"]
-            if mine.get("kind") != KIND_SMART and entry.get("kind") != KIND_SMART:
+            if mine.get("kind") != KIND_SMART:
                 mine["games"] = list(dict.fromkeys([*mine.get("games", []), *entry.get("games", [])]))
             continue
         slug = _free_slug(entry["slug"] or slugify(entry["name"]) or "collection", slugs)
@@ -180,7 +192,7 @@ def _playlists(here, backup):
         added = {**entry, "slug": slug}
         collections.append(added)
         new.append(added)
-        by_name[_collection_key(entry["name"])] = added
+        by_name[_collection_key(entry)] = added
     for entry in new:
         if entry.get("kind") == KIND_SMART:
             entry["rules"] = _rules_with_slugs(entry.get("rules"), landed)
@@ -205,8 +217,12 @@ def _rules_with_slugs(definition, landed):
         return definition
     rules = []
     for rule in definition["rules"]:
-        if isinstance(rule, dict) and rule.get("field") == "collection" and rule.get("value") in landed:
-            rule = {**rule, "value": landed[rule["value"]]}
+        if isinstance(rule, dict) and rule.get("field") == "collection":
+            value = rule.get("value")
+            if isinstance(value, list):
+                rule = {**rule, "value": [landed.get(slug, slug) if isinstance(slug, str) else slug for slug in value]}
+            elif isinstance(value, str):
+                rule = {**rule, "value": landed.get(value, value)}
         rules.append(rule)
     return {**definition, "rules": rules}
 
@@ -295,8 +311,9 @@ def changes_by_game(here, merged):
             before, after = _number(mine.get(key)), _number(entry.get(key))
             if after > before:
                 add(game, change, before, after)
-        if _number(entry.get("last_played")) > _number(mine.get("last_played")):
-            add(game, CHANGE_LAST_PLAYED, entry["last_played"])
+        last_played = _timestamp(entry.get("last_played"))
+        if last_played > _timestamp(mine.get("last_played")):
+            add(game, CHANGE_LAST_PLAYED, last_played)
     for game, entry in new_metadata.items():
         mine = metadata.get(game) if isinstance(metadata.get(game), dict) else {}
         if isinstance(entry, dict) and any(_empty(mine.get(field)) and not _empty(entry.get(field)) for field in FIELDS):

@@ -72,17 +72,18 @@ class PlaylistTests(unittest.TestCase):
     def test_a_list_and_a_smart_playlist_of_the_same_name_stay_apart(self):
         mine = smart("best", "Best")
         merged = self.merge(lists((), mine), lists((), collection("best", "Best", A)))
-        self.assertEqual(merged["collections"], [mine])
+        self.assertEqual(merged["collections"], [mine, collection("best-2", "Best", A)])
         merged = self.merge(lists((), collection("best", "Best", A)), lists((), smart("best", "Best")))
-        self.assertEqual(merged["collections"], [collection("best", "Best", A)])
+        self.assertEqual(merged["collections"], [collection("best", "Best", A), smart("best-2", "Best")])
 
     def test_an_added_smart_playlist_names_the_collections_where_they_landed(self):
         rules = {
             "match": "any",
             "rules": [
+                {"field": "collection", "op": "any_of", "value": ["faves", "unknown", 3]},
+                {"field": "collection", "op": "none_of", "value": ["other"]},
                 {"field": "collection", "op": "is", "value": "faves"},
-                {"field": "collection", "op": "is", "value": "other"},
-                {"field": "collection", "op": "is", "value": "unknown"},
+                {"field": "collection", "op": "is", "value": None},
                 {"field": "rating", "op": "is", "value": "faves"},
                 "not a rule",
             ],
@@ -94,7 +95,7 @@ class PlaylistTests(unittest.TestCase):
         added = merged["collections"][-1]
         self.assertEqual(
             [rule["value"] if isinstance(rule, dict) else rule for rule in added["rules"]["rules"]],
-            ["my-faves", "other-2", "unknown", "faves", "not a rule"],
+            [["my-faves", "unknown", 3], ["other-2"], "my-faves", None, "faves", "not a rule"],
         )
 
     def test_a_smart_playlist_without_rules_is_added_as_it_is(self):
@@ -208,6 +209,15 @@ class PlayTimeTests(unittest.TestCase):
         merged = self.merge(here, older, logged, {A: {"console": "SFC", "sessions": [[100, 60]]}})
         self.assertEqual(merged["play_history"], here)
         self.assertEqual(merged["play_sessions"], logged)
+
+    def test_a_last_played_that_is_no_date_is_none(self):
+        for odd in (1e20, -5.0, float("nan"), "x"):
+            with self.subTest(odd):
+                merged = self.merge({A: {"last_played": 7.0}}, {A: {"last_played": odd}})["play_history"]
+                self.assertEqual(merged[A]["last_played"], 7.0)
+                here = stores(play_history={})
+                theirs = {"play_history": {B: {"last_played": odd}}}
+                self.assertEqual(lm.changes_by_game(here, lm.merge_stores(here, theirs)), {})
 
     def test_an_entry_that_is_no_mapping(self):
         merged = self.merge({A: "odd"}, {A: {"play_count": 2}})["play_history"]

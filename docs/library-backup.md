@@ -128,8 +128,8 @@ The rule is the same everywhere: **what is here stays**, and the backup fills wh
 | Data | Merge |
 |---|---|
 | Favorites | A game that is a favorite in either one is a favorite |
-| Collections | Same name (case and spaces aside): the games of both. Other names are added, with a slug of their own |
-| Smart playlists | Same name: the one here stays. Other names are added, their rules naming the collections where they landed |
+| Collections | Same name (case and spaces aside) and both hand-made: the games of both. Others, a smart playlist of that name here included, are added with a slug of their own |
+| Smart playlists | Same name and both smart: the one here stays. Other names are added, their rules naming the collections where they landed |
 | Game info, rating, play status, notes | Field by field: a value here stays, an empty one is filled. Which source filled a field, and who set the status, come with the field |
 | Hidden games | Hidden in either one: hidden |
 | Cheats, per-game core, shader, cartridge color, patch base, memory card | The game's choice here stays; a game with none takes the backup's |
