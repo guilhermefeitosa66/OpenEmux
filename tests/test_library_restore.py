@@ -42,7 +42,7 @@ class RoundTripTests(LibraryCase):
         archive = old.back_up()
         new = self.computer("new", roms="games/my roms")
         result = new.restore(archive)
-        self.assertEqual(result, {"action": "restore", "error": None, "games": 3, "waiting": 0, "kept": 0, "skipped": 0})
+        self.assertEqual(result, {"action": "restore", "error": None, "mode": "replace", "games": 3, "waiting": 0, "kept": 0, "skipped": 0})
         self.assertEqual(new.files(), old.files())
         self.assertEqual(new.stores(), relocated(old.stores(), old.roms, new.roms))
         self.assertEqual(new.config.waiting_games.paths(), [])

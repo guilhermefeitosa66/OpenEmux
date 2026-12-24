@@ -96,7 +96,7 @@ def build_preview(backup, plan, config, index):
     art = {}
     for file in plan.for_mode(MODE_MERGE).files:
         if file.kind in _ART_CHANGES:
-            art.setdefault((file.console, file.target.stem), []).append(_ART_CHANGES[file.kind])
+            art.setdefault((file.console, file.target.stem), []).append((_ART_CHANGES[file.kind],))
 
     def game(number, path):
         entry = backup.games[number]

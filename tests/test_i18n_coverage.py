@@ -46,6 +46,8 @@ DYNAMIC_PREFIXES = (
     "settings.system.library_backup.",
     "library_backup.count.",
     "library_backup.reason.",
+    # Replace or Merge (issue 1479), built from the mode's name.
+    "library_backup.mode.",
     # Smart playlists (issue 1170): the editor walks every field, operator,
     # unit, limit order, match and template of core.smart_collections.
     "smart.field.",
