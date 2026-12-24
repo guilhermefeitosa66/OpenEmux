@@ -32620,7 +32620,7 @@ A read-only page of the games the player finished: every game mastered, then eve
 newest first. A game is there when its play status says so, or when RetroAchievements' award (already
 in the cache) does. The page never changes a status and never asks the network.
 
-### RT-2898 — The row and the page come with the first finished game
+### RT-2905 — The row and the page come with the first finished game
 - **Area:** Library
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox with the demo library; no game Mastered or Completed (no "Trophy
@@ -32633,29 +32633,29 @@ in the cache) does. The page never changes a status and never asks the network.
   when there is no favorite). 3: two sections, "Mastered" (1 game) above "Completed" (2 games); the
   game marked last comes first in "Completed"; under each card, the console and today's date
   ("Super Nintendo · 23 December 2026"), no "RA". The title says "Trophy Case", "3 games".
-- **Check:** `make devbox-shot OUT=/tmp/rt2898.png WIN=1`; `tests/test_trophy_case_page.py`
+- **Check:** `make devbox-shot OUT=/tmp/rt2905.png WIN=1`; `tests/test_trophy_case_page.py`
   (`RowTests`, `PageTests.test_two_groups_newest_first`).
 - **Restore:** clear the three statuses.
 
-### RT-2899 — The page changes no status, and a click opens the details
+### RT-2906 — The page changes no status, and a click opens the details
 - **Area:** Library
 - **Mode:** AUTO-UI
-- **Preconditions:** RT-2898 up to step 3.
+- **Preconditions:** RT-2905 up to step 3.
 - **Steps:**
-  1. Note the file: `cp "$DEVBOX_HOME/.openemux/game_metadata.json" /tmp/rt2899.json`.
+  1. Note the file: `cp "$DEVBOX_HOME/.openemux/game_metadata.json" /tmp/rt2906.json`.
   2. Click a game on the page, close its details; move between the cards with the arrow keys and
      press Enter on one.
   3. Change the Mastered game's status to "Completed" from its context menu.
 - **Expected:** 2: its Game details open each time. 1-2: the file is unchanged. 3: the page redraws:
   "Mastered" is gone, the game is in "Completed".
-- **Check:** `cmp "$DEVBOX_HOME/.openemux/game_metadata.json" /tmp/rt2899.json` after step 2
+- **Check:** `cmp "$DEVBOX_HOME/.openemux/game_metadata.json" /tmp/rt2906.json` after step 2
   prints nothing; `PageTests.test_the_page_changes_no_status`,
   `test_a_status_change_moves_the_game_on_an_open_page`.
 
-### RT-2900 — Hidden games are left out, and the last one gone leaves an empty page
+### RT-2907 — Hidden games are left out, and the last one gone leaves an empty page
 - **Area:** Library
 - **Mode:** AUTO-UI
-- **Preconditions:** RT-2898 up to step 3.
+- **Preconditions:** RT-2905 up to step 3.
 - **Steps:**
   1. On the Trophy Case, right-click the Mastered game and choose "Hide".
   2. Unhide it from "Hidden", then come back to "Trophy Case".
@@ -32665,7 +32665,7 @@ in the cache) does. The page never changes a status and never asks the network.
 - **Check:** `PageTests.test_hidden_games_leave_and_come_back`,
   `RowTests.test_the_last_trophy_gone_while_on_the_page`.
 
-### RT-2901 — An award from RetroAchievements is marked, and the status stays
+### RT-2908 — An award from RetroAchievements is marked, and the status stays
 - **Area:** Library — RetroAchievements
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none (the suite fakes a signed-in account and fills the cache).
@@ -32678,10 +32678,10 @@ in the cache) does. The page never changes a status and never asks the network.
   that were there only by an award leave the page, and the row goes when nothing is left.
 - **Check:** `tests/test_trophy_case_page.py` (`RetroAchievementsTests`), `tests/test_trophy_case.py`.
 
-### RT-2902 — Big Picture: the Trophy Case card on the shelf
+### RT-2909 — Big Picture: the Trophy Case card on the shelf
 - **Area:** Big Picture
 - **Mode:** AUTO-UI
-- **Preconditions:** RT-2898 up to step 2.
+- **Preconditions:** RT-2905 up to step 2.
 - **Steps:**
   1. Open Big Picture.
   2. Move to the "Trophy Case" card and press A (Enter).
@@ -32689,5 +32689,5 @@ in the cache) does. The page never changes a status and never asks the network.
 - **Expected:** 1: after "Favorites", a "LIBRARY / Trophy Case / 3 games" card with the trophy. 2: the
   games page, eyebrow "LIBRARY", title "Trophy Case", the two sections. 3: its details page.
   With no finished game, there is no card.
-- **Check:** `make devbox-shot OUT=/tmp/rt2902.png WIN=1`;
+- **Check:** `make devbox-shot OUT=/tmp/rt2909.png WIN=1`;
   `BigPictureTests.test_the_shelf_card_comes_with_the_first_trophy`.
