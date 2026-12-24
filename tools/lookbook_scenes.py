@@ -616,7 +616,8 @@ def _achievements_list_page(ctx):
     # The full list a game's "See All" pushes (issues 1040, 1379): made-up
     # achievements and badges, one description short, one that wraps, one
     # with none, the newest unlock first with the share of players under
-    # each (issue 1380). The page is fed directly: the gallery has no account.
+    # each (issue 1380); "Clean Sweep" a rare unlock, with its ring (issue 1480).
+    # The page is fed directly: the gallery has no account.
     import shutil
     import tempfile
     from pathlib import Path
@@ -634,7 +635,7 @@ def _achievements_list_page(ctx):
     achievements = [
         {"id": 1, "title": "First Steps", "description": "Finish the first stage", "points": 5,
          "earned": "2026-11-28 10:00:00", "earned_hardcore": "2026-11-28 10:00:00", "awarded_by": 960},
-        {"id": 2, "title": "Clean Sweep", "points": 10, "earned": "2026-11-29 11:00:00", "awarded_by": 300,
+        {"id": 2, "title": "Clean Sweep", "points": 10, "earned": "2026-11-29 11:00:00", "awarded_by": 84,
          "description": "Clear every stage of the second world without losing a life, "
                         "collecting each hidden token on the way"},
         {"id": 3, "title": "Collector", "description": "", "points": 25, "earned": "", "awarded_by": 42},
