@@ -349,6 +349,9 @@ Then proposed and designed merging a library backup into the library already the
 ([#1479](https://github.com/guilhermefeitosa66/OpenEmux/issues/1479)): Merge beside Replace, the
 rules that keep everything here and add the backup's without counting play time twice, and the
 preview that lists every game of the backup before anything is written.
+Then proposed a Trophy Case ([#1476](https://github.com/guilhermefeitosa66/OpenEmux/issues/1476)):
+one page with every game mastered and, below, every game completed, newest first with the date,
+from the play status or the RetroAchievements award, marked when RetroAchievements gave it.
 
 ### laurorual ([@laurorual](https://github.com/laurorual))
 

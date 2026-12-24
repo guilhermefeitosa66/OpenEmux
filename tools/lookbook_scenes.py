@@ -1093,6 +1093,69 @@ def empty_library(ctx):
     ctx.win.refresh_library(force=True)
 
 
+def _trophies(ctx):
+    """Two games mastered and three completed (issue 1476), one of each by
+    RetroAchievements, on different days; put back after the scene."""
+    import time as _time
+
+    store = ctx.win.game_metadata
+    picks = [
+        (ctx.game("SFC", 0), "mastered", "2026-12-03", False),
+        (ctx.game("GBA", 0), "mastered", "2026-11-18T20:10:00+00:00", True),
+        (ctx.game("FC", 0), "completed", "2026-12-21", False),
+        (ctx.game("MD", 0), "completed", "2026-12-09T18:00:00+00:00", True),
+        (ctx.game("SFC", 2), "completed", "2026-06-01", False),
+    ]
+    paths = [game["path"] for game, *_rest in picks]
+    ctx.cleanups.append(lambda: store.update_many({path: {"status": ""} for path in paths}))
+    for game, status, day, by_ra in picks:
+        if by_ra:
+            store.suggest_status(game["path"], status, "retroachievements", day)
+            continue
+        stamp = _time.mktime(_time.strptime(day, "%Y-%m-%d")) + 12 * 3600
+        ctx.patch_object(store, "_clock", return_value=stamp)
+        store.update_many({game["path"]: {"status": status}})
+    ctx.win.refresh_trophies()
+    ctx.pump(0.3)
+
+
+def _show_trophies(ctx):
+    from openemux.ui.scopes import TROPHIES_ID
+
+    ctx.win.sidebar.select(TROPHIES_ID)
+    ctx.pump(0.5)
+
+
+@scene("desktop/trophy-case", themes=("dark", "light", "gruvbox-light"), settle=1.0)
+def trophy_case(ctx):
+    ctx.show("all", view_mode="cartridge")
+    _trophies(ctx)
+    _show_trophies(ctx)
+
+
+@scene("desktop/trophy-case-narrow", state="narrow", size=(360, 780), themes=("dark", "light"), settle=1.0)
+def trophy_case_narrow(ctx):
+    ctx.show("all", view_mode="cover")
+    _trophies(ctx)
+    _show_trophies(ctx)
+    ctx.win.split_view.set_show_content(True)
+
+
+@scene("desktop/trophy-case-empty", state="empty", themes=("dark",), settle=0.5)
+def trophy_case_empty(ctx):
+    from openemux.ui.scopes import TROPHIES_ID
+
+    ctx.show("all", view_mode="cover")
+    _trophies(ctx)
+    _show_trophies(ctx)
+    store = ctx.win.game_metadata
+    for game in ctx.win.trophy_case.entries():
+        store.update_many({game["path"]: {"status": ""}})
+    ctx.win.refresh_trophies()
+    ctx.pump(0.3)
+    ctx.win.sidebar.select(TROPHIES_ID)
+
+
 # -- Big Picture --------------------------------------------------------------
 # Big Picture is always dark (its own palette); a ready-made theme maps onto it.
 
@@ -1105,6 +1168,28 @@ def bp_shelf(ctx):
     shell = ctx.big_picture()
     shell.shelf.cards[0].grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/shelf-trophies", state="Trophy Case focus", **BP)
+def bp_shelf_trophies(ctx):
+    from openemux.ui.scopes import TROPHIES_ID
+
+    _trophies(ctx)
+    shell = ctx.big_picture()
+    shell.shelf.refresh()
+    ctx.pump(0.3)
+    next(card for card in shell.shelf.cards if card.scope_id == TROPHIES_ID).grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/trophy-case", **BP, settle=1.0)
+def bp_trophy_case(ctx):
+    from openemux.ui.scopes import TROPHIES_ID
+
+    _trophies(ctx)
+    shell = ctx.big_picture()
+    shell.open_library(TROPHIES_ID)
+    ctx.pump(0.8)
 
 
 @scene("big-picture/shelf-3ds", state="focus", **BP)
