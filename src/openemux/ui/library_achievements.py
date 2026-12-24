@@ -357,9 +357,8 @@ class LibraryAchievements:
         column = parse_metadata_sort(order)
         if order == SORT_ACHIEVEMENTS or (column and column[0] == "achievements"):
             self.win._reload_current_page()
-        # New awards in the cache (issue 1476).
+        # New awards in the cache (issue 1476); this also tells Big Picture.
         self.win.refresh_trophies()
-        self.win._notify_big_picture_library()
 
     def refresh_game(self, path, on_done=None):
         """Fetch one game's achievements; ``on_done(ok)`` on the main thread.

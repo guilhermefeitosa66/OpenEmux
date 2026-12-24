@@ -4247,6 +4247,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.sidebar.sync_trophies_row()
         if self.pages.grid_for(TROPHIES_ID) is not None or self.current_console == TROPHIES_ID:
             self.pages.ensure_trophies_loaded()
+        # Big Picture's shelf card and count follow too.
+        self._notify_big_picture_library()
 
     def on_statistics_changed(self):
         """The session log was cleared: every view of it follows (issue 1458)."""

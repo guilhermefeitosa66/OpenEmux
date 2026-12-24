@@ -1,10 +1,16 @@
 """The Trophy Case's list (issue 1476)."""
 
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
+from unittest import mock
 
 from openemux.core import trophy_case
 from openemux.core.trophy_case import COMPLETED, MASTERED, Trophy, collect, parse_date, trophy_for
+
+
+def local(stamp):
+    """The player's own day of a RetroAchievements time (it is in UTC)."""
+    return datetime.fromisoformat(stamp).astimezone().date()
 
 
 def rom(name, console="SFC"):
@@ -14,8 +20,20 @@ def rom(name, console="SFC"):
 class ParseDateTests(unittest.TestCase):
     def test_both_spellings(self):
         self.assertEqual(parse_date("2026-12-03"), date(2026, 12, 3))
-        self.assertEqual(parse_date("2026-12-03T10:20:30+00:00"), date(2026, 12, 3))
-        self.assertEqual(parse_date("2026-12-03T10:20:30Z"), date(2026, 12, 3))
+        self.assertEqual(parse_date("2026-12-03T10:20:30"), date(2026, 12, 3))
+        self.assertEqual(parse_date("2026-12-03T12:20:30+00:00"), local("2026-12-03T12:20:30+00:00"))
+        self.assertEqual(parse_date("2026-12-03T12:20:30Z"), local("2026-12-03T12:20:30+00:00"))
+
+    def test_an_award_falls_on_the_player_s_own_day(self):
+        # 01:20 UTC on the 3rd is still the 2nd for a player in UTC-3.
+        stamp = "2026-12-03T01:20:00+00:00"
+        local = datetime.fromisoformat(stamp).astimezone()
+        with mock.patch("openemux.core.trophy_case.datetime") as clock:
+            clock.fromisoformat.return_value = mock.Mock(
+                tzinfo=timezone.utc, astimezone=lambda: datetime(2026, 12, 2, 22, 20)
+            )
+            self.assertEqual(parse_date(stamp), date(2026, 12, 2))
+        self.assertEqual(parse_date(stamp), local.date())
         self.assertEqual(parse_date("2026-12-03 bogus"), date(2026, 12, 3))
 
     def test_nothing_usable(self):
@@ -40,14 +58,14 @@ class TrophyForTests(unittest.TestCase):
         self.assertEqual(trophy_for(self.rom, "mastered", None, None).date, None)
 
     def test_a_status_set_by_retroachievements_is_marked(self):
-        trophy = trophy_for(self.rom, "mastered", {"by": "retroachievements", "at": "2026-02-03T01:00:00+00:00"}, None)
+        trophy = trophy_for(self.rom, "mastered", {"by": "retroachievements", "at": "2026-02-03T12:00:00+00:00"}, None)
         self.assertTrue(trophy.retroachievements)
-        self.assertEqual(trophy.date, date(2026, 2, 3))
+        self.assertEqual(trophy.date, local("2026-02-03T12:00:00+00:00"))
 
     def test_the_award_over_a_status_the_user_chose(self):
         # Playing stays the status; the award puts it in the case.
-        trophy = trophy_for(self.rom, "playing", {"by": "user", "at": "2026-01-01"}, ("mastered", "2026-05-06T00:00:00+00:00"))
-        self.assertEqual(trophy, Trophy(self.rom, MASTERED, True, date(2026, 5, 6)))
+        trophy = trophy_for(self.rom, "playing", {"by": "user", "at": "2026-01-01"}, ("mastered", "2026-05-06T12:00:00+00:00"))
+        self.assertEqual(trophy, Trophy(self.rom, MASTERED, True, local("2026-05-06T12:00:00+00:00")))
         # The same tier: the award's mark and date.
         trophy = trophy_for(self.rom, "completed", {"by": "user", "at": "2026-01-01"}, ("completed", "2026-05-06"))
         self.assertEqual(trophy, Trophy(self.rom, COMPLETED, True, date(2026, 5, 6)))
@@ -81,7 +99,7 @@ class CollectTests(unittest.TestCase):
                 b["path"]: {"by": "user", "at": "2026-03-01"},
                 c["path"]: {"by": "user", "at": "2026-02-01"},
             },
-            awards={e["path"]: ("completed", "2026-04-01T00:00:00+00:00")},
+            awards={e["path"]: ("completed", "2026-04-01T12:00:00+00:00")},
         )
         self.assertEqual(list(groups), [MASTERED, COMPLETED])
         self.assertEqual([t.rom["name"] for t in groups[MASTERED]], ["B", "A"])

@@ -230,7 +230,10 @@ class PageTests(_TrophyCase):
         artwork.assert_called_once()
 
     def test_a_refresh_off_the_page_leaves_it_unbuilt(self):
-        self.win.refresh_trophies()
+        with mock.patch.object(self.win, "_notify_big_picture_library") as told:
+            self.win.refresh_trophies()
+        # Big Picture's shelf hears of it, whatever changed it (a sign-out too).
+        told.assert_called_once_with()
         self.assertIsNone(self.win.pages.grid_for(TROPHIES_ID))
         self.win.pages.forget(TROPHIES_ID)
         # No page any more: loading it is a no-op.

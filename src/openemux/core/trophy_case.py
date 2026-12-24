@@ -41,9 +41,12 @@ def parse_date(value):
     if not text:
         return None
     try:
-        return datetime.fromisoformat(text.replace("Z", "+00:00")).date()
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
         pass
+    else:
+        # RetroAchievements answers in UTC: the day is the player's own.
+        return (moment.astimezone() if moment.tzinfo else moment).date()
     try:
         return date.fromisoformat(text[:10])
     except ValueError:
