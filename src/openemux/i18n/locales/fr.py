@@ -2551,4 +2551,10 @@ TRANSLATIONS = {
     "hidden.all.action": "Afficher les jeux masqués",
     "big_picture.details.hide.subtitle": "Retirer ce jeu de la bibliothèque ; son fichier et ses sauvegardes restent",
     "big_picture.details.unhide.subtitle": "Afficher de nouveau ce jeu dans la bibliothèque",
+    "sidebar.trophies": "Vitrine des trophées",
+    "trophies.caption": "{console} · {date}",
+    "trophies.caption.ra": "{caption} · RA",
+    "trophies.a11y.ra": "{caption}, obtenu sur RetroAchievements",
+    "trophies.empty.title": "Pas encore de trophées",
+    "trophies.empty.body": "Les jeux que vous marquez comme Maîtrisé ou Complété, ou que RetroAchievements récompense, apparaissent ici.",
 }

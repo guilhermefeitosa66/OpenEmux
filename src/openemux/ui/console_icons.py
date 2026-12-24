@@ -23,9 +23,9 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk
 
 from openemux.core.systems import get_icon_name
-from openemux.ui.icons import STATISTICS_ICON
+from openemux.ui.icons import STATISTICS_ICON, TROPHY_ICON
 from openemux.ui.scopes import (
-    ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID, RECENT_ID, SAVE_STATES_ID, SCREENSHOTS_ID, STATISTICS_ID,
+    ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID, RECENT_ID, SAVE_STATES_ID, SCREENSHOTS_ID, STATISTICS_ID, TROPHIES_ID,
     is_collection_scope,
 )
 
@@ -177,6 +177,8 @@ def scope_icon_name(scope_id, smart=False):
         return HIDDEN_ICON
     if scope_id == STATISTICS_ID:
         return STATISTICS_ICON
+    if scope_id == TROPHIES_ID:
+        return TROPHY_ICON
     if is_collection_scope(scope_id):
         return SMART_PLAYLIST_ICON if smart else PLAYLIST_ICON
     return None

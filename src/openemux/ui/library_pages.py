@@ -36,6 +36,8 @@ from openemux.core.paths import display_text
 from openemux.core.play_history import RECENT_LIMIT
 from openemux.core.systems import get_system_display_name
 from openemux.core.game_metadata import display_title
+from openemux.core import play_status
+from openemux.ui.icons import TROPHY_ICON
 from openemux.ui.console_icons import HIDDEN_ICON, PLAYLIST_ICON, SMART_PLAYLIST_ICON, console_icon
 from openemux.ui.card_layout import FixedWidthCell
 from openemux.ui.grid import GRID_MARGIN, LIST_MARGIN, RomGrid
@@ -48,6 +50,7 @@ from openemux.ui.scopes import (
     FAVORITES_ID,
     HIDDEN_ID,
     RECENT_ID,
+    TROPHIES_ID,
     collection_scope,
     collection_slug,
     is_collection_scope,
@@ -61,7 +64,7 @@ def is_mixed_scope(scope):
     console (issue #384); a console page has one group by definition and is
     left exactly as it was.
     """
-    return scope in (ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, HIDDEN_ID) or is_collection_scope(scope)
+    return scope in (ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, HIDDEN_ID, TROPHIES_ID) or is_collection_scope(scope)
 
 logger = logging.getLogger(__name__)
 
@@ -432,6 +435,9 @@ class LibraryPages:
         if console == HIDDEN_ID:
             self.ensure_hidden_loaded()
             return
+        if console == TROPHIES_ID:
+            self.ensure_trophies_loaded()
+            return
         if is_collection_scope(console):
             self.ensure_collection_loaded(collection_slug(console))
             return
@@ -512,6 +518,13 @@ class LibraryPages:
         self.render(HIDDEN_ID, self.win.hidden_games.entries())
         self.mark_loaded(HIDDEN_ID)
 
+    def ensure_trophies_loaded(self):
+        """The games mastered, then completed, newest first (issue 1476)."""
+        if not self.has(TROPHIES_ID):
+            return
+        self.render(TROPHIES_ID, self.win.trophy_case.entries())
+        self.mark_loaded(TROPHIES_ID)
+
     def ensure_all_loaded(self, force_rescan=False):
         if not self.has(ALL_CONSOLES_ID):
             return
@@ -571,8 +584,13 @@ class LibraryPages:
         if console == RECENT_ID:
             # The page's whole point is the order: the last game first.
             display_settings = dict(display_settings, sort_order=SORT_RECENTLY_PLAYED)
-        roms = win._sorted_roms(roms, order=display_settings["sort_order"])
+        if console != TROPHIES_ID:
+            # The Trophy Case comes in its own order, newest first (issue 1476).
+            roms = win._sorted_roms(roms, order=display_settings["sort_order"])
         signature = self._signature(roms, display_settings)
+        if console == TROPHIES_ID:
+            # Its dates and marks are on the cards' lines.
+            signature = (signature, win.trophy_case.signature())
         if (
             self._signatures.get(console) == signature
             and scroll.get_child() is not None
@@ -666,6 +684,7 @@ class LibraryPages:
         play_caption=None,
         mixed_cartridges=False,
         fill_in_slices=False,
+        accessible_caption=None,
     ):
         win = self.win
         grid = RomGrid(
@@ -689,6 +708,7 @@ class LibraryPages:
             frame_color_for_rom=win._cartridge_color_for_rom,
             dormant=dormant,
             play_caption=play_caption,
+            accessible_caption=accessible_caption,
             has_auto_state=win.has_auto_state,
             mixed_cartridges=mixed_cartridges,
             table_columns=win.metadata.columns_for(display_settings),
@@ -742,6 +762,8 @@ class LibraryPages:
             # game was last (issue 910). The caption under each card says
             # when and for how long.
             return self._build_recent(scope, roms, display_settings, body, group)
+        if scope == TROPHIES_ID:
+            return self._build_trophies(roms, display_settings, body, group)
         for console, group_roms in group_roms_by_console(roms, win.library_consoles):
             # Asleep until the page lays it out near the viewport (issue
             # 899): a group built awake would realize up to thirty rows of
@@ -783,7 +805,39 @@ class LibraryPages:
         group.compact = grid.compact
         return group, body
 
-    def _group_header(self, console, count, compact):
+    def _build_trophies(self, roms, display_settings, body, group):
+        """Mastered, then Completed (issue 1476): one grid each, mixing
+        consoles like Recently played, the date and the mark under each card."""
+        win = self.win
+        listed = {str(rom.get("path", "")) for rom in roms}
+        for tier, trophies in win.trophy_case.groups():
+            tier_roms = [t.rom for t in trophies if str(t.rom.get("path", "")) in listed]
+            if not tier_roms:
+                continue
+            grid = self._build_grid(
+                TROPHIES_ID,
+                tier_roms,
+                display_settings,
+                mixed_consoles=True,
+                on_selection_changed=group.on_child_selection_changed,
+                band_host_is_self=True,
+                play_caption=win.trophy_case.caption,
+                accessible_caption=win.trophy_case.accessible_caption,
+                mixed_cartridges=True,
+            )
+            header, set_count = self._group_header(
+                tier,
+                len(tier_roms),
+                grid.compact,
+                icon=Gtk.Image.new_from_icon_name(play_status.ICONS[tier]),
+                title=win.t(play_status.label_key(tier)),
+            )
+            body.add_section(header, grid)
+            group.add_section(GridSection(tier, grid, header, set_count=set_count))
+        group.compact = bool(group.sections) and group.sections[0].grid.compact
+        return group, body
+
+    def _group_header(self, console, count, compact, icon=None, title=None):
         """A group's heading: the console's icon, its name and its game count.
 
         Returns the row and a setter for the count, which the search moves --
@@ -807,9 +861,9 @@ class LibraryPages:
         row.set_margin_top(12)
         row.set_margin_bottom(2)
 
-        row.append(console_icon(console))
+        row.append(icon or console_icon(console))
 
-        name = Gtk.Label(label=self._group_title(console))
+        name = Gtk.Label(label=title or self._group_title(console))
         name.set_halign(Gtk.Align.START)
         name.add_css_class("heading")
         row.append(name)
@@ -858,6 +912,12 @@ class LibraryPages:
                 icon_name=HIDDEN_ICON,
                 title=t("hidden.empty.title"),
                 description=t("hidden.empty.body"),
+            )
+        if console == TROPHIES_ID:
+            return Adw.StatusPage(
+                icon_name=TROPHY_ICON,
+                title=t("trophies.empty.title"),
+                description=t("trophies.empty.body"),
             )
         if console == ALL_CONSOLES_ID and self.win.hidden_games.wants_row():
             # Every game is hidden (issue 1459): the way back is their page.

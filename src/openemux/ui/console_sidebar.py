@@ -42,6 +42,7 @@ from openemux.ui.scopes import (
     SAVE_STATES_ID,
     SCREENSHOTS_ID,
     STATISTICS_ID,
+    TROPHIES_ID,
     collection_slug,
     is_capture_scope,
     is_collection_scope,
@@ -53,7 +54,7 @@ logger = logging.getLogger(__name__)
 
 #: The views over the library that are not a console (issue 910 added the
 #: third, issue 1458 Statistics): no folder, no per-console actions, no drag.
-VIRTUAL_VIEWS = (ALL_CONSOLES_ID, RECENT_ID, STATISTICS_ID, FAVORITES_ID, HIDDEN_ID)
+VIRTUAL_VIEWS = (ALL_CONSOLES_ID, RECENT_ID, STATISTICS_ID, FAVORITES_ID, TROPHIES_ID, HIDDEN_ID)
 
 
 class ConsoleSidebar:
@@ -201,6 +202,8 @@ class ConsoleSidebar:
             return t("sidebar.hidden")
         if console_id == STATISTICS_ID:
             return t("sidebar.statistics")
+        if console_id == TROPHIES_ID:
+            return t("sidebar.trophies")
         if is_collection_scope(console_id):
             slug = collection_slug(console_id)
             return self.win.collection_manager.get_name(slug) or slug
@@ -236,6 +239,7 @@ class ConsoleSidebar:
             has_screenshots=self._wants_capture_row(SCREENSHOTS_ID),
             has_hidden=self.win.hidden_games.wants_row(),
             has_statistics=self.win.statistics.wants_row(),
+            has_trophies=self._wants_trophies_row(),
         ):
             self._append_row(row_id)
 
@@ -260,6 +264,20 @@ class ConsoleSidebar:
         if self.win.hidden_games.has_recent():
             return True
         return self.win.current_console == RECENT_ID
+
+    def _wants_trophies_row(self):
+        """Whether the "Trophy Case" row belongs in the list (issue 1476).
+
+        While a game is mastered or completed; and while the user stands on
+        the page, as with Favorites.
+        """
+        if self.win.current_console == TROPHIES_ID:
+            return True
+        return self.win.trophy_case.has_trophies()
+
+    def sync_trophies_row(self):
+        """Insert or remove just the "Trophy Case" row, keeping the selection."""
+        self._sync_row(TROPHIES_ID, self._wants_trophies_row())
 
     def _wants_capture_row(self, scope):
         """Whether a capture row belongs in the list (issue 1133).

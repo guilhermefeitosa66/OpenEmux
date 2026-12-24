@@ -2551,4 +2551,10 @@ TRANSLATIONS = {
     "hidden.all.action": "Mostrar juegos ocultos",
     "big_picture.details.hide.subtitle": "Quita este juego de la biblioteca; su archivo y sus partidas se conservan",
     "big_picture.details.unhide.subtitle": "Muestra este juego de nuevo en la biblioteca",
+    "sidebar.trophies": "Vitrina de trofeos",
+    "trophies.caption": "{console} · {date}",
+    "trophies.caption.ra": "{caption} · RA",
+    "trophies.a11y.ra": "{caption}, obtenido en RetroAchievements",
+    "trophies.empty.title": "Aún no hay trofeos",
+    "trophies.empty.body": "Aquí aparecen los juegos que marques como Dominado o Completado, o los que premie RetroAchievements.",
 }

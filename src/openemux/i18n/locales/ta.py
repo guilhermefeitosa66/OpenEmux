@@ -2557,4 +2557,10 @@ TRANSLATIONS = {
     "hidden.all.action": "மறைக்கப்பட்ட விளையாட்டுகளைக் காட்டு",
     "big_picture.details.hide.subtitle": "இந்த விளையாட்டை நூலகத்தில் காட்டாதே; கோப்பும் சேமிப்புகளும் அப்படியே இருக்கும்",
     "big_picture.details.unhide.subtitle": "இந்த விளையாட்டை நூலகத்தில் மீண்டும் காட்டு",
+    "sidebar.trophies": "கோப்பை அலமாரி",
+    "trophies.caption": "{console} · {date}",
+    "trophies.caption.ra": "{caption} · RA",
+    "trophies.a11y.ra": "{caption}, RetroAchievements இல் பெற்றது",
+    "trophies.empty.title": "இன்னும் கோப்பைகள் இல்லை",
+    "trophies.empty.body": "“தேர்ச்சி பெற்றது” அல்லது “முழுமையாக முடித்தது” எனக் குறித்த விளையாட்டுகளும், RetroAchievements விருது வழங்கியவையும் இங்கே தோன்றும்.",
 }

@@ -268,6 +268,8 @@ class LibraryAchievements:
         # sign-out takes their pills with it, the page in view included.
         for grid in self.win.pages.grids():
             grid.refresh_achievements()
+        # Signed out, the awards leave the Trophy Case (issue 1476).
+        self.win.refresh_trophies()
         if enabled:
             self.start_refresh(force=True)
         return enabled
@@ -355,6 +357,8 @@ class LibraryAchievements:
         column = parse_metadata_sort(order)
         if order == SORT_ACHIEVEMENTS or (column and column[0] == "achievements"):
             self.win._reload_current_page()
+        # New awards in the cache (issue 1476).
+        self.win.refresh_trophies()
         self.win._notify_big_picture_library()
 
     def refresh_game(self, path, on_done=None):
@@ -395,6 +399,9 @@ class LibraryAchievements:
             self._apply_awards([path])
         for grid in self.win.pages.grids():
             grid.refresh_rom_achievements(path)
+        if ok:
+            # The game's award may have moved it into the Trophy Case (issue 1476).
+            self.win.refresh_trophies()
         self._refilter()
         if on_done is not None:
             on_done(ok)

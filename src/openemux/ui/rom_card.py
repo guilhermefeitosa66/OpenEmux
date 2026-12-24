@@ -231,6 +231,7 @@ class CardContext:
         play_caption=None,
         has_auto_state=None,
         fit_titles=False,
+        accessible_caption=None,
         table_columns=(),
         column_groups=None,
         table_art=None,
@@ -273,6 +274,9 @@ class CardContext:
         # played page; ``has_auto_state(rom)``: whether the card shows the
         # resume badge (issue 910). Both optional.
         self.play_caption = play_caption
+        # The caption as a screen reader says it, when it differs from the
+        # one drawn (the Trophy Case's "RA", issue 1476). Optional.
+        self.accessible_caption = accessible_caption
         self.has_auto_state = has_auto_state
         # Big Picture's titles are drawn in a much larger font: there a title
         # is ellipsized to the card instead of widening it (issue 954).
@@ -1514,7 +1518,8 @@ class RomItem(Gtk.Box):
             parts.append(self.t("card.resume.tooltip"))
         if self._shown_status:
             parts.append(self.t(play_status.label_key(self._shown_status)))
-        caption = self.ctx.play_caption(rom) if self.ctx.play_caption else None
+        describe = self.ctx.accessible_caption or self.ctx.play_caption
+        caption = describe(rom) if describe else None
         if caption:
             parts.append(caption)
         progress = self._achievements_progress()
