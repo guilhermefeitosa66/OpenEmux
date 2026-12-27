@@ -7948,7 +7948,7 @@ data are fingerprinted, and only a certain match moves anything.
   1. As a QA person: use the app daily for months, then check the size of
      `~/.openemux/runtime/openemux_startup.log`.
 - **Expected:** The log rotates instead of growing forever: at most 2 MB live plus three rolled
-  files.
+  files. The newest line is in the live file. The one exception to the ceiling is RT-2967.
 - **Check:**
   ```bash
   PYTHONPATH=src .venv/bin/python - <<'EOF'
@@ -7969,12 +7969,55 @@ data are fingerprinted, and only a certain match moves anything.
       log.info("a line long enough to force a rollover %d %s", index, "x" * 60)
 
   written = sorted(scratch.glob("openemux_startup.log*"))
-  assert len(written) <= startup_logging.LOG_BACKUP_COUNT + 1, [p.name for p in written]
+  assert len(written) == startup_logging.LOG_BACKUP_COUNT + 1, [p.name for p in written]
   assert sum(p.stat().st_size for p in written) < 64 * 1024
+  assert "rollover 1999 " in written[0].read_text(encoding="utf-8")
   print("RT-171 OK")
   EOF
   ```
 - **Restore:** none — the probe works entirely inside its own temp directory.
+
+### RT-2965 — On Windows the startup log rolls over too, and keeps the newest lines
+- **Area:** Disk housekeeping
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none for the suite; for the person, a Windows computer.
+- **Steps:**
+  1. Quit OpenEmux. Append text to `.openemux\runtime\openemux_startup.log` until it is just under
+     2 MB (2,097,152 bytes).
+  2. Start OpenEmux, use it for a minute, and open the folder with the app still running.
+  3. Quit, start it again and look at the log once more.
+- **Expected:** 2: `openemux_startup.log.1` holds the old text, and `openemux_startup.log` is small
+  and ends with what the app did last. 3: the lines of the second start are in it too. Windows
+  refuses to rename an open file, and the app kept this one open for crash traces, so once it was
+  full nearly every line was lost (issue #1488).
+- **Check:** suite file `tests/test_startup_logging.py` (`RotatingStartupLogTests`,
+  `RolloverWithTheCrashLogOpenTests`, which imitates the Windows rule on every system). The Windows
+  job in CI runs both under the real rule.
+
+### RT-2966 — A crash after a rollover leaves its trace in the live startup log
+- **Area:** Disk housekeeping
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: let the log roll over while the app runs, then make the app crash
+  (`kill -SEGV <pid>` on Linux) and open `~/.openemux/runtime/openemux_startup.log`.
+- **Expected:** The trace ("most recent call first") is at the end of that file, not in
+  `openemux_startup.log.1`, so a bug report needs one file (issue #1488).
+- **Check:** suite file `tests/test_startup_logging.py` (`ACrashAfterARolloverTests`, a real crash in
+  a process of its own; `test_the_crash_log_is_the_new_file_after_a_rollover`).
+
+### RT-2967 — A startup log that another program holds open loses no lines
+- **Area:** Disk housekeeping
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none for the suite; for the person, a Windows computer.
+- **Steps:**
+  1. With a full log, as in RT-2965, start a second copy of OpenEmux, or let a virus scanner hold
+     the log or one of its older files.
+  2. Use the app, then close the other program and use the app a little more.
+- **Expected:** 1: new lines are still written, the log grows past 2 MB for that time, and no older
+  file is lost to the repeated attempts. 2: the log rolls over at the next line.
+- **Check:** suite file `tests/test_startup_logging.py`
+  (`test_a_log_something_else_holds_keeps_growing_until_it_lets_go`,
+  `test_an_older_file_something_else_holds_costs_no_line`).
 
 ### RT-172 — A core download leaves no archive behind
 - **Area:** Disk housekeeping
