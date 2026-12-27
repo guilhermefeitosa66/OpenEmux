@@ -200,6 +200,7 @@ def _png():
     return pixbuf.save_to_bufferv("png", [], [])[1]
 
 
+@needs_display
 class BigPicturePreviewTests(PreviewCase, BigPictureCase):
     def setUp(self):
         super().setUp()
