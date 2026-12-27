@@ -3670,6 +3670,67 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   prints exactly `Exec=/usr/bin/openemux %U` (the `%U` hands opened ROMs to the app); the build
   scripts assert the same at package time.
 
+### RT-2990 — The menu still opens the installed app after `make run`
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** OpenEmux installed from a package or as a Flatpak, and a source checkout, on
+  the same computer.
+- **Steps:**
+  1. Run `make run` in the checkout and close the app.
+  2. Open OpenEmux from the desktop's application menu.
+- **Expected:** 1: no `io.github.guilhermefeitosa66.OpenEmux.desktop` in
+  `~/.local/share/applications`, and no icon copied to `~/.local/share/icons`: both would replace
+  the package's. 2: the installed app opens (the start-up log's `startup context` line names its
+  folder, not the checkout). Before issue 1506 nothing opened.
+- **Check:** `tests/test_startup_preparation.py` (`DesktopIntegrationTests`:
+  `test_an_installed_openemux_keeps_its_menu_entry`, `test_every_data_folder_is_searched`,
+  `test_with_no_data_folders_set_the_default_ones_are_searched`,
+  `test_the_users_own_folder_is_not_an_install`).
+
+### RT-2991 — A menu entry left by an earlier source run goes once a package is installed
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a checkout, and no package installed.
+- **Steps:**
+  1. Run `make run` and close the app: the entry is in `~/.local/share/applications`.
+  2. Install a package, run `make run` again and close the app.
+- **Expected:** 2: the entry is gone from `~/.local/share/applications` and the menu opens the
+  installed app. The same with an entry written by 1.30.0 or older.
+- **Check:** `tests/test_startup_preparation.py`
+  (`DesktopIntegrationTests.test_an_earlier_source_runs_entry_goes_once_a_package_is_installed`).
+
+### RT-2992 — Without a package, the menu entry of `make run` starts the checkout
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** no package installed; a checkout in a folder with a space in its name, such as
+  `~/my projects/OpenEmux`.
+- **Steps:**
+  1. Run `make run` and close the app.
+  2. Open OpenEmux from the desktop's application menu.
+- **Expected:** 2: the app opens from the checkout. The same in a folder with `%`, quotes, `$` or
+  another reserved character in its name. A folder no entry can name (a ":", a line break, a name
+  that is not UTF-8, or a "=" in the path of the Python used) gets no entry. An entry from 1.30.0
+  or older is replaced in step 1.
+- **Check:** `tests/test_startup_preparation.py` (`DesktopIntegrationTests`:
+  `test_the_entry_starts_the_checkout_whatever_its_folder_is_called`,
+  `test_a_path_no_entry_can_run_gets_none`,
+  `test_the_entry_1_30_wrote_is_replaced_with_one_that_works`).
+
+### RT-2993 — A menu entry the user wrote is never changed or removed
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a file of the user's own at
+  `~/.local/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop`: one that starts the
+  checkout with `--big-picture`, or the one an AppImage manager wrote.
+- **Steps:**
+  1. Run `make run` and close the app, with no package installed.
+  2. Install a package, run `make run` again and close the app.
+  3. Start the installed app and close it.
+- **Expected:** the file is the same after each step.
+- **Check:** `tests/test_startup_preparation.py` (`DesktopIntegrationTests`:
+  `test_the_users_own_entry_is_never_changed_or_removed`,
+  `test_an_entry_that_is_not_utf_8_is_left_alone`, `test_a_hand_written_entry_is_never_removed`).
+
 ### RT-205 — The AppImage runtime asks the host for no library
 - **Area:** Packaging
 - **Mode:** AUTO-PROBE

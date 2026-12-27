@@ -15,6 +15,8 @@ driven on its own, with the environment and the home directory redirected.
 
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -479,6 +481,39 @@ class DesktopIntegrationTests(unittest.TestCase):
         )
         packaged.start()
         self.addCleanup(packaged.stop)
+        # Never the machine's own data folders: OpenEmux may be installed there.
+        self.system = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.system, ignore_errors=True)
+        data_dirs = mock.patch.dict(os.environ, {"XDG_DATA_DIRS": str(self.system)})
+        data_dirs.start()
+        self.addCleanup(data_dirs.stop)
+
+    def install(self, data_dir=None):
+        """Put a package's menu entry in ``data_dir``."""
+        target = (data_dir or self.system) / "applications" / self.entry().name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            "[Desktop Entry]\nName=OpenEmux\nExec=/usr/bin/openemux %U\n", encoding="utf-8"
+        )
+        return target
+
+    def write_entry(self, content):
+        self.entry().parent.mkdir(parents=True, exist_ok=True)
+        self.entry().write_text(content, encoding="utf-8")
+
+    def entry_of_1_30(self, command="/x/.venv/bin/python3 /x/src/openemux/main.py"):
+        """The entry source runs wrote up to 1.30.0."""
+        return (
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Version=1.0\n"
+            "Name=OpenEmux\n"
+            f"Exec={command}\n"
+            f"Icon={main_module.APP_ID}\n"
+            "Terminal=false\n"
+            "Categories=Game;\n"
+            f"StartupWMClass={main_module.APP_ID}\n"
+        )
 
     def entry(self):
         return (
@@ -543,9 +578,13 @@ class DesktopIntegrationTests(unittest.TestCase):
     def test_a_hand_written_entry_is_never_removed(self):
         target = self.entry()
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text("[Desktop Entry]\nName=Something else\n", encoding="utf-8")
-        main_module._remove_generated_desktop_entry()
-        self.assertTrue(target.exists())
+        for content in (
+            "[Desktop Entry]\nName=Something else\n",
+            self.entry_of_1_30("/x/python3 /x/src/openemux/main.py --big-picture"),
+        ):
+            target.write_text(content, encoding="utf-8")
+            main_module._remove_generated_desktop_entry()
+            self.assertTrue(target.exists())
 
     def test_no_entry_at_all_is_nothing_to_remove(self):
         main_module._remove_generated_desktop_entry()
@@ -564,6 +603,170 @@ class DesktopIntegrationTests(unittest.TestCase):
         with mock.patch.object(main_module, "IS_WINDOWS", True):
             main_module._ensure_desktop_integration()
         self.assertFalse(self.entry().exists())
+
+    def test_an_installed_openemux_keeps_its_menu_entry(self):
+        # The user's folder comes before the package's, so any entry or icon
+        # there would replace the installed app's (issue 1506).
+        installed = self.install()
+        main_module._ensure_desktop_integration()
+        self.assertFalse(self.entry().exists())
+        self.assertFalse(self.icon().exists())
+        self.assertTrue(installed.exists())
+
+    def test_every_data_folder_is_searched(self):
+        # A Flatpak exports its entry in a folder of its own.
+        exports = self.home / ".local" / "share" / "flatpak" / "exports" / "share"
+        self.install(exports)
+        os.environ["XDG_DATA_DIRS"] = f"{self.system}:{exports}"
+        main_module._ensure_desktop_integration()
+        self.assertFalse(self.entry().exists())
+
+    def test_with_no_data_folders_set_the_default_ones_are_searched(self):
+        searched = []
+        for value in (None, ""):
+            with self.subTest(value=value), mock.patch.dict(os.environ), mock.patch.object(
+                main_module.os.path, "isfile", side_effect=lambda p: searched.append(str(p))
+            ):
+                os.environ.pop("XDG_DATA_DIRS")
+                if value is not None:
+                    os.environ["XDG_DATA_DIRS"] = value
+                searched.clear()
+                self.assertFalse(main_module._installed_desktop_entry_exists())
+                self.assertEqual(
+                    searched,
+                    [
+                        f"{folder}/applications/{self.entry().name}"
+                        for folder in ("/usr/local/share", "/usr/share")
+                    ],
+                )
+
+    def test_the_users_own_folder_is_not_an_install(self):
+        # Some sessions list it. The entry there is the one a source run wrote:
+        # taken for a package's, it would come and go with every start.
+        os.environ["XDG_DATA_DIRS"] = f"{self.home}/.local/share/:{self.system}"
+        for _ in range(2):
+            main_module._ensure_desktop_integration()
+            self.assertTrue(self.entry().exists())
+
+    def test_a_relative_data_folder_is_ignored(self):
+        self.install()
+        os.environ["XDG_DATA_DIRS"] = os.path.relpath(self.system)
+        main_module._ensure_desktop_integration()
+        self.assertTrue(self.entry().exists())
+
+    def test_an_earlier_source_runs_entry_goes_once_a_package_is_installed(self):
+        main_module._ensure_desktop_integration()
+        current = self.entry().read_text(encoding="utf-8")
+        self.install()
+        in_a_folder_with_a_space = self.entry_of_1_30(
+            "/my games/x/.venv/bin/python3 /my games/x/src/openemux/main.py"
+        )
+        for content in (current, self.entry_of_1_30(), in_a_folder_with_a_space):
+            with self.subTest(content=content):
+                self.write_entry(content)
+                main_module._ensure_desktop_integration()
+                self.assertFalse(self.entry().exists())
+
+    def test_the_entry_1_30_wrote_is_replaced_with_one_that_works(self):
+        self.write_entry(self.entry_of_1_30())
+        main_module._ensure_desktop_integration()
+        self.assertIn("PYTHONPATH=", self.entry().read_text(encoding="utf-8"))
+
+    def test_the_users_own_entry_is_never_changed_or_removed(self):
+        generated = self.entry_of_1_30()
+        own = {
+            "another name": generated.replace("Name=OpenEmux", "Name=OpenEmux (dev)"),
+            "a wrapper": self.entry_of_1_30("mangohud /x/python3 /x/src/openemux/main.py"),
+            "a wrapper with its path": self.entry_of_1_30(
+                "/usr/bin/mangohud /x/python3 /x/src/openemux/main.py"
+            ),
+            "env with its path": self.entry_of_1_30(
+                "/usr/bin/env FOO=1 /x/python3 /x/src/openemux/main.py"
+            ),
+            "an option": self.entry_of_1_30("/x/python3 /x/src/openemux/main.py --big-picture"),
+            "a variable": self.entry_of_1_30(
+                'env "PYTHONPATH=/x/src" "MANGOHUD=1" "/x/python3" "/x/src/openemux/main.py"'
+            ),
+            "one more key": generated + "Comment=my checkout, src/openemux/main.py\n",
+            "an integrated AppImage": self.entry_of_1_30("/home/x/AppImages/openemux.appimage"),
+            "empty": "",
+        }
+        for installed in (False, True):
+            if installed:
+                self.install()
+            for case, content in own.items():
+                with self.subTest(case=case, installed=installed):
+                    self.write_entry(content)
+                    main_module._ensure_desktop_integration()
+                    self.assertEqual(self.entry().read_text(encoding="utf-8"), content)
+
+    def test_an_entry_that_is_not_utf_8_is_left_alone(self):
+        content = self.entry_of_1_30().encode() + b"Comment=caf\xe9\n"
+        self.write_entry("")
+        self.entry().write_bytes(content)
+        main_module._ensure_desktop_integration()
+        self.install()
+        main_module._ensure_desktop_integration()
+        self.assertEqual(self.entry().read_bytes(), content)
+
+    def test_a_path_no_entry_can_run_gets_none(self):
+        # `env` takes a program with "=" in its path for a variable, PYTHONPATH
+        # is split on ":", and an entry is lines of UTF-8 text.
+        for name in ("a=b", "a:b", "bad\udcff", "two\nlines"):
+            with self.subTest(name=name):
+                self.write_entry(self.entry_of_1_30())
+                root = Path("/x") / name
+                with mock.patch.object(
+                    main_module, "get_project_root", lambda root=root: root
+                ), mock.patch.object(sys, "executable", str(root / "python3")):
+                    main_module._ensure_desktop_integration()
+                self.assertFalse(self.entry().exists())
+
+    def test_the_entry_starts_the_checkout_whatever_its_folder_is_called(self):
+        # Read and run the way a menu does it, in a folder named with every
+        # character the desktop entry specification reserves.
+        from gi.repository import GLib
+
+        repo = Path(__file__).resolve().parents[1]
+        for name in ("plain", "with space", "フォルダ\u3000é", "100% %U", "r\"'\\><~|&;$HOME*?#()`id`"):
+            with self.subTest(name=name):
+                checkout = self.project / name
+                checkout.mkdir()
+                (checkout / "src").symlink_to(repo / "src")
+                (checkout / "venv").symlink_to(Path(sys.executable).parent.parent)
+                python = checkout / "venv" / "bin" / Path(sys.executable).name
+                with mock.patch.object(
+                    main_module, "get_project_root", lambda checkout=checkout: checkout
+                ), mock.patch.object(sys, "executable", str(python)):
+                    main_module._ensure_desktop_integration()
+
+                keys = GLib.KeyFile()
+                keys.load_from_file(str(self.entry()), GLib.KeyFileFlags.NONE)
+                line = keys.get_string("Desktop Entry", "Exec").replace("%%", "%")
+                _ok, argv = GLib.shell_parse_argv(line)
+                self.assertEqual(
+                    argv,
+                    [
+                        "env",
+                        f"PYTHONPATH={checkout}/src",
+                        str(python),
+                        f"{checkout}/src/openemux/main.py",
+                    ],
+                )
+                env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+                env["HOME"] = str(self.home)
+                # The one option that opens no window.
+                run = subprocess.run(
+                    [*argv, "--undo-folder-op", "none"],
+                    capture_output=True, text=True, env=env, cwd=self.home, timeout=60,
+                )
+                self.assertIn("No folder operation 'none'", run.stdout, run.stderr)
+
+                # And it is still recognised as ours.
+                self.install()
+                main_module._ensure_desktop_integration()
+                self.assertFalse(self.entry().exists())
+                shutil.rmtree(self.system / "applications")
 
 
 class TheEntryPointTests(unittest.TestCase):
@@ -641,9 +844,6 @@ class TheScriptStartTests(unittest.TestCase):
     )
 
     def test_the_marker_written_at_start_is_the_one_cleared(self):
-        import subprocess
-        import sys
-
         home = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, home, ignore_errors=True)
         src = Path(main_module.__file__).resolve().parents[1]
