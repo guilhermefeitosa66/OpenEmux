@@ -11,6 +11,7 @@ Nothing here imports the app at module level: the gallery points ``HOME`` at a
 throwaway folder first, and the app's defaults are read at import.
 """
 
+import time
 from dataclasses import dataclass, field
 
 DESKTOP = (1280, 800)
@@ -1411,8 +1412,11 @@ def bp_recent_empty(ctx):
 @scene("big-picture/recent", state="focus", settle=0.8, **BP)
 def bp_recent(ctx):
     _play_log(ctx)
-    for console in ("SFC", "GBA", "PS"):
-        ctx.win.play_history.record_launch(ctx.game(console)["path"])
+    # Last played in an order that is not by name: the picture shows which one it is.
+    ctx.win.play_history.update_many({
+        ctx.game(console)["path"]: {"last_played": time.time() - hours * 3600, "play_count": 1}
+        for console, hours in (("PS", 2), ("SFC", 5), ("GBA", 30))
+    })
     ctx.big_picture().open_recent()
 
 
