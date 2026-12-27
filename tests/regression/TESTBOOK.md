@@ -7304,6 +7304,33 @@ data are fingerprinted, and only a certain match moves anything.
 - **Restore:** `cp $SCRATCH/play_history.bak ~/.openemux/play_history.json && rm -f
   ~/.openemux/play_history.json.broken-*` with the app closed.
 
+### RT-2975 — An impossible number in the play history never stops OpenEmux
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A test profile with two played games, OpenEmux closed.
+- **Steps:**
+  1. In `play_history.json`, set the `play_count` of one game to `1e999`. Start OpenEmux.
+  2. Do the same with `play_seconds`, then with `last_played`, and with `NaN`, `1e300` and a number of 400 digits.
+  3. Each time, look at the game's card and its details, open "Recently played", sort by "Recently played" and
+     "Most played", and open the game's page in Big Picture.
+- **Expected:** The window opens every time and every page draws. The damaged number reads as none: "Never" as the last
+  played date, no play time under the card. The game's other numbers and the other game keep their values. A game with no
+  readable number left is not in "Recently played".
+- **Check:** `tests/test_damaged_play_history.py` (`DamagedHistoryTests`, `DamagedBigPictureTests`),
+  `tests/test_play_history.py` (`test_a_number_that_makes_no_sense_is_none`)
+
+### RT-2976 — An impossible number in the sessions, the game info or a smart playlist breaks no page
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A test profile with a session today, and a smart playlist with the rule "Players" "at least" 2.
+- **Steps:**
+  1. With OpenEmux closed, add a session of `1e999` seconds to the game in `play_sessions.json`. Start OpenEmux and open
+     "Statistics".
+  2. Type 400 digits as a game's "Players" and open the smart playlist.
+- **Expected:** 1: the page shows the real session only. 2: the playlist opens without that game.
+- **Check:** `tests/test_damaged_play_history.py` (`test_a_session_of_impossible_length_is_not_in_the_statistics`,
+  `test_a_smart_playlist_reads_an_impossible_number_of_players_as_none`), `tests/test_smart_collections.py`
+
 ### RT-1920 — A session that changed the save leaves a copy in "Save history"
 - **Area:** Data safety
 - **Mode:** MANUAL
@@ -7588,6 +7615,32 @@ data are fingerprinted, and only a certain match moves anything.
   1. Choose each one in "Restore library".
 - **Expected:** Each is refused with its own reason, and nothing is written outside or inside the ROM folder.
 - **Check:** `tests/test_library_restore.py` (`UntrustedArchiveTests`)
+
+### RT-2977 — A backup with an impossible number restores, and OpenEmux opens
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A backup of two played games in which one game's `play_count`, `play_seconds` or `last_played` was
+  changed to `1e999`, `NaN`, `1e300` or a number of 400 digits.
+- **Steps:**
+  1. Restore it with "Replace" and restart.
+  2. Restore it with "Merge" in a library where neither game was played, and restart.
+  3. Restore it with "Merge" in a library where the damaged game has play time of its own, and restart.
+  4. Restore a backup with such a number in a smart playlist's rule.
+- **Expected:** 1 and 2: OpenEmux opens, the damaged number reads as none, and the rest of the backup is there. 3: the number
+  that was here stays. 4: the restore goes through, without that rule.
+- **Check:** `tests/test_damaged_play_history.py` (`DamagedBackupTests`), `tests/test_library_merge.py`
+  (`test_a_number_that_makes_no_sense_never_wins`), `tests/test_library_restore_merge.py`
+  (`test_a_smart_playlist_rule_with_an_impossible_number_is_dropped`)
+
+### RT-2978 — A damaged play time is replaced by the other device's over Share nearby
+- **Area:** Library backup, Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Two instances (RT-2191) that shared a game, both with 5 h.
+- **Steps:**
+  1. Close one, set the game's `play_seconds` to `1e999` in its `play_history.json`, and start it again.
+  2. Share the game, in either direction.
+- **Expected:** 1: the game has no play time there. 2: both show 5 h again.
+- **Check:** `tests/test_share_transfer.py` (`test_a_damaged_play_time_takes_the_other_devices`)
 
 ### RT-2859 — A game that is not here yet gets its data when its file arrives
 - **Area:** Library backup

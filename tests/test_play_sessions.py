@@ -115,6 +115,16 @@ class DamageTests(_LogCase):
         self.assertEqual(log.paths(), [GAME, "/d"])
         self.assertEqual(log.console("/d"), "")
 
+    def test_a_session_with_an_impossible_date_or_length_is_dropped(self):
+        for bad in ("1e999", "NaN", "1e300", "9" * 400, "-5"):
+            with self.subTest(bad[:20]):
+                self.file.write_text(
+                    '{"%s": {"console": "SFC", "sessions": [[%d, 60], [%s, 60], [%d, %s]]}}'
+                    % (GAME, START, bad, START, bad),
+                    encoding="utf-8",
+                )
+                self.assertEqual(self.reopened().sessions(GAME), [(START, 60)])
+
     def test_a_log_that_cannot_be_written_raises_nothing(self):
         with mock.patch(
             "openemux.core.play_sessions.atomic_write_text", side_effect=OSError("disk full")
