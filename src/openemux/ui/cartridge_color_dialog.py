@@ -23,7 +23,7 @@ import threading
 from gi.repository import Adw, Gdk, GLib, Gtk
 
 from openemux.core import cartridge_colors, cartridge_render
-from openemux.core.scraper import LABEL_ART, resolve_local_art
+from openemux.core.scraper import resolve_local_art
 from openemux.ui.color_picker import ColorPicker
 from openemux.ui.cartridge_palettes import PaletteArea
 
@@ -216,7 +216,8 @@ class CartridgeColorDialog(Adw.Dialog):
 
     def _load_sources(self):
         """Worker thread: the game's black and white composites."""
-        label = resolve_local_art(self.rom, self.win.roms_path, kinds=(LABEL_ART,))
+        kind = cartridge_render.window_art_kind(self.rom["console"])  # a game case's is its cover (issue 1415)
+        label = resolve_local_art(self.rom, self.win.roms_path, kinds=(kind,))
         sources = cartridge_render.custom_preview_sources(
             label, self.rom["console"], self.rom["name"], PREVIEW_WIDTH, scale=self._scale,
         )

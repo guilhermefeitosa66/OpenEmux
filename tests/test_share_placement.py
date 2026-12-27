@@ -472,6 +472,101 @@ class RunningGameTests(PlacementTestCase):
                                               "c": "send"})
 
 
+class PlayTimeTests(PlacementTestCase):
+    """Issue 1336: which games merge their play time, and what this side answers."""
+
+    HOUR = 3600
+
+    def setUp(self):
+        super().setUp()
+        self.sync = save_sync.SyncStore(self.lib.root / "sync.json")
+        self.seconds = {}
+
+    def played(self, path, seconds):
+        self.seconds[str(path)] = seconds
+
+    def plan_with(self, m, **kwargs):
+        kwargs.setdefault("sync", self.sync)
+        kwargs.setdefault("peer_id", "peer")
+        kwargs.setdefault("play_seconds", lambda path: self.seconds.get(str(path), 0.0))
+        return self.plan(m, **kwargs)
+
+    def timed(self, seconds=8 * HOUR, base=None, **extra):
+        metadata = {"playtime_seconds": seconds}
+        if base is not None:
+            metadata["playtime_base_seconds"] = base
+        return manifest(game([item("r", "rom", "Game.sfc", b"rom")], metadata=metadata, **extra))
+
+    def test_a_game_here_with_the_same_agreed_value(self):
+        rom = self.lib.file("roms/SFC/Game.sfc", b"rom")
+        self.played(rom, 7 * self.HOUR + 0.6)
+        key = f"SFC|sha256:{sha(b'rom')}"
+        self.sync.record_play_time("peer", {key: 5 * self.HOUR})
+        plan = self.plan_with(self.timed(base=5 * self.HOUR))
+        play = plan.games[0].play_time
+        self.assertEqual((play.sender, play.sender_base, play.receiver, play.receiver_base, play.key),
+                         (8 * self.HOUR, 5 * self.HOUR, 7 * self.HOUR, 5 * self.HOUR, key))
+        self.assertEqual(play.merged(), 10 * self.HOUR)
+        self.assertEqual(plan.answer_games(), [{"id": "g1", "playtime_seconds": 7 * self.HOUR,
+                                                "playtime_base_seconds": 5 * self.HOUR}])
+
+    def test_a_new_game_gets_the_senders_time(self):
+        plan = self.plan_with(self.timed(base="junk"))
+        play = plan.games[0].play_time
+        self.assertEqual((play.receiver, play.sender_base, play.receiver_base), (0, None, None))
+        self.assertEqual(play.merged(), 8 * self.HOUR)
+        self.assertEqual(plan.answer_games(), [{"id": "g1", "playtime_seconds": 0}])
+
+    def test_without_a_rom_identity_nothing_is_recorded(self):
+        m = manifest(game([item("r", "rom", "Game.sfc", b"rom", hashed=False)],
+                          metadata={"playtime_seconds": 60}))
+        play = self.plan_with(m).games[0].play_time
+        self.assertEqual((play.key, play.receiver_base), (None, None))
+
+    def test_games_that_do_not_merge(self):
+        rom = self.lib.file("roms/SFC/Game.sfc", b"rom")
+        cases = {
+            "no reader": self.plan_with(self.timed(), play_seconds=None),
+            "invalid value": self.plan_with(self.timed(seconds=-1)),
+            "no value": self.plan_with(manifest(game([item("r", "rom", "Game.sfc", b"rom")]))),
+            "unchecked game": self.plan_with(self.timed(), unchecked={"g1"}),
+            "running here": self.plan_with(self.timed(), running={str(rom)}),
+            "unsupported console": self.plan_with(self.timed(console="NOPE")),
+        }
+        for name, plan in cases.items():
+            self.assertIsNone(plan.games[0].play_time, name)
+            self.assertEqual(plan.answer_games(), [], name)
+
+    def test_a_saves_only_game_does_not_merge(self):
+        self.lib.file("roms/SFC/Game.sfc", b"rom")
+        m = manifest(game([item("s", "battery_save", "Game.srm")], metadata={"playtime_seconds": 60},
+                          match={"name": "Game.sfc", "size": 3, "sha256": sha(b"rom")}))
+        self.assertIsNone(self.plan_with(m).games[0].play_time)
+
+    def test_a_game_whose_rom_is_absent_does_not_merge(self):
+        # The ROM item unchecked and no copy here: nothing to give the time to.
+        self.assertIsNone(self.plan_with(self.timed(), unchecked={"r"}).games[0].play_time)
+
+    def test_only_the_rom_unchecked_still_merges_into_the_same_rom_here(self):
+        rom = self.lib.file("roms/SFC/Game.sfc", b"rom")
+        self.played(rom, 60)
+        play = self.plan_with(self.timed(), unchecked={"r"}).games[0].play_time
+        self.assertEqual(play.receiver, 60)
+
+    def test_another_rom_that_only_shares_the_name_keeps_its_time(self):
+        """A collision skipped (or the ROM unchecked) leaves a different game here."""
+        self.lib.file("roms/SFC/Game.sfc", b"another version")
+        skipped = self.plan_with(self.timed(), overrides={"r": "skip"})
+        self.assertEqual(skipped.games[0].rom_status, ROM_EXISTING)
+        self.assertIsNone(skipped.games[0].play_time)
+        self.assertIsNone(self.plan_with(self.timed(), unchecked={"r"}).games[0].play_time)
+        unhashed = manifest(game([item("r", "rom", "Game.sfc", b"another version", hashed=False)],
+                                 metadata={"playtime_seconds": 60}))
+        plan = self.plan_with(unhashed)
+        self.assertEqual(plan.games[0].rom_status, ROM_EXISTING)
+        self.assertIsNone(plan.games[0].play_time)
+
+
 class ConflictPolicyTests(PlacementTestCase):
     def test_keep_both_with_nowhere_to_go(self):
         self.lib.file("roms/SFC/covers/Game.png", PNG_BYTES)

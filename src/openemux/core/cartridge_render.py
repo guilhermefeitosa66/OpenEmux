@@ -53,6 +53,8 @@ from openemux.core.cartridge_colors import (
 )
 from openemux.core.library_view import renders_cartridge
 from openemux.core.paths import store_path
+from openemux.core.scraper import COVER_ART, LABEL_ART
+from openemux.core.systems import resolve_system_id
 
 try:
     gi.require_version("Rsvg", "2.0")
@@ -175,6 +177,28 @@ def frame_asset_for(console, assets_dir=None, color=None) -> Path | None:
             return variant
     candidate = directory / f"{console}.svg"
     return candidate if candidate.is_file() else None
+
+
+#: Consoles whose frame is a game case (issue 1415): the window shows the box
+#: art, slid behind the case's sleeve, not a cartridge label. The Android
+#: app's ``CartFrame.cover``. Their games have no labels to fetch or choose.
+COVER_FRAME_CONSOLES = frozenset({"PS2"})
+
+
+def shows_cover(console) -> bool:
+    """Whether ``console``'s frame shows the box art in its window."""
+    return resolve_system_id(console) in COVER_FRAME_CONSOLES
+
+
+def window_art_kind(console) -> str:
+    """The artwork kind drawn in ``console``'s frame window: cover or label."""
+    return COVER_ART if shows_cover(console) else LABEL_ART
+
+
+def label_consoles(assets_dir=None) -> list[str]:
+    """The consoles with a frame whose window takes a label: the ones a
+    label pass fetches for."""
+    return [console for console in consoles_with_frames(assets_dir) if not shows_cover(console)]
 
 
 def has_frame(console, assets_dir=None) -> bool:

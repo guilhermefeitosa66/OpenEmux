@@ -271,5 +271,82 @@ class TheCrashHandlersTests(unittest.TestCase):
         self.assertIn("boom in a worker", "\n".join(caught.output))
 
 
+class GlibMessagesReachTheLogTests(unittest.TestCase):
+    """GDK says why before a native exit(1); the log must have it (issue 1425)."""
+
+    def setUp(self):
+        from gi.repository import GLib as real_glib
+
+        self.fake = mock.Mock()
+        self.fake.LogLevelFlags = real_glib.LogLevelFlags
+        self.fake.LogWriterOutput = real_glib.LogWriterOutput
+        self.fake.log_writer_format_fields.return_value = (
+            "Gdk-Message: 09:23:40.246: Error 71 (Protocol error) dispatching to Wayland display.\n"
+        )
+        self.fake.log_writer_default.return_value = "handled"
+        import gi.repository
+
+        patcher = mock.patch.object(gi.repository, "GLib", self.fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        installed = mock.patch.object(startup_logging, "_glib_writer_installed", False)
+        installed.start()
+        self.addCleanup(installed.stop)
+        self.flags = real_glib.LogLevelFlags
+
+    def _writer(self):
+        self.assertTrue(startup_logging.route_glib_messages())
+        return self.fake.log_set_writer_func.call_args.args[0]
+
+    def test_a_message_goes_through_our_log_once(self):
+        from gi.repository import GLib as real_glib
+
+        writer = self._writer()
+        with self.assertLogs("openemux.glib", level="INFO") as logs:
+            result = writer(self.flags.LEVEL_MESSAGE, ["fields"], 1, "data")
+        self.assertIn("Error 71", logs.output[0])
+        self.assertTrue(logs.output[0].startswith("INFO:"))
+        # Our handlers print it on the terminal too: GLib does not again.
+        self.assertEqual(result, real_glib.LogWriterOutput.HANDLED)
+        self.fake.log_writer_default.assert_not_called()
+
+    def test_warnings_and_criticals_keep_their_weight(self):
+        writer = self._writer()
+        for level, name in (
+            (self.flags.LEVEL_WARNING, "WARNING"),
+            # A GTK critical is an assertion, not the app's error (log badge).
+            (self.flags.LEVEL_CRITICAL, "WARNING"),
+            (self.flags.LEVEL_ERROR | self.flags.FLAG_FATAL, "ERROR"),
+        ):
+            with self.subTest(level=level), self.assertLogs("openemux.glib", level="INFO") as logs:
+                writer(level, [], None)
+            self.assertTrue(logs.output[0].startswith(name + ":"))
+
+    def test_info_and_debug_stay_glibs_own(self):
+        writer = self._writer()
+        with self.assertNoLogs("openemux.glib", level="DEBUG"):
+            writer(self.flags.LEVEL_INFO, [], None)
+            writer(self.flags.LEVEL_DEBUG, [])
+        self.assertEqual(self.fake.log_writer_default.call_count, 2)
+        self.assertIsNone(self.fake.log_writer_default.call_args.args[2])
+
+    def test_a_failure_to_copy_still_prints_the_message(self):
+        writer = self._writer()
+        self.fake.log_writer_format_fields.side_effect = RuntimeError("no fields")
+        self.assertEqual(writer(self.flags.LEVEL_WARNING, [], None), "handled")
+        self.fake.log_writer_default.assert_called_once()
+
+    def test_installed_once(self):
+        self._writer()
+        self.assertTrue(startup_logging.route_glib_messages())
+        self.fake.log_set_writer_func.assert_called_once()
+
+    def test_a_refused_writer_leaves_the_terminal_as_it_was(self):
+        self.fake.log_set_writer_func.side_effect = RuntimeError("already set")
+        with self.assertLogs("openemux.core.startup_logging", level="INFO"):
+            self.assertFalse(startup_logging.route_glib_messages())
+        self.assertFalse(startup_logging._glib_writer_installed)
+
+
 if __name__ == "__main__":
     unittest.main()

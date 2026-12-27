@@ -58,44 +58,65 @@ def _roms_by_stem(roms):
     return {save_states.rom_state_stem(rom["path"]): rom for rom in roms or () if rom.get("path")}
 
 
-def _groups(root, list_console, roms_for):
+def _roms_by_stem_for(console, roms_for, hidden):
+    # Two games can share a stem, and so their captures: the last one takes
+    # them, which a hidden game never is.
+    return _roms_by_stem(sorted(roms_for(console) or (), key=lambda rom: rom.get("path") not in hidden))
+
+
+def _listed(stem, items, roms, hidden):
+    return bool(items) and (roms.get(stem) or {}).get("path") not in hidden
+
+
+def _lister(kind, include_auto):
+    if kind == KIND_STATES:
+        return lambda folder: save_states.list_console_states(folder, include_auto=include_auto)
+    return screenshots.list_console
+
+
+def _groups(root, list_console, roms_for, hidden):
     groups = []
     for console, folder in _console_dirs(root):
         by_stem = list_console(folder)
         if not by_stem:
             continue
-        roms = _roms_by_stem(roms_for(console))
+        roms = _roms_by_stem_for(console, roms_for, hidden)
         for stem, items in by_stem.items():
-            if items:
+            if _listed(stem, items, roms, hidden):
                 groups.append(CaptureGroup(console, stem, roms.get(stem), items))
     # Newest game first; the title breaks ties so the order is stable.
     groups.sort(key=lambda group: (-group.newest, group.title.casefold()))
     return groups
 
 
-def collect(kind, root, roms_for, include_auto=False):
+def collect(kind, root, roms_for, include_auto=False, hidden=()):
     """Every group of ``kind`` under ``root``, the newest game first.
 
     ``roms_for(console)`` gives the library's ROM dicts for a console.
     ``include_auto`` lists the automatic save state too (only when Play
-    would resume it, as in Game details).
+    would resume it, as in Game details). A game whose path is in ``hidden``
+    is left out with its captures (issue 1459).
     """
-    if kind == KIND_STATES:
-        return _groups(
-            root,
-            lambda folder: save_states.list_console_states(folder, include_auto=include_auto),
-            roms_for,
-        )
-    return _groups(root, screenshots.list_console, roms_for)
+    return _groups(root, _lister(kind, include_auto), roms_for, hidden)
 
 
-def any_present(kind, root, include_auto=False):
-    """Whether anything of ``kind`` exists under ``root``: the sidebar row's test."""
-    for _console, folder in _console_dirs(root):
-        if kind == KIND_STATES:
-            if save_states.list_console_states(folder, include_auto=include_auto):
-                return True
-        elif screenshots.list_console(folder):
+def any_present(kind, root, include_auto=False, roms_for=None, hidden=()):
+    """Whether anything of ``kind`` exists under ``root``: the sidebar row's test.
+
+    With ``hidden`` (and ``roms_for`` to match a stem to its game), a hidden
+    game's captures do not count (issue 1459). It stops at the first one that
+    does, rather than building every group the way :func:`collect` does: the
+    sidebar asks on every navigation.
+    """
+    list_console = _lister(kind, include_auto)
+    for console, folder in _console_dirs(root):
+        by_stem = list_console(folder)
+        if not by_stem:
+            continue
+        if not hidden:
+            return True
+        roms = _roms_by_stem_for(console, roms_for, hidden)
+        if any(_listed(stem, items, roms, hidden) for stem, items in by_stem.items()):
             return True
     return False
 

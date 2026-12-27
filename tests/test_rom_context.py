@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from openemux.core.cores import CoreCatalog
 from openemux.core.scraper import COVER_ART, LABEL_ART
 from openemux.ui.context_menu import SEPARATOR, Submenu
 from openemux.ui.rom_context import RomContextMenuServices, card_menu_entries
@@ -21,9 +22,11 @@ CHECK = "emblem-ok-symbolic"
 
 
 class _Core:
-    def __init__(self, filename, display_name):
+    def __init__(self, filename, display_name, version=""):
         self.filename = filename
         self.display_name = display_name
+        self.version = version
+        self.installed = True
 
 
 class _CoreCatalog:
@@ -42,6 +45,18 @@ class _CoreCatalog:
             if core.filename == filename:
                 return core.display_name
         return filename
+
+    # The real labels (issue 1405), over these cores.
+    version_label = staticmethod(lambda name, version: f"{name} {version}")
+
+    def label(self, core):
+        return CoreCatalog.label(self, core)
+
+    def label_for(self, filename):
+        for core in self._cores:
+            if core.filename == filename:
+                return self.label(core)
+        return self.display_name_for(filename)
 
 
 class _ShaderCatalog:
@@ -127,6 +142,20 @@ class _Statuses:
         return self.statuses.get(path, "") if field == "status" else ""
 
 
+class _Hidden:
+    """The window's hidden games (issue 1459)."""
+
+    def __init__(self, paths):
+        self.paths = set(paths)
+        self.calls = []
+
+    def is_hidden(self, rom):
+        return rom.get("path") in self.paths
+
+    def set_hidden(self, roms, hidden):
+        self.calls.append((roms, hidden))
+
+
 class _Window:
     """Exactly the surface RomContextMenuServices reads off the window."""
 
@@ -141,6 +170,7 @@ class _Window:
         self.auto_state = kwargs.get("auto_state", False)
         self.play_together_ok = kwargs.get("play_together", False)
         self.game_metadata = _Statuses(kwargs.get("statuses", {}))
+        self.hidden_games = _Hidden(kwargs.get("hidden", ()))
         self.calls = []
 
     def t(self, key, **params):
@@ -219,11 +249,30 @@ class WhichSubmenusAppearTests(unittest.TestCase):
         )
         entries = services.build_submenus(ROM)
         self.assertEqual(entries[0].label, "context.load_state")
-        self.assertEqual(entries[-3].label, "context.add_to_collection")
+        self.assertEqual(entries[-4].label, "context.add_to_collection")
+        # Hide (issue 1459) is the other way to file a game away.
+        self.assertEqual(entries[-3][0], "context.hide")
         # Share nearby (issue #589) follows the collections, and sending the
         # saves alone (issue 1222) closes the list.
         self.assertEqual(entries[-2][0], "share.menu.single")
         self.assertEqual(entries[-1][0], "share.menu.saves_single")
+
+    def test_hide_acts_on_the_selection_and_reads_unhide_on_a_hidden_game(self):
+        # Issue 1459.
+        other = {**ROM, "path": "/roms/SFC/Other.sfc"}
+        window = _Window(selected=[ROM, other])
+        entry = RomContextMenuServices(window).build_submenus(ROM)[-3]
+        self.assertEqual(entry[0], "context.hide.many(count)")
+        entry[1]()
+        self.assertEqual(window.hidden_games.calls, [([ROM, other], True)])
+        window = _Window(hidden=[ROM["path"]])
+        entry = RomContextMenuServices(window).build_submenus(ROM)[-3]
+        self.assertEqual((entry[0], entry[2]), ("context.unhide", "view-reveal-symbolic"))
+        entry[1]()
+        self.assertEqual(window.hidden_games.calls, [([ROM], False)])
+        window = _Window(selected=[ROM, other], hidden=[ROM["path"], other["path"]])
+        entry = RomContextMenuServices(window).build_submenus(ROM)[-3]
+        self.assertEqual(entry[0], "context.unhide.many(count)")
 
     def test_play_together_follows_start_fresh_where_it_is_offered(self):
         # Issue 1075: only on the consoles that can be played together;
@@ -342,6 +391,18 @@ class CoreSubmenuTests(unittest.TestCase):
 
     def test_otherwise_it_names_the_first_resolvable_core(self):
         self.assertEqual(self._services()._auto_core_label("SFC"), "Snes9x")
+
+    def test_each_core_and_automatic_carry_the_version(self):
+        # Issue 1405: "Snes9x v1.61"; a core whose .info says "Git" is its name alone.
+        cores = [_Core("snes9x_libretro.so", "Snes9x", "1.61"), _Core("bsnes_libretro.so", "bsnes", "Git")]
+        services = self._services(core_catalog=_CoreCatalog(cores))
+        submenu = _by_title(services.build_submenus(ROM), "context.core")
+        self.assertEqual(_labels(submenu)[1:], ["Snes9x v1.61", "bsnes"])
+        self.assertEqual(services._auto_core_label("SFC"), "Snes9x v1.61")
+        services = self._services(
+            core_catalog=_CoreCatalog(cores), config=_Config(console_core={"SFC": "snes9x_libretro.so"})
+        )
+        self.assertEqual(services._auto_core_label("SFC"), "Snes9x v1.61")
 
     def test_and_says_so_when_nothing_would_run(self):
         services = RomContextMenuServices(_Window(core_catalog=_CoreCatalog([])))

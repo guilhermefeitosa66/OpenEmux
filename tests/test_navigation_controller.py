@@ -246,6 +246,18 @@ class WhichInputIsDrivingTests(_NavigationCase):
             self.said("toast.gamepad.connected", name="Pro Controller"), self.toasts
         )
 
+    def test_a_second_pad_is_announced_and_leaves_the_hints_to_the_one_in_hand(self):
+        self.nav.on_gamepad_connected("Xbox Wireless Controller")
+        self.nav.on_gamepad_connected("DualSense Wireless Controller")
+        self.assertIn(
+            self.said("toast.gamepad.connected", name="DualSense Wireless Controller"), self.toasts
+        )
+        self.assertEqual(self.nav.glyphs()["confirm"], "A")
+        with mock.patch.object(self.nav, "refresh_hints") as refresh:
+            self.assertFalse(self.nav.on_gamepad_active("DualSense Wireless Controller"))
+        refresh.assert_called_once_with(force=True)
+        self.assertEqual(self.nav.glyphs()["confirm"], "✕")
+
     def test_a_pad_being_unplugged_hands_the_hints_back_to_the_mouse(self):
         self.nav.on_gamepad_connected("Pro Controller")
         self.nav._set_source(SOURCE_GAMEPAD)
@@ -537,7 +549,12 @@ class ActivatingAndMenusTests(_NavigationCase):
             self.nav._cmd_close_popover()
         popover.popdown.assert_called_once()
         self.assertIsNone(self.nav._tracked_popover)
-        idle_add.assert_called_once_with(self.nav._restore_focus_idle)
+        # GLib is one object for the whole process: a library page filling
+        # on the idle loop meanwhile (issue 1474) is no business of this test.
+        self.assertEqual(
+            [call for call in idle_add.call_args_list if call == mock.call(self.nav._restore_focus_idle)],
+            [mock.call(self.nav._restore_focus_idle)],
+        )
 
     def test_closing_a_menu_that_is_not_open_does_nothing(self):
         self.focus_on(None)

@@ -65,6 +65,9 @@ class _ImportCase(_PortableCase):
         (self.profile / "play_history.json").write_text(
             json.dumps({str(rom): {"play_count": 2}})
         )
+        (self.profile / "play_sessions.json").write_text(
+            json.dumps({str(rom): {"console": "SFC", "sessions": [[1798000000, 60]]}})
+        )
         self.rom, self.outside = rom, outside
         return config
 
@@ -233,6 +236,10 @@ class RewriteTests(_ImportCase):
         )
         history = json.loads((staged / "play_history.json").read_text())
         self.assertEqual(history, {"data/roms/SFC/game.sfc": {"play_count": 2}})
+        sessions = json.loads((staged / "play_sessions.json").read_text())
+        self.assertEqual(
+            sessions, {"data/roms/SFC/game.sfc": {"console": "SFC", "sessions": [[1798000000, 60]]}}
+        )
 
     def test_the_imported_library_loads_after_the_swap(self):
         self.staged(include_roms=True)

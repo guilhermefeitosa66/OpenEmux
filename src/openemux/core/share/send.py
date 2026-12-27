@@ -11,6 +11,7 @@ import copy
 import logging
 import threading
 import time
+from pathlib import Path
 
 from openemux.core.share.protocol import (
     FEATURE_SAVE_SYNC,
@@ -22,6 +23,7 @@ from openemux.core.share.protocol import (
     SkipReason,
 )
 from openemux.core.share.receive import PROGRESS_RATE
+from openemux.core.share.save_sync import merge_play_time, valid_play_seconds
 from openemux.core.share.session import (
     STATUS_ACCEPTED,
     STATUS_CANCELLED,
@@ -57,10 +59,17 @@ class OutgoingTransfer:
     its ``/info``) would replace its saves by date: it is offered none, and
     a saves-only game not at all; they come back skipped as ``peer_outdated``.
     ``sync`` and ``peer_id`` record the saves both sides agree on once done.
+
+    A receiver that merges a game's play time answers with its own (issue
+    1336): once done, both sides hold the same merged value, which
+    ``on_play_time(rom_path, seconds, offered)`` gives the library here --
+    ``offered`` being the play time the manifest carried -- and the sync
+    record keeps as agreed.
     """
 
     def __init__(self, client, sender, built, *, on_code=None, on_progress=None, on_done=None,
-                 poll_interval=POLL_INTERVAL, clock=time.monotonic, sync=None, peer_id=None):
+                 poll_interval=POLL_INTERVAL, clock=time.monotonic, sync=None, peer_id=None,
+                 on_play_time=None):
         self.client = client
         self.sender = sender
         self.built = built
@@ -75,6 +84,9 @@ class OutgoingTransfer:
         self.sync = sync
         self.peer_id = peer_id
         self.outcomes = {}
+        self.on_play_time = on_play_time
+        #: ``{game id: merged play time}`` from the receiver's answer.
+        self._play_times = {}
         self._outdated = []
         self._cancel = threading.Event()
         self._items = {
@@ -105,8 +117,10 @@ class OutgoingTransfer:
             if answer["status"] != STATUS_ACCEPTED:
                 return self._done(answer["status"], sent, skipped)
             to_send = self._accepted(answer.get("items"), skipped)
+            self._answered_games(manifest, answer.get("games"))
             self._upload(to_send, sent)
             self._record_sync()
+            self._merge_play_time()
             return self._done(RESULT_DONE, sent, skipped)
         except _LocalCancel:
             self._tell_receiver()
@@ -156,6 +170,44 @@ class OutgoingTransfer:
             if item_id in self.built.save_keys and self._items[item_id].get("sha256")
         }
         self.sync.record(self.peer_id, agreed)
+
+    def _answered_games(self, manifest, games):
+        """The merged play time of every game the receiver answered with its own."""
+        offered = {game["id"]: game.get("metadata") or {} for game in manifest["games"]}
+        for entry in games if isinstance(games, list) else []:
+            if not isinstance(entry, dict) or entry.get("id") not in offered:
+                continue
+            metadata = offered[entry["id"]]
+            receiver = entry.get("playtime_seconds")
+            if "playtime_seconds" not in metadata or not valid_play_seconds(receiver):
+                continue
+            receiver_base = entry.get("playtime_base_seconds")
+            if not valid_play_seconds(receiver_base):
+                receiver_base = None
+            self._play_times[entry["id"]] = merge_play_time(
+                metadata["playtime_seconds"], receiver, metadata.get("playtime_base_seconds"), receiver_base)
+
+    def _merge_play_time(self):
+        """Give the library and the sync record the play time both sides now share.
+
+        Nothing without ``on_play_time``: a value recorded as agreed that the
+        library never took would undercount the next merge.
+        """
+        if self.on_play_time is None:
+            return
+        agreed = {}
+        games = {game["id"]: game for game in self.built.manifest["games"]}
+        for game_id, merged in self._play_times.items():
+            try:
+                self.on_play_time(Path(self.built.keys[game_id]), merged,
+                                  games[game_id]["metadata"]["playtime_seconds"])
+            except Exception:
+                logger.exception("share send: play time of %s not merged", self.built.keys[game_id])
+                continue
+            if game_id in self.built.play_keys:
+                agreed[self.built.play_keys[game_id]] = merged
+        if self.sync is not None:
+            self.sync.record_play_time(self.peer_id, agreed)
 
     def _check_cancel(self):
         if self._cancel.is_set():

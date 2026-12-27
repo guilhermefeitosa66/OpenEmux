@@ -28,6 +28,7 @@ from openemux.core.game_metadata import (
 from openemux.core.library_view import (
     ACHIEVEMENTS_COLUMN,
     DUMP_COLUMN,
+    SORT_HIGHEST_RATED,
     SORT_NAME_ASC,
     SORT_NAME_DESC,
     SORT_STATUS,
@@ -500,7 +501,7 @@ class LibraryMetadata:
 
     def refresh_paths(self, paths, retitled=False):
         """Games whose metadata changed: their search text, name and Table
-        cells follow, and a page sorted by a metadata column is sorted again.
+        cells follow, and a page sorted by one of them is sorted again.
 
         ``retitled``: a display title changed (issue 1082), which moves the
         game in every order that falls back to the title, so the page is
@@ -512,7 +513,7 @@ class LibraryMetadata:
             for grid in grids:
                 grid.refresh_rom_metadata(str(path), text, title)
         order = self.win._sort_order
-        if retitled or order == SORT_STATUS or parse_metadata_sort(order):
+        if retitled or order in (SORT_STATUS, SORT_HIGHEST_RATED) or parse_metadata_sort(order):
             self.win._reload_current_page()
         else:
             # Genre, players, rating... are what smart playlists ask (issue 1170).
@@ -565,7 +566,9 @@ class LibraryMetadata:
     def status_changed(self, paths):
         """Statuses changed: the cards, the Table, the sort and Big Picture follow."""
         self.refresh_paths(paths)
-        self.win._notify_big_picture_library()
+        # A Mastered or Completed game comes and goes (issue 1476); this
+        # also tells Big Picture.
+        self.win.refresh_trophies()
         # An open Game details window on one of them shows the new status.
         for path in paths:
             self.win.refresh_game_details(path)

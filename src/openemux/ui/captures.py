@@ -360,6 +360,16 @@ class CapturesPage:
             return self.win.config_manager.get_states_dir()
         return self.win.config_manager.get_screenshots_dir()
 
+    def collect(self):
+        """Every group on disk now, a hidden game's left out (issue 1459)."""
+        return captures.collect(
+            self.kind,
+            self.root(),
+            self.win.roms_for_console,
+            include_auto=self.win.config_manager.get_auto_resume(),
+            hidden=self.win.hidden_games.paths(),
+        )
+
     def refresh(self, force=False):
         """Read the captures again; redraw only when something changed.
 
@@ -367,12 +377,7 @@ class CapturesPage:
         on disk changed, its scroll position and focused tile are kept.
         ``force`` redraws anyway (the page being opened).
         """
-        groups = captures.collect(
-            self.kind,
-            self.root(),
-            self.win.roms_for_console,
-            include_auto=self.win.config_manager.get_auto_resume(),
-        )
+        groups = self.collect()
         drawn = self._drawn_key(groups)
         if not force and drawn == self._drawn:
             return False

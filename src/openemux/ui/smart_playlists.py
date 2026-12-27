@@ -47,11 +47,12 @@ class SmartPlaylists:
 
     # ----- what the rules read ------------------------------------------------
     def library_roms(self):
-        """Every game of the library, console by console."""
+        """Every game the library lists, console by console: a hidden one
+        (issue 1459) matches no rules and takes no place in a limit."""
         roms = []
         for console in self.win.visible_consoles:
             roms.extend(self.win.roms_for_console(console))
-        return roms
+        return self.win.hidden_games.listed(roms)
 
     def achievements_on(self):
         achievements = getattr(self.win, "achievements", None)
@@ -96,7 +97,11 @@ class SmartPlaylists:
         """The console's own core, then every core a game was set to use."""
         config = self.win.config_manager
         cores = sorted({config.get_rom_core_override(rom.get("path", "")) or "" for rom in roms} - {""})
-        return [("", self.win.t("smart.core.default"))] + [(core, Path(core).stem) for core in cores]
+        catalog = self.win.core_catalog
+        # Named as every other core picker names them (issue 1405).
+        return [("", self.win.t("smart.core.default"))] + [
+            (core, catalog.label_for(Path(core).name)) for core in cores
+        ]
 
     def dump_choices(self):
         """The dump check's answers (issue 1272), as the Table's Dump cell says them."""

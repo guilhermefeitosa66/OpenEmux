@@ -43,6 +43,10 @@ DETAILS = "details"
 CATEGORIES = (GAME, BATTERY, STATES, COVER, LABEL, BIOS, DETAILS)
 #: What a saves-only game carries.
 SAVE_CATEGORIES = (BATTERY, STATES)
+#: Play time is no library detail the user picks: it is merged between the
+#: two devices like a save is synced (issue 1336), so it is listed under no
+#: group and "details" leaves it in.
+PLAY_TIME_KEYS = ("playtime_seconds", "playtime_base_seconds")
 _CATEGORY_OF = {
     KIND_ROM: GAME,
     KIND_BATTERY_SAVE: BATTERY,
@@ -122,7 +126,7 @@ def inventory(built):
             group["size"] += item["size"]
             group["count"] += 1
             group["mtime"] = max(group["mtime"], item["mtime"])
-        if game.get("metadata"):
+        if any(key not in PLAY_TIME_KEYS for key in game.get("metadata") or {}):
             groups[DETAILS] = {"size": 0, "count": 0, "name": "", "mtime": 0}
         games.append({
             "key": game_key(built, game),
@@ -145,7 +149,7 @@ def apply_selection(built, unchecked):
     ``unchecked`` holds ``(game key, category)`` pairs. Unchecking ``game``
     leaves the whole game out, unless its battery save or states stay
     checked: then they alone go (issue 1222). ``details`` drops the game's
-    metadata. The BIOS of a game left out go with the next kept game of
+    metadata, all but its play time. The BIOS of a game left out go with the next kept game of
     its console. Totals are counted again.
     """
     unchecked = set(unchecked)
@@ -177,7 +181,9 @@ def apply_selection(built, unchecked):
         if not kept["items"]:
             continue
         if (key, DETAILS) in unchecked:
-            kept.pop("metadata", None)
+            play_time = {k: v for k, v in kept.pop("metadata", {}).items() if k in PLAY_TIME_KEYS}
+            if play_time:
+                kept["metadata"] = play_time
         for item in kept["items"]:
             sources[item["id"]] = built.sources[item["id"]]
             manifest["total_size"] += item["size"]

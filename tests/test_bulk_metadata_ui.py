@@ -370,9 +370,11 @@ class ApplyTests(_BulkCase):
 
 
 class _Core:
-    def __init__(self, filename, display_name):
+    def __init__(self, filename, display_name, version=""):
         self.filename = filename
         self.display_name = display_name
+        self.version = version
+        self.installed = True
 
 
 @needs_display
@@ -431,6 +433,13 @@ class GameSettingsTests(_BulkCase):
         self.cores = []
         dialog = self.dialog()
         self.assertNotIn("core", dialog.settings_group.rows)
+
+    def test_the_core_row_names_each_core_with_its_version(self):
+        # Issue 1405.
+        self.cores = [_Core("snes9x_libretro.so", "Snes9x", "1.61")]
+        dialog = self.dialog()
+        labels = [entry[1] for entry in dialog.settings_group.rows["core"].entries]
+        self.assertIn("Snes9x v1.61", labels)
 
     def test_no_color_row_where_no_console_has_shells(self):
         ps = {"console": "PS", "path": "/roms/PS/x.chd", "name": "x"}

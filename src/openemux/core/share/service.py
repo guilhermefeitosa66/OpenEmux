@@ -183,7 +183,7 @@ class ShareService:
         with self._incoming_lock:
             self._incoming[offer_id] = transfer
         try:
-            self.server.answer(offer_id, True, plan.answer_items())
+            self.server.answer(offer_id, True, plan.answer_items(), plan.answer_games())
         except ShareError:
             self._take_incoming(offer_id)
             raise

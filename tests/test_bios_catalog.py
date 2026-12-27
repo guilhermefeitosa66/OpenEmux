@@ -158,26 +158,26 @@ class TheTableItselfTests(unittest.TestCase):
                 self.assertIn("optional", data)
 
     def test_every_entry_is_one_shape_or_the_other(self):
-        # "file" or "any_of", never both and never neither: _entry_key reads
-        # "file" first, so an entry carrying both silently loses its any_of.
+        # "file", "any_of" or "any_in_folder", exactly one: _entry_key reads
+        # them in turn, so an entry carrying two silently loses one.
         for system_id, kind, entry in _all_entries():
             with self.subTest(system=system_id, kind=kind, entry=entry):
-                self.assertEqual(
-                    ("file" in entry) ^ ("any_of" in entry),
-                    True,
-                    "an entry needs exactly one of file/any_of",
-                )
+                shapes = [key for key in ("file", "any_of", "any_in_folder") if key in entry]
+                self.assertEqual(len(shapes), 1, "an entry needs exactly one of file/any_of/any_in_folder")
 
     def test_no_entry_carries_an_unknown_key(self):
         for system_id, kind, entry in _all_entries():
             with self.subTest(system=system_id, kind=kind, entry=entry):
-                self.assertLessEqual(set(entry), {"file", "any_of", "cores", "in_system_dir"})
+                allowed = {"file", "any_of", "cores", "in_system_dir"}
+                if "any_in_folder" in entry:
+                    allowed = {"any_in_folder", "folder", "shown", "cores"}
+                self.assertLessEqual(set(entry), allowed)
 
     def test_filenames_are_plain_names_not_paths(self):
         # They are joined onto ~/.openemux/bios/<console>/ and compared against
         # a directory listing.
         for system_id, kind, entry in _all_entries():
-            for name in [entry["file"]] if "file" in entry else entry["any_of"]:
+            for name in [entry["file"]] if "file" in entry else entry.get("any_of", entry.get("shown", [])):
                 with self.subTest(system=system_id, kind=kind, name=name):
                     self.assertTrue(name.strip())
                     self.assertNotIn("/", name)
@@ -206,7 +206,7 @@ class TheTableItselfTests(unittest.TestCase):
     def _names(data, kind):
         found = set()
         for entry in data.get(kind, []):
-            found.update([entry["file"]] if "file" in entry else entry["any_of"])
+            found.update([entry["file"]] if "file" in entry else entry.get("any_of", entry.get("shown", [])))
         return found
 
     def test_no_file_is_both_required_and_optional_for_one_console(self):

@@ -10,6 +10,9 @@ How rare an achievement is comes with the same answer as the list: how many
 players unlocked it (``awarded_by``, ``awarded_by_hardcore``) and how many
 played the game (``players``, ``players_hardcore``). A list cached before
 1380 has none of these, so it has no rates until its next refresh.
+
+An achievement fewer than ``RARE_BELOW_PERCENT`` percent of players have is
+rare (issue 1480): its line says so, and its badge gets a ring once unlocked.
 """
 
 #: Unlocked first, newest first, then locked in set order.
@@ -20,6 +23,10 @@ SET = "set"
 RAREST = "rarest"
 
 ORDERS = (RECENT, SET, RAREST)
+
+#: Below this share of players, as the row shows it, an achievement is rare
+#: (issue 1480). Steam's limit.
+RARE_BELOW_PERCENT = 10
 DEFAULT_ORDER = RECENT
 
 
@@ -57,6 +64,17 @@ def rate_percent(rate):
     if percent == 0 or percent >= 1:
         return str(round(percent))
     return f"{max(percent, 0.1):.1f}"
+
+
+def is_rare(rate):
+    """Whether an achievement with ``rate`` (0 to 1, or None) is rare.
+
+    It follows the number the row shows, so "10%" (9.6 rounded up) is not
+    rare, and with no rate nothing is.
+    """
+    if rate is None:
+        return False
+    return float(rate_percent(rate)) < RARE_BELOW_PERCENT
 
 
 def ordered(items, order, detail=None, hardcore=False):

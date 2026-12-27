@@ -65,6 +65,7 @@ class NothingLeaksIntoTheRealHomeTests(unittest.TestCase):
             "core options": self.config.core_options.config_file,
             "achievements": self.config.achievements.config_file,
             "play history": self.config.get_play_history_file(),
+            "play sessions": self.config.get_play_sessions_file(),
             "session": self.config.session.session_file,
         }
         for name, path in stores.items():

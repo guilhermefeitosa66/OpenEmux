@@ -20,6 +20,7 @@ _SYSTEMS = _REPO / "src" / "openemux" / "ui" / "assets" / "icons" / "systems"
 _DREAMCAST = "dreamcast__dreamcast_library"
 _ARCADE = "arcade__arcade_library"
 _N3DS = "nintendo_3ds__n3ds_library"
+_PS2 = "playstation_2__ps2_library"
 
 
 def load_tool():
@@ -63,7 +64,7 @@ class DrawConsoleIconsTests(unittest.TestCase):
         # the files drift apart, the two apps no longer show the same icon.
         status, _ = run(self.tool, self.out)
         self.assertEqual(status, 0)
-        for name in (f"{_DREAMCAST}@2x.png", f"{_DREAMCAST}.png", f"{_N3DS}@2x.png", f"{_N3DS}.png"):
+        for name in (f"{_DREAMCAST}@2x.png", f"{_DREAMCAST}.png", f"{_N3DS}@2x.png", f"{_N3DS}.png", f"{_PS2}@2x.png", f"{_PS2}.png"):
             with self.subTest(icon=name):
                 self.assertEqual(pixels(self.out / name), pixels(_SYSTEMS / name))
 

@@ -118,6 +118,78 @@
    "reason": "Needs the app running with seeded data (a starting point, a state, the downloaded cheat database, a signed-in account); captured on the pipeline emulator with synthetic files (issue 1261)",
    "surface": "android"
   },
+  "android/collapsible-card.expanded.light.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "expanded",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/collapsible-card.expanded.tablet.light.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "expanded",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/collapsible-card.expanded.tablet.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "expanded",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/collapsible-card.expanded.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "expanded",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/collapsible-card.light.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/collapsible-card.pad.light.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/collapsible-card.pad.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/collapsible-card.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
   "android/compact-shelf-card.light.webp": {
    "component": "CompactShelfCard",
    "generator": "compose",
@@ -264,6 +336,24 @@
    "layout": "phone",
    "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
    "state": "updates",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/core-picker.light.webp": {
+   "component": "RadioCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/SettingsScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/core-picker.webp": {
+   "component": "RadioCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/SettingsScreens.kt",
+   "state": "default",
    "surface": "android",
    "theme": "dark"
   },
@@ -1747,6 +1837,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/details-hidden.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/details-hidden",
+   "state": "Unhide row focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/details-play-together.webp": {
    "generator": "gallery",
    "scene": "big-picture/details-play-together",
@@ -1831,6 +1928,27 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/library-restore-ask.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/library-restore-ask",
+   "state": "merge",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/library-restore-games.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/library-restore-games",
+   "state": "merge",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/library-restore-mode.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/library-restore-mode",
+   "state": "Replace focused",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/netplay-host.webp": {
    "generator": "gallery",
    "scene": "big-picture/netplay-host",
@@ -1866,6 +1984,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/recent.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/recent",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/settings-input-capture.webp": {
    "generator": "gallery",
    "scene": "big-picture/settings-input-capture",
@@ -1877,6 +2002,13 @@
    "generator": "gallery",
    "scene": "big-picture/settings-input",
    "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/settings-library-backup.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/settings-library-backup",
+   "state": "row focus",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -1908,6 +2040,20 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/shelf-ps2.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf-ps2",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/shelf-trophies.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf-trophies",
+   "state": "Trophy Case focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/shelf.gruvbox-light.webp": {
    "generator": "gallery",
    "scene": "big-picture/shelf",
@@ -1936,9 +2082,37 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/statistics.gruvbox-light.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/statistics",
+   "state": "row focus",
+   "surface": "big-picture",
+   "theme": "gruvbox-light"
+  },
+  "big-picture/statistics.nord.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/statistics",
+   "state": "row focus",
+   "surface": "big-picture",
+   "theme": "nord"
+  },
+  "big-picture/statistics.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/statistics",
+   "state": "row focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/text-entry.webp": {
    "generator": "gallery",
    "scene": "big-picture/text-entry",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/trophy-case.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/trophy-case",
    "state": "default",
    "surface": "big-picture",
    "theme": "dark"
@@ -2023,6 +2197,20 @@
   "desktop/cartridge-grid-3ds.webp": {
    "generator": "gallery",
    "scene": "desktop/cartridge-grid-3ds",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/cartridge-grid-ps2.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-ps2",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cartridge-grid-ps2.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-ps2",
    "state": "default",
    "surface": "desktop",
    "theme": "dark"
@@ -2223,6 +2411,97 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/hidden-everything.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/hidden-everything",
+   "state": "empty",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/hidden-everything.webp": {
+   "generator": "gallery",
+   "scene": "desktop/hidden-everything",
+   "state": "empty",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/hidden-page.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/hidden-page",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/hidden-page.webp": {
+   "generator": "gallery",
+   "scene": "desktop/hidden-page",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/library-backup-ask.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-backup-ask",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/library-backup-ask.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-backup-ask",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/library-backup-rows.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-backup-rows",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/library-backup-rows.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-backup-rows",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/library-restore-ask.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-restore-ask",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/library-restore-ask.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-restore-ask",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/library-restore-merge.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-restore-merge",
+   "state": "merge",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/library-restore-merge.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-restore-merge",
+   "state": "merge",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/library-restore-narrow.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-restore-narrow",
+   "state": "narrow",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/log-panel.light.webp": {
    "generator": "gallery",
    "scene": "desktop/log-panel",
@@ -2279,6 +2558,34 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/prefs-bios-ps2.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-bios-ps2",
+   "state": "missing",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-bios-ps2.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-bios-ps2",
+   "state": "missing",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/prefs-cores.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-cores",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-cores.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-cores",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/prefs-input-3ds.light.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-input-3ds",
@@ -2289,6 +2596,20 @@
   "desktop/prefs-input-3ds.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-input-3ds",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/prefs-input-ps2.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-ps2",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-input-ps2.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-ps2",
    "state": "default",
    "surface": "desktop",
    "theme": "dark"
@@ -2387,6 +2708,62 @@
   "desktop/shortcuts.webp": {
    "generator": "gallery",
    "scene": "desktop/shortcuts",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/sort-by-menu.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/sort-by-menu",
+   "state": "Sort by open",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/sort-by-menu.webp": {
+   "generator": "gallery",
+   "scene": "desktop/sort-by-menu",
+   "state": "Sort by open",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/statistics-clear.webp": {
+   "generator": "gallery",
+   "scene": "desktop/statistics-clear",
+   "state": "confirm",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/statistics-empty.webp": {
+   "generator": "gallery",
+   "scene": "desktop/statistics-empty",
+   "state": "empty",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/statistics-month.webp": {
+   "generator": "gallery",
+   "scene": "desktop/statistics-month",
+   "state": "scrolled to the end",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/statistics.gruvbox-light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/statistics",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "gruvbox-light"
+  },
+  "desktop/statistics.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/statistics",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/statistics.webp": {
+   "generator": "gallery",
+   "scene": "desktop/statistics",
    "state": "default",
    "surface": "desktop",
    "theme": "dark"
@@ -2507,6 +2884,41 @@
    "generator": "gallery",
    "scene": "desktop/toast",
    "state": "toast",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/trophy-case-empty.webp": {
+   "generator": "gallery",
+   "scene": "desktop/trophy-case-empty",
+   "state": "empty",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/trophy-case-narrow.webp": {
+   "generator": "gallery",
+   "scene": "desktop/trophy-case-narrow",
+   "state": "narrow",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/trophy-case.gruvbox-light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/trophy-case",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "gruvbox-light"
+  },
+  "desktop/trophy-case.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/trophy-case",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/trophy-case.webp": {
+   "generator": "gallery",
+   "scene": "desktop/trophy-case",
+   "state": "default",
    "surface": "desktop",
    "theme": "dark"
   },

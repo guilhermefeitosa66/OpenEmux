@@ -159,6 +159,74 @@ def install_crash_handlers(log_path=None):
     )
 
 
+#: Whether :func:`route_glib_messages` installed its writer: GLib aborts the
+#: process on a second ``g_log_set_writer_func``.
+_glib_writer_installed = False
+
+
+def _glib_writer(GLib, level, fields, user_data):
+    """Send a GLib/GDK message through our log, or leave it to GLib.
+
+    MESSAGE and above go to our handlers -- the start-up log and the terminal,
+    so the terminal still shows them, once -- and are then handled. INFO and
+    DEBUG stay GLib's own (``G_MESSAGES_DEBUG``), and so does anything our
+    copy failed on: a log writer that raised would lose the message it exists
+    to keep. Fatal levels abort in GLib after the writer returns, as before.
+    """
+    try:
+        flags = GLib.LogLevelFlags
+        level_value = int(level)
+        if level_value & int(flags.LEVEL_ERROR):
+            python_level = logging.ERROR
+        elif level_value & int(flags.LEVEL_WARNING | flags.LEVEL_CRITICAL):
+            # GTK's criticals are routine assertions, not the app's errors:
+            # at ERROR they would light the log panel's error badge.
+            python_level = logging.WARNING
+        elif level_value & int(flags.LEVEL_MESSAGE):
+            python_level = logging.INFO
+        else:
+            python_level = None
+        if python_level is not None:
+            text = GLib.log_writer_format_fields(level, fields, False).strip()
+            logging.getLogger("openemux.glib").log(python_level, "%s", text)
+            return GLib.LogWriterOutput.HANDLED
+    except Exception:  # noqa: BLE001 - never lose the message over our copy of it
+        pass
+    return GLib.log_writer_default(level, fields, user_data)
+
+
+def route_glib_messages():
+    """Send GLib's and GDK's own messages to the start-up log too (issue 1425).
+
+    They used to reach the terminal only. GDK's Wayland backend writes
+    "Error 71 (Protocol error) dispatching to Wayland display" and then calls
+    ``exit(1)``: no Python traceback, no faulthandler trace, and a log that
+    ended on whatever was said before it. With the line in the log, a silent
+    exit names its cause. Once per process; returns whether it is installed.
+    GLib only, never GTK: this runs before the display is chosen.
+    """
+    global _glib_writer_installed
+    if _glib_writer_installed:
+        return True
+    try:
+        from gi.repository import GLib
+    except (ImportError, ValueError) as exc:  # pragma: no cover - PyGObject is a hard dependency
+        logging.getLogger(__name__).info("GLib messages stay on the terminal: %s", exc)
+        return False
+
+    def _writer(level, fields, *rest):
+        # PyGObject passes n_fields before user_data on some versions.
+        return _glib_writer(GLib, level, fields, rest[-1] if rest else None)
+
+    try:
+        GLib.log_set_writer_func(_writer, None)
+    except Exception as exc:  # noqa: BLE001 - logging is not worth failing the start over
+        logging.getLogger(__name__).info("GLib messages stay on the terminal: %s", exc)
+        return False
+    _glib_writer_installed = True
+    return True
+
+
 def configure_startup_logging(runtime_dir=None):
     log_path = get_startup_log_path(runtime_dir=runtime_dir)
     # stderr is what the console handler writes to; a surrogate in a ROM path

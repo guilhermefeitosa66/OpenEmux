@@ -306,6 +306,21 @@ class PumpTests(unittest.TestCase):
         self.addCleanup(self.pump.unsubscribe, second)
         self.assertEqual(second.connected, ["Fake Pad"])
 
+    def test_every_pad_is_announced_by_name(self):
+        # Only the first one used to be: a pad plugged in next to a working
+        # one said nothing on Windows and macOS.
+        self.sdl.joysticks.append(FakeJoystick(name="Pad Two", instance_id=22))
+        self._subscribe_with_pad()
+        self.sdl.push(device_event(gs.SDL_JOYDEVICEADDED, 1))
+        self.assertTrue(wait_for(lambda: self.recorder.connected == ["Fake Pad", "Pad Two"]))
+        late = Recorder()
+        self.pump.subscribe(late)
+        self.addCleanup(self.pump.unsubscribe, late)
+        self.assertEqual(late.connected, ["Fake Pad", "Pad Two"])
+        self.sdl.push(device_event(gs.SDL_JOYDEVICEREMOVED, 22))
+        self.assertTrue(wait_for(lambda: len(self.pump.connected_pads()) == 1))
+        self.assertEqual(self.recorder.disconnected, 0)
+
     def test_sdl_is_shut_down_when_the_last_listener_leaves(self):
         self._subscribe_with_pad()
         self.pump.unsubscribe(self.recorder)
@@ -467,10 +482,12 @@ class NavigatorTests(unittest.TestCase):
         self.pump = gs.SdlJoystickPump(load=lambda: self.sdl)
         self.actions = []
         self.connected = []
+        self.active = []
         self.suspended = [False]
         self.nav = gs.SdlNavigator(
             self.actions.append,
             on_connected=self.connected.append,
+            on_active=self.active.append,
             should_suspend=lambda: self.suspended[0],
             pump=self.pump,
         )
@@ -490,6 +507,19 @@ class NavigatorTests(unittest.TestCase):
     def test_the_connect_callback_names_the_pad(self):
         self._start_with_pad()
         self.assertTrue(wait_for(lambda: self.connected == ["Pad One"]))
+
+    def test_the_pad_in_hand_is_the_last_one_pressed_and_still_connected(self):
+        self.sdl.joysticks.append(FakeJoystick(name="Pad Two", instance_id=22))
+        self._start_with_pad()
+        self.assertTrue(wait_for(lambda: self.active == ["Pad One"]))
+        self.sdl.push(device_event(gs.SDL_JOYDEVICEADDED, 1))
+        self.assertTrue(wait_for(lambda: self.connected == ["Pad One", "Pad Two"]))
+        time.sleep(0.3)  # a loop turn or more
+        self.assertEqual(self.active, ["Pad One"], "plugging a pad in does not put it in hand")
+        self.sdl.push(button_event(gs.SDL_JOYBUTTONDOWN, 22, 4, 1))
+        self.assertTrue(wait_for(lambda: self.active == ["Pad One", "Pad Two"]))
+        self.sdl.push(device_event(gs.SDL_JOYDEVICEREMOVED, 22))
+        self.assertTrue(wait_for(lambda: self.active == ["Pad One", "Pad Two", "Pad One"]))
 
     def test_nothing_is_acted_on_while_suspended(self):
         self._start_with_pad()
@@ -893,13 +923,13 @@ class TheNavigatorLoopTests(unittest.TestCase):
     def test_a_game_starting_drops_whatever_the_pad_was_holding(self):
         # Nothing may "stick" across a game session.
         self.suspended[0] = True
-        self.nav._queue.append(("down", True))
+        self.nav._queue.append((gs.SdlPadState("Pad One", 11), "down", True))
         self._run_once()
         self.assertEqual(list(self.nav._queue), [])
         self.assertEqual(self.actions, [])
 
     def test_a_long_press_becomes_a_hold_action(self):
-        self.nav._queue.append(("confirm", True))
+        self.nav._queue.append((gs.SdlPadState("Pad One", 11), "confirm", True))
 
         def _wait(_timeout):
             self.nav._cancel.set()

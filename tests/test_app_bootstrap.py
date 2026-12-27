@@ -52,6 +52,45 @@ class _ApplicationCase(unittest.TestCase):
 
 
 @needs_display
+class FinishingALibraryRestoreTests(_ApplicationCase):
+    """A restore made ready last time is swapped in before any window (issue 1461)."""
+
+    def start(self, **kwargs):
+        with mock.patch.object(app_module.Adw.Application, "do_startup"), \
+             mock.patch.object(app_module.library_restore, "apply_pending", **kwargs) as apply_pending:
+            self.app.do_startup()
+        return apply_pending
+
+    def test_an_ordinary_start_keeps_its_config(self):
+        before = self.app.config_manager
+        with mock.patch.object(app_module, "ConfigManager") as config:
+            self.start(return_value=None).assert_called_once_with(before)
+        config.assert_not_called()
+
+    def test_after_a_swap_every_store_is_read_again(self):
+        with mock.patch.object(app_module, "ConfigManager", return_value=self.config) as config:
+            self.start(return_value={"action": "restore", "error": None})
+        config.assert_called_once_with()
+        self.assertEqual(self.app._restore_result["action"], "restore")
+
+    def test_a_note_that_makes_no_sense_never_stops_the_app(self):
+        with self.assertLogs("openemux.app", "ERROR"):
+            self.start(side_effect=KeyError("action"))
+        self.assertIsNone(self.app._restore_result)
+
+    def test_a_game_started_from_steam_leaves_it_waiting(self):
+        self.app.play_path = "/roms/SFC/a.sfc"
+        self.start().assert_not_called()
+
+    def test_quitting_stops_a_backup_that_is_being_written(self):
+        self.app.main_window = mock.Mock()
+        with mock.patch.object(app_module.Adw.Application, "do_shutdown"):
+            self.app.do_shutdown()
+        self.app.main_window.library_backup.stop.assert_called_once_with()
+        self.app.main_window = None
+
+
+@needs_display
 class ActivatingTheApplicationTests(_ApplicationCase):
     def setUp(self):
         super().setUp()

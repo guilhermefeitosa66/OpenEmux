@@ -18,6 +18,12 @@ and ``st_mtime_ns``): art replaced by hand reads as a plain local file again.
 Provenance is a nicety. Nothing here may break a save or a sync, so every
 read failure reads as "no records" and every write failure is logged and
 swallowed.
+
+ROM names are file names, and a file name that is not valid UTF-8 reaches us
+with its bad bytes as lone surrogates (``'Caf\\udce9 Game'``). The file is read
+and written with :data:`~openemux.core.paths.PATH_ERRORS`, as the playlists
+are (issue #214), so such a name round-trips byte for byte instead of failing
+the write -- and with it every other record of the sync (issue 1436).
 """
 
 import json
@@ -29,6 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from openemux.core.atomic_write import atomic_write_text
+from openemux.core.paths import PATH_ERRORS
 from openemux.core.scraper import COVER_ART, LABEL_ART, art_dir, find_local_art
 
 logger = logging.getLogger(__name__)
@@ -62,7 +69,7 @@ def sources_path(roms_dir, console, kind):
 def _load(path):
     """The entries in ``path``; an absent or damaged file reads as none."""
     try:
-        raw = path.read_text(encoding="utf-8")
+        raw = path.read_text(encoding="utf-8", errors=PATH_ERRORS)
     except FileNotFoundError:
         return {}
     except OSError as exc:
@@ -82,10 +89,33 @@ def _load(path):
     return {name: entry for name, entry in entries.items() if isinstance(entry, dict)}
 
 
+def _storable(path, entries):
+    """``entries`` without the ones even PATH_ERRORS cannot encode.
+
+    Only U+DC80..U+DCFF stand for a byte, so a name with any other lone
+    surrogate cannot come from a file name and cannot be written. That one
+    entry is logged and left out; the rest of the write goes ahead, so one
+    odd name never costs the records of a whole sync (issue 1436).
+    """
+    kept = {}
+    for name, entry in entries.items():
+        try:
+            json.dumps({name: entry}, ensure_ascii=False).encode("utf-8", PATH_ERRORS)
+        except UnicodeEncodeError as exc:
+            logger.warning("artwork sources entry not written: path=%s error=%s", path, exc)
+            continue
+        kept[name] = entry
+    return kept
+
+
 def _store(path, entries):
-    payload = {"version": SCHEMA_VERSION, "entries": entries}
+    payload = {"version": SCHEMA_VERSION, "entries": _storable(path, entries)}
     try:
-        atomic_write_text(path, json.dumps(payload, indent=1, sort_keys=True, ensure_ascii=False))
+        atomic_write_text(
+            path,
+            json.dumps(payload, indent=1, sort_keys=True, ensure_ascii=False),
+            errors=PATH_ERRORS,
+        )
     except OSError as exc:
         logger.warning("artwork sources not written: path=%s error=%s", path, exc)
 

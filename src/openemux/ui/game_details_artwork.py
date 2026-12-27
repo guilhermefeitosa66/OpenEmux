@@ -445,9 +445,19 @@ class GameDetailsArtwork:
             [Gtk.AccessibleProperty.LABEL], [self.t("details.artwork.preview")]
         )
         size = (CARTRIDGE_PREVIEW_WIDTH, CARTRIDGE_PREVIEW_WIDTH)
-        preview_group, group = self._slot_group(
-            "label", "details.artwork.cartridge", self.cartridge_preview, size
-        )
+        if cartridge_render.shows_cover(console):
+            # A game case shows the cover above (issue 1415): the preview and
+            # its color, no label of its own to choose, fetch or drop.
+            preview_group = Adw.PreferencesGroup(title=self.t("details.artwork.cartridge"))
+            self.cartridge_preview.set_halign(Gtk.Align.CENTER)
+            self.cartridge_preview.set_margin_top(6)
+            self.cartridge_preview.set_margin_bottom(18)
+            preview_group.add(self.cartridge_preview)
+            group = Adw.PreferencesGroup()
+        else:
+            preview_group, group = self._slot_group(
+                "label", "details.artwork.cartridge", self.cartridge_preview, size
+            )
         self.label_group = group
         if len(cartridge_render.frame_colors_for(console)) >= 2:
             self.color_row = self._combo_row(
@@ -548,7 +558,7 @@ class GameDetailsArtwork:
             return
         console = self.rom["console"]
         color = self.pending_color() or self.config.get_cartridge_color_for_console(console)
-        label = find_local_art(self._roms_dir(), console, self.rom["name"], LABEL_ART)
+        label = find_local_art(self._roms_dir(), console, self.rom["name"], cartridge_render.window_art_kind(console))
         self._preview_generation += 1
         self._render(self._preview_worker, self._preview_generation, label, color)
 
@@ -594,8 +604,9 @@ class GameDetailsArtwork:
             self.cover_has_art = False
             self._show_slot("cover")
         if self.label_group is not None:
-            self._sync_slot("label")
-            self._show_slot("label")
+            if "label" in self.previews:
+                self._sync_slot("label")
+                self._show_slot("label")
             self._schedule_preview()
 
     def refresh_artwork(self):

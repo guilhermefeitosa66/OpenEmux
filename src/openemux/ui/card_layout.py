@@ -103,6 +103,9 @@ CONSOLE_COVER_ASPECTS = {
     "PCE": 1.03,
     "PCECD": 1.00,
     "PS": 1.00,
+    # The DVD keep case's front insert, measured for the Android app on 60
+    # covers (issue 1414).
+    "PS2": 0.71,
     "PSP": 0.58,
     "S32X": 0.73,
     "SATURN": 1.00,

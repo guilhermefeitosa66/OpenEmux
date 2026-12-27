@@ -387,6 +387,64 @@ class SavesOnlyBuildTests(ManifestTestCase):
         self.assertEqual(built.save_keys, {})
 
 
+class _History:
+    def __init__(self, seconds):
+        self.seconds = {str(path): value for path, value in seconds.items()}
+
+    def play_seconds(self, path):
+        return self.seconds.get(str(path), 0.0)
+
+
+class PlayTimeBuildTests(ManifestTestCase):
+    """Issue 1336: a whole game carries its play time and the agreed one."""
+
+    def sha(self, data):
+        return hashlib.sha256(data).hexdigest()
+
+    def test_every_whole_game_carries_its_whole_seconds_zero_included(self):
+        played = self.lib.rom("SFC", "Game.sfc", b"rom")
+        never = self.lib.rom("SFC", "Other.sfc", b"other")
+        built = self.build([played, never], play_history=_History({played["path"]: 5400.9}))
+        games = built.manifest["games"]
+        self.assertEqual(games[0]["metadata"], {"playtime_seconds": 5400})
+        self.assertEqual(games[1]["metadata"], {"playtime_seconds": 0})
+        validate_manifest(built.manifest)
+
+    def test_without_a_history_no_play_time_travels(self):
+        built = self.build([self.lib.rom("SFC", "Game.sfc", b"rom")])
+        self.assertNotIn("metadata", built.manifest["games"][0])
+
+    def test_a_saves_only_game_carries_none(self):
+        rom = self.lib.rom("SFC", "Game.sfc", b"rom")
+        self.lib.file("roms/SFC/Game.srm", b"save")
+        built = self.build([rom], saves_only=[rom["path"]], play_history=_History({rom["path"]: 60}))
+        self.assertNotIn("metadata", built.manifest["games"][0])
+        save_sync_keys(built, None, "peer")
+        self.assertEqual(built.play_keys, {})
+
+    def test_play_keys_and_the_agreed_base(self):
+        roms = [self.lib.rom("SFC", "Game.sfc", b"rom"), self.lib.rom("SFC", "Other.sfc", b"other")]
+        built = self.build(roms, play_history=_History({roms[0]["path"]: 60}))
+        key = f"SFC|sha256:{self.sha(b'rom')}"
+        sync = SyncStore(self.lib.root / "sync.json")
+        sync.record_play_time("peer", {key: 30})
+        save_sync_keys(built, sync, "peer")
+        games = built.manifest["games"]
+        self.assertEqual(built.play_keys, {"g1": key, "g2": f"SFC|sha256:{self.sha(b'other')}"})
+        self.assertEqual(games[0]["metadata"], {"playtime_seconds": 60, "playtime_base_seconds": 30})
+        self.assertEqual(games[1]["metadata"], {"playtime_seconds": 0})
+
+    def test_a_rom_gone_before_the_keys_leaves_no_play_key(self):
+        rom = self.lib.rom("SFC", "Game.sfc", b"rom")
+        built = self.build([rom], hash_limit=-1, play_history=_History({}))
+        Path(rom["path"]).unlink()
+        built.manifest["games"][0]["items"] = []
+        with self.assertLogs(manifest_module.logger, "WARNING"):
+            save_sync_keys(built, None, "peer")
+        self.assertEqual(built.play_keys, {})
+        self.assertNotIn("playtime_base_seconds", built.manifest["games"][0]["metadata"])
+
+
 class ValidateTests(unittest.TestCase):
     def game(self, items, **extra):
         return {"games": [{"id": "g1", "console": "SFC", "title": "Game", "items": items, **extra}],

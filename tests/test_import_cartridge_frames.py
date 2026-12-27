@@ -230,7 +230,7 @@ class ShippedFramesTests(unittest.TestCase):
             if "data:image/webp" in p.read_text()
         ]
         # Twelve each: the default shell and eleven colours ("clear" is drawn).
-        self.assertEqual(len(relief), 24 * 12)
+        self.assertEqual(len(relief), 25 * 12)
         for path in relief:
             text = path.read_text()
             with self.subTest(frame=path.name):

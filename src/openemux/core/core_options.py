@@ -282,6 +282,11 @@ FIXED_OPTIONS = {
     "azahar": {
         "N3DS": {"citra_graphics_api": "OpenGL"},
     },
+    # The same for pcsx2 (issue 1415): its "Auto" renderer follows RetroArch's
+    # preferred context, and Vulkan or paraLLEl-GS would leave glcore.
+    "pcsx2": {
+        "PS2": {"pcsx2_renderer": "OpenGL"},
+    },
 }
 
 
@@ -419,6 +424,83 @@ def read_options_file(path):
         logger.warning("core_options: cannot read %s: %s", path, exc)
         return {}
     return values
+
+
+def update_options_file(path, values):
+    """Set ``values`` in the options file at ``path``, leaving every other line.
+
+    A key already in the file is changed where it stands; a new one goes at
+    the end. A file that does not exist yet is created, folder and all.
+    Errors propagate: the caller says what could not be kept.
+    """
+    path = Path(path)
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    seen = set()
+    kept = []
+    for line in lines:
+        key, sep, _value = line.partition("=")
+        key = key.strip()
+        if sep and key in values:
+            seen.add(key)
+            kept.append(f'{key} = "{values[key]}"')
+        else:
+            kept.append(line)
+    kept.extend(f'{key} = "{value}"' for key, value in sorted(values.items()) if key not in seen)
+    atomic_write_text(path, "\n".join(kept) + "\n")
+
+
+class LaunchOptionsFile:
+    """The options file one launch pointed RetroArch at (issue 1434).
+
+    With ``global_core_options`` on, RetroArch saves the options to the file
+    ``core_options_path`` names -- ours -- when the game unloads and when the
+    Quick Menu saves them, never to the core's own ``.opt``. What the user
+    changed there during the game is carried to ``opt_path`` when it ends.
+
+    ``written`` is what the launch wrote, ``owned`` the keys OpenEmux set
+    itself (``fixed_options``, a launch's ``extra``, the user's choices in
+    OpenEmux): those stay OpenEmux's, the next launch writes them again.
+    ``opt_path`` is the core's own ``.opt``, or ``None`` when it has none and
+    its folder is not known.
+    """
+
+    def __init__(self, path, written, owned, opt_path):
+        self.path = path
+        self.written = dict(written)
+        self.owned = frozenset(owned)
+        self.opt_path = opt_path
+
+    def changes(self):
+        """What the file says now that differs from what the launch wrote."""
+        ended = read_options_file(self.path)
+        return {
+            key: value
+            for key, value in ended.items()
+            if key not in self.owned and self.written.get(key) != value
+        }
+
+    def write_back(self):
+        """Keep the in-game changes in the core's ``.opt``; returns them."""
+        try:
+            changes = self.changes()
+        except ValueError as exc:  # the file RetroArch saved is not UTF-8
+            logger.warning("core options: cannot read the game's options in %s: %s", self.path, exc)
+            return {}
+        if not changes:
+            return {}
+        if self.opt_path is None:
+            logger.info("core options: no options file to keep %d in-game change(s) in", len(changes))
+            return {}
+        try:
+            update_options_file(self.opt_path, changes)
+        except (OSError, ValueError) as exc:
+            # ValueError: a ``.opt`` that is not UTF-8 is left as it is.
+            logger.warning("core options: cannot keep in-game changes in %s: %s", self.opt_path, exc)
+            return {}
+        logger.info(
+            "core options kept from the game: keys=%s path=%s", ",".join(sorted(changes)), self.opt_path
+        )
+        return changes
 
 
 class CoreOptionsStore:

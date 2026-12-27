@@ -200,6 +200,11 @@ Android uses the app's own components (`ui/Components.kt`, `ui/PadWindows.kt`) o
 - Android: `LazyVerticalGrid` (`LibraryScreens.kt:224`, `DetailScreen.kt:780`), `LazyColumn` (`AchievementsViews.kt:373`), `LazyRow` (`LibraryScreens.kt:590`).
 **States:** loading items (placeholder), loaded, empty.
 
+### Long settings lists: fold the groups
+A settings page with many groups of several rows each, where the player comes for one group, folds every group to a header that opens on a tap or A, rather than scrolling through every row. Everything starts folded, except the group the page was opened for; an action taken inside a group keeps it open.
+- Android: `CollapsibleCard` (`ui/CollapsibleCard.kt`, issue 1422), in Settings › BIOS ([android.md](android.md#collapsiblecard)).
+- Desktop: not used; the desktop BIOS page is a preferences page. The libadwaita equivalent is `Adw.ExpanderRow`.
+
 ### Pagination
 No library surface pages its lists; everything scrolls with virtualized views. Keep it that way: a library is browsed, not paged. When a remote source returns pages, load the next page when the list's end comes into view and show an inline spinner as the last row, never "Page 2" buttons.
 - Desktop: the strips of "Steam Artwork…" load SteamGridDB's next page as they are scrolled to their end, a `Gtk.Spinner` as the last item (`steam_artwork_dialog._Strip`, issue 1294).

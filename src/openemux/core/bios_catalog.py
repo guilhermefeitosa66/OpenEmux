@@ -9,6 +9,12 @@ from openemux.core.systems import get_runtime_core_candidates, resolve_system_id
 # - {"any_of": ["file1", "file2"], "cores": [...]} (satisfied if any file exists)
 # - "in_system_dir": False on either, for a file the core does not look for at
 #   the top of RetroArch's system folder (see core_reads_bios_folder).
+# - {"any_in_folder": "<check>", "folder": "<system_subdir>", "shown": [...]}
+#   (issue 1415): a core that boots any BIOS of the folder whatever its name
+#   (pcsx2 and pcsx2/bios). Satisfied by any file there that passes the named
+#   check (``bios_folder.CHECKS``); "shown" are names only, the ones the
+#   screens suggest, never what presence, import or Share nearby go by. Its
+#   console's "system_subdir" is that folder.
 #
 # An entry with no "cores" counts for every core of the console, and any entry,
 # optional ones included, makes the launcher point the core's system folder at
@@ -21,6 +27,19 @@ from openemux.core.systems import get_runtime_core_candidates, resolve_system_id
 # live in that subfolder of the console's BIOS folder (see bios_files_dir). The
 # launcher points the system directory at the BIOS folder by the rule above, so
 # the core finds them there and keeps its own files beside them.
+#: Where pcsx2 reads a BIOS, in RetroArch's system directory (issue 1415).
+PS2_BIOS_FOLDER = "pcsx2/bios"
+
+#: The names the screens suggest for a PS2 BIOS, the same as the Android app's
+#: (issue 1414): the last revision of each region's dump as libretro-database's
+#: System.dat names them (Americas, Europe, Japan, Asia). Names only.
+PS2_BIOS_NAMES = (
+    "ps2-0230a-20080220.bin",
+    "ps2-0230e-20080220.bin",
+    "ps2-0230j-20080220.bin",
+    "ps2-0230h-20080220.bin",
+)
+
 CONSOLE_BIOS_REQUIREMENTS = {
     # The BIOS sets FinalBurn Neo marks as such (issue 1142), every one
     # optional: each is needed by some games only (neogeo.zip by 256 of them).
@@ -131,6 +150,16 @@ CONSOLE_BIOS_REQUIREMENTS = {
         ],
         "optional": [],
     },
+    # LRPS2 (issue 1415) lists every file in <system>/pcsx2/bios/ and boots
+    # the one that is a BIOS, under any name. It keeps its shader cache and the
+    # HDD image in other folders of <system>/pcsx2/.
+    "PS2": {
+        "system_subdir": PS2_BIOS_FOLDER,
+        "required": [
+            {"any_in_folder": "ps2", "folder": PS2_BIOS_FOLDER, "shown": list(PS2_BIOS_NAMES)},
+        ],
+        "optional": [],
+    },
     "SATURN": {
         "required": [
             {
@@ -177,7 +206,23 @@ CONSOLE_BIOS_REQUIREMENTS = {
 }
 
 
+def is_folder_entry(entry):
+    """Whether ``entry`` takes any file of a folder (``any_in_folder``)."""
+    return "any_in_folder" in entry
+
+
+def folder_entry(console):
+    """``console``'s ``any_in_folder`` entry, or ``None`` (issue 1415)."""
+    data = CONSOLE_BIOS_REQUIREMENTS.get(resolve_system_id(console), {})
+    for entry in data.get("required", []) + data.get("optional", []):
+        if is_folder_entry(entry):
+            return deepcopy(entry)
+    return None
+
+
 def _entry_key(entry):
+    if is_folder_entry(entry):
+        return f"folder::{entry['folder']}::cores::{','.join(sorted(entry.get('cores', [])))}"
     if "file" in entry:
         return f"file::{entry['file']}::cores::{','.join(sorted(entry.get('cores', [])))}"
     names = sorted(entry.get("any_of", []))

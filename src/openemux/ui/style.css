@@ -549,6 +549,14 @@ button.controller-target.current.lit {
     border-radius: 6px;
 }
 
+/* A rare achievement the user unlocked (issue 1480): a 2 px ring in the
+   accent, like a card's "Mastered" pill. An outline, drawn over the badge
+   and inside the box, so the badge keeps its size and the row its height. */
+.achievement-badge.achievement-badge-rare {
+    outline: 2px solid @accent_bg_color;
+    outline-offset: -2px;
+}
+
 .achievement-locked .achievement-badge,
 .achievement-badge.achievement-badge-locked {
     opacity: 0.55;

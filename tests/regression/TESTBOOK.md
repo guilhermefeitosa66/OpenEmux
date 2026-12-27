@@ -2365,7 +2365,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   only "Move down" — an entry that can only do nothing is worse than no entry. Step 3 shows the
   same order, edits it (no up/down arrows any more: a drag handle, `Alt+Up`/`Alt+Down` and the row
   menu, issue 1048, RT-1366), and the sidebar follows immediately with no restart and no rescan;
-  "Restore default order" brings back the `SYSTEMS` order.
+  "Restore default order" brings back the canonical console order (issue 1420, RT-2681).
 - **Check:** a screenshot per step; `ui.console_order` after step 3 is `[]`; suite file
   `tests/test_console_order.py`.
 - **Restore:** step 3 ends on the default order.
@@ -2408,6 +2408,87 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   EOF
   ```
 - **Restore:** none.
+
+### RT-2840 — "Most played" puts the longest play time first
+- **Area:** Views
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console with at least four games: one played for an hour in one go, one
+  started three times and quit at once, two never played.
+- **Steps:**
+  1. Open the console's page and choose the view-mode menu ▸ "Sort by" ▸ "Most played".
+  2. Open another console, then this one again after playing one of the other games for longer.
+- **Expected:** 1: the game with an hour comes first; the number of launches does not count, so the
+  game started three times comes after it. The games with no play time are last, A to Z. A toast
+  names the order. 2: the game with the most time is now first.
+- **Check:** suite files `tests/test_library_view.py` (`MostPlayedSortTests`),
+  `tests/test_sort_orders_ui.py` (`PageOrderTests`).
+- **Restore:** set the sort back to "Name (A-Z)".
+
+### RT-2841 — "Highest rated" puts five stars first and follows a new rating
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on a console with at least four games; one rated five stars, two
+  rated three, one not rated.
+- **Steps:**
+  1. Choose the view-mode menu ▸ "Sort by" ▸ "Highest rated".
+  2. Open the unrated game's "Game details…" ▸ "Personal", give it four stars and click "Save".
+- **Expected:** 1: five stars first, the two with three stars A to Z, the unrated game last. 2: the
+  page is sorted again at once, with that game in second place.
+- **Check:** screenshots after both steps; suite files `tests/test_library_view.py`
+  (`HighestRatedSortTests`), `tests/test_sort_orders_ui.py`
+  (`test_a_new_rating_sorts_the_page_again`).
+- **Restore:** clear the ratings given; set the sort back to "Name (A-Z)".
+
+### RT-2842 — Both orders are in the menu and in Settings, and are remembered
+- **Area:** Views
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open the view-mode menu ▸ "Sort by" on a console page and on "All".
+  2. Open "Settings" ▸ "Library" and pick "Most played", then "Highest rated", in "Sort games by".
+  3. Restart the app.
+- **Expected:** 1 and 2: "Most played" and "Highest rated" are in all three lists, after "Recently
+  added". 3: "Highest rated" is still the order in use.
+- **Check:** suite file `tests/test_sort_orders_ui.py` (`SortMenuTests`).
+- **Restore:** set the sort back to "Name (A-Z)".
+
+### RT-2843 — Pages of several consoles sort inside each console
+- **Area:** Views
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Two consoles, each with one played game and at least one never played.
+- **Steps:**
+  1. Open "All" and choose "Sort by" ▸ "Most played".
+- **Expected:** The consoles keep their places. Under each header its own played game comes first,
+  whatever the times in the other console.
+- **Check:** suite file `tests/test_sort_orders_ui.py`
+  (`test_a_grouped_page_sorts_inside_each_console`).
+- **Restore:** set the sort back to "Name (A-Z)".
+
+### RT-2844 — Big Picture follows the order saved for the page
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console with one game played and another rated five stars.
+- **Steps:**
+  1. On the desktop, sort the console by "Most played"; enter Big Picture and open the console.
+  2. Leave, sort by "Highest rated", and open the console in Big Picture again.
+- **Expected:** 1: the played game is first. 2: the five-star game is first. Big Picture itself has
+  no control for the order.
+- **Check:** suite file `tests/test_sort_orders_ui.py` (`BigPictureOrderTests`).
+- **Restore:** set the sort back to "Name (A-Z)".
+
+### RT-2845 — An AI agent can list and show games in both orders
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Allow AI agents to control OpenEmux" on, an MCP client connected; one game
+  played, another rated.
+- **Steps:**
+  1. Call `list_games` with `sort: "most_played"`, then with `sort: "highest_rated"`.
+  2. Call `set_layout` with each of the two.
+- **Expected:** 1: the played game is first, then the rated one is. 2: the page on screen is sorted
+  that way, and the answer names the order.
+- **Check:** suite file `tests/test_agent_actions.py` (`test_listing_and_searching`,
+  `test_layout_of_the_page_on_screen`).
+- **Restore:** `set_layout` with `sort: "name_asc"`.
 
 ## Favorites & collections
 
@@ -4671,6 +4752,198 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite files `tests/test_agent_actions.py` (`StartingPointToolTests`),
   `tests/test_mcp_catalog.py`.
 
+### RT-2810 — Closing OpenEmux during a game keeps the session's play time
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A game whose play time you noted in its details.
+- **Steps:**
+  1. Play it for three minutes, then close the library window with the game still running.
+  2. Start OpenEmux and open the game's details.
+  3. Play it for three minutes again and press `Ctrl+Q` in the library instead.
+  4. Repeat step 1 with one of the game's starting points.
+- **Expected:** Each time the game closes with the app, and its play time grew by the three minutes,
+  once. A game with no status is now "Playing". It used to stay as it was (issue 1463).
+- **Check:** the human confirms with a real game; suite file `tests/test_game_session_play_time.py`
+  (`ClosingTheAppTests`).
+
+### RT-2811 — Remapping a control during a game keeps the time played before it
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A game whose core has save states, and its play time and launch count noted.
+- **Steps:**
+  1. Play it for three minutes. In "Settings" → "Input", remap a control for its console and save:
+     the game comes back where it was.
+  2. Play one more minute and quit the game.
+- **Expected:** The toast and the game's details both count about four minutes, not one. The
+  launch count grew by one, not two (issue 1463).
+- **Check:** the human confirms with a real game; suite file `tests/test_game_session_play_time.py`
+  (`RemappingDuringAGameTests`), which also covers a relaunch that does not start: the time is
+  kept and the "Playing" banner goes away.
+
+### RT-2812 — A game that has just ended still counts, whatever happens next
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: play a game for a few minutes and quit it, then within a second start
+  another game, press "Stop" on the banner, or close OpenEmux.
+- **Expected:** The first game's play time grew by its session, once, and the banner no longer
+  names it (issue 1463).
+- **Check:** suite file `tests/test_game_session_play_time.py` (`BeforeThePollNoticesTests`).
+
+### RT-2820 — Every play session is logged with its start and length
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A game whose play time you noted in its details.
+- **Steps:**
+  1. Note the time, play the game for two minutes and quit it.
+  2. Play it for two more minutes, remap a control for its console in "Settings" → "Input" and
+     save. When the game is back, play one more minute and quit it.
+  3. Play it for two minutes and close the library window with the game still running.
+  4. Open `~/.openemux/play_sessions.json` in a text editor.
+- **Expected:** The game's path has its console and three new `[start, seconds]` pairs: about 120,
+  180 and 120 seconds, each start being when that game was launched (`date -d @<start>` shows it).
+  The remap made one session, not two. Together they are what the play time in the game's details
+  grew by (issue 1457).
+- **Check:** the human confirms with a real game; suite files `tests/test_play_sessions.py` and
+  `tests/test_game_session_play_time.py`, where every test compares the log with the total.
+
+### RT-2821 — The session log follows a renamed, moved or deleted game
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: play a game, then rename it in OpenEmux, rename its console folder, or
+  move its file in the file manager and rescan. Then delete the game in OpenEmux.
+- **Expected:** `play_sessions.json` lists the sessions under the new path each time, and no longer
+  has them once the game is deleted (issue 1457).
+- **Check:** suite files `tests/test_play_sessions.py` (`FollowingTests`), `tests/test_game_data.py`,
+  `tests/test_library_relink.py`, `tests/test_console_folder_paths.py` and
+  `tests/test_portable_import.py`.
+
+### RT-2822 — A damaged session log never stops a game
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, on a test profile: with OpenEmux closed, replace the content of
+  `play_sessions.json` with `{not json`. Start OpenEmux, play a game and quit it.
+- **Expected:** At start, the usual notice says which file was set aside, as for any damaged file.
+  The game runs and its play time grows, with no error. The damaged file is kept as
+  `play_sessions.json.broken-<date>`, and a new `play_sessions.json` has the session (issue 1457).
+- **Check:** suite files `tests/test_play_sessions.py` (`DamageTests`) and
+  `tests/test_game_session_play_time.py` (`test_a_log_that_cannot_be_written_does_not_stop_the_total`).
+
+### RT-2823 — Play time from an import or another device adds no session
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: import play time from another setup, and receive a game with play time
+  through Share Nearby.
+- **Expected:** The totals grow and `play_sessions.json` does not change: these totals have no
+  session dates (issue 1457).
+- **Check:** suite files `tests/test_setup_import_dialog.py` and `tests/test_share_coordinator.py`.
+
+### RT-2870 — "Statistics" appears after the first session and shows this week
+- **Area:** Navigation & search
+- **Mode:** MANUAL
+- **Preconditions:** A profile where no game was played yet.
+- **Steps:**
+  1. Look at the sidebar.
+  2. Play a game for two minutes and quit it. Click "Statistics" under "Recently played".
+  3. Click "Month", then "Year".
+- **Expected:** No "Statistics" row in step 1. In step 2 the page says "2 min" "played this week",
+  with a line for today, the game under "Most played games" with its cover, and its console under
+  "Most played consoles". Every bar has its time next to it. "Month" has a line for this week and
+  "Year" one for this month: later days, weeks and months add theirs, and there is none for the
+  time before the first session, which was not counted. The view
+  mode button is gone from the header. Small text at the end says since when it counts and that
+  imported time and time from other devices are not in it (issue 1458).
+- **Check:** the human confirms with a real game; suite file `tests/test_statistics_page.py`
+  (`ThePageTests`, `TheRowAndTheWindowTests`).
+
+### RT-2871 — A session counts on the day it started, in weeks that start as the region's do
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: play a game from before midnight to after it and open "Statistics".
+  Start OpenEmux with `LC_ALL=en_US.UTF-8`, then with `LC_ALL=en_GB.UTF-8`.
+- **Expected:** The whole session is on the day it started. The week starts on Sunday with the
+  first region and on Monday with the second. The lines always add up to the total (issue 1458).
+- **Check:** suite file `tests/test_play_stats.py`.
+
+### RT-2872 — "Clear statistics…" asks first and leaves every total
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, on a test profile with a played game: note the play time in its
+  details. In "Statistics" click "Clear statistics…", then "Cancel". Click it again, then "Clear".
+  Click another row in the sidebar.
+- **Expected:** The question says that the date and length of every session on this device is
+  deleted, that each game's total stays, and that it cannot be undone. "Cancel" changes nothing.
+  "Clear" shows "No play time to show yet", and the game's details still have the same play time.
+  Leaving the page removes "Statistics" from the sidebar until the next session (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py` (`ClearingTests`).
+
+### RT-2873 — Statistics with a period without play and a game that is gone
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: open "Statistics" in a week when nothing was played. In "Year", with a
+  game played this year whose file was deleted in the file manager, click that game.
+- **Expected:** The week says that nothing was played, with no empty lists. The missing game goes
+  by its file name, has no arrow and does nothing when clicked (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py` (`ThePageTests`).
+
+### RT-2874 — Statistics with a gamepad, on the desktop
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, with a controller: from "Statistics" in the sidebar press Right, then
+  Down until a game has the focus, then A. Close the details and press B.
+- **Expected:** Right lands on "Week", Down goes from there through every line to the games and
+  the page scrolls along, A opens the game's details, and B goes back to the sidebar (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py`
+  (`test_the_pad_goes_from_the_sidebar_into_the_page_and_opens_a_game`).
+
+### RT-2875 — Statistics in Big Picture
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, with a controller, in Big Picture: open "Recent" and pick "Statistics"
+  at the top. Press RB twice and LB once. Go down to a game and press A, then B twice.
+- **Expected:** "Statistics" is there only once a session was recorded. It shows the desktop's
+  numbers; RB and LB change the period. A opens the game's details, the first B comes back to that
+  game and the second to "Statistics" in Recent. There is no way to clear from here (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py` (`BigPictureTests`).
+
+### RT-2876 — Hidden games are not in the statistics
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, on a test profile with play time this week for two games: note the
+  numbers in "Statistics". Hide one of the games from its menu and open "Statistics" again. Press
+  "Undo" while the page is open. Hide both games. Do the same in Big Picture, hiding the game from
+  the details opened from "Statistics".
+- **Expected:** The hidden game is in no list and its time is in no total, line or console, and the
+  open page changes at once. "Undo" puts it all back. With both hidden, the open page says "No play
+  time to show yet" (in Big Picture "Nothing played this week"), and "Statistics" is gone from the
+  sidebar once another page is open, and from Big Picture's "Recent". "Clear statistics…" deletes the sessions of hidden games too: it
+  says "every session" (issues 1458 and 1459).
+- **Check:** suite file `tests/test_statistics_page.py` (`HiddenGamesTests`, and
+  `test_hiding_a_game_opened_from_here_takes_it_out_of_the_page_behind` and
+  `test_only_hidden_sessions_is_the_same_as_none` in `BigPictureTests`).
+
+### RT-2877 — Deleting the last game played takes "Statistics" away
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, on a test profile where one game has the only play time: delete that
+  game from its menu ("Delete ROM…"). Look at the sidebar and at Big Picture's "Recent".
+- **Expected:** "Statistics" is gone from the sidebar and from "Recent" at once, with no click on
+  another page first. A session with no start time or one dated after today (a clock set back)
+  never brings the row on its own (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py` (`TheRowAndTheWindowTests`:
+  `test_deleting_the_last_game_played_takes_the_row_away`,
+  `test_no_row_for_sessions_that_cannot_be_counted`).
+
 ## Input
 
 ### RT-070 — Input profiles on disk are valid
@@ -4843,14 +5116,22 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 ### RT-177 — A second gamepad plugged in next to a working one is picked up
 - **Area:** Input
 - **Mode:** MANUAL
-- **Preconditions:** Two physical controllers.
+- **Preconditions:** Two physical controllers of different makes (an Xbox and a PlayStation one, for
+  example); "Controller button labels" on "Follow the connected pad". Run it on Linux and on Windows or macOS, which read
+  controllers another way.
 - **Steps:**
   1. With the app open and one controller already connected and navigating, plug in a second one.
   2. Navigate the grid with the **second** controller.
-- **Expected:** The second pad steers the UI within about a second. It used to be ignored until the
-  first was unplugged, because the device scan only ran while nothing was open.
-- **Check:** human only (hardware); `tests/test_ui_gamepad.py` (`HotplugScanTests`) covers the
-  scan itself.
+  3. Unplug the second controller and look at the hint bar.
+  4. Close the app, connect both controllers and open it again.
+- **Expected:** 1: a "Controller connected" toast names the second controller; the hint bar keeps the
+  first one's button names. 2: the second pad steers the UI within about a second, and the hint bar
+  changes to its button names on the first press. 3: the hint bar goes back to the first one's, with
+  no "Controller disconnected" toast while a controller is left. 4: one toast per controller, each
+  with its own name. It used to name only one controller, and to say nothing about a second one.
+- **Check:** human only (hardware); `tests/test_ui_gamepad.py` (`HotplugScanTests`,
+  `TheReaderLoopTests`) and `tests/test_gamepad_sdl.py` (`PumpTests`, `NavigatorTests`) cover the
+  scan, the announcements and the pad in hand on both backends.
 
 ### RT-073 — A console's context menu opens its own controller settings
 - **Area:** Input
@@ -5308,6 +5589,35 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** Step 2 does nothing. Step 3 restarts the game at once.
 - **Check:** human only.
 
+### RT-2770 — "Turbo mode" offers RetroArch's four modes, named as RetroArch numbers them
+- **Area:** Input
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Preferences" → "Input", pick any console, and open the "Turbo mode" list.
+  2. Do the same in Big Picture: Settings → Input → "Turbo mode".
+- **Expected:** Four choices, in this order: "Classic (hold modifier + button)", "Classic toggle
+  (modifier + button turns it on or off)", "Single button (toggle)", "Single button (hold)". They
+  are stored as 0, 1, 2 and 3, RetroArch's own `input_turbo_mode` values (issue 1437: there were
+  three, and 1 and 2 were named after the single-button modes RetroArch numbers 2 and 3).
+- **Check:** suite files `tests/test_input_profiles.py`
+  (`TurboSettingsTests.test_every_retroarch_mode_is_offered`), `tests/test_preferences.py`
+  (`test_the_turbo_mode_is_stored_by_id_not_by_position`) and `tests/test_bigpicture_input.py`.
+
+### RT-2771 — A saved turbo mode keeps its meaning after the renumbering
+- **Area:** Input
+- **Mode:** AUTO-SUITE
+- **Preconditions:** input profiles saved before profile version 7.
+- **Steps:**
+  1. Have three consoles whose "Turbo mode" was "Classic", "Single button (toggle)" and "Single
+     button (hold)" under the old numbering (stored as 0, 1 and 2).
+  2. Start the new version and open "Preferences" → "Input" for each.
+  3. Restart the app and look again.
+- **Expected:** Step 2: "Classic", "Single button (toggle)" and "Single button (hold)", the same
+  choices as before; on disk the modes are now 0, 2 and 3. Step 3: unchanged; the move happens
+  once.
+- **Check:** suite file `tests/test_input_profiles.py` (`V7TurboModeMigrationTests`).
+
 ## Shaders
 
 ### RT-080 — Shader selection round-trips through the store
@@ -5486,6 +5796,41 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   "touch", so it always gets "touch" (issue 1306).
 - **Check:** suite files `tests/test_core_options.py` (`NintendoDsTouchscreenTests`),
   `tests/test_retroarch_launcher.py` (`NintendoDsLaunchTests`).
+
+### RT-2790 — A core option changed in RetroArch's menu during a DS game is there next time
+- **Area:** Shaders
+- **Mode:** MANUAL
+- **Preconditions:** A DS game on DeSmuME in the library, OpenEmux's "Screen layout" for
+  "NDS — Nintendo DS" on "Top and bottom".
+- **Steps:**
+  1. Launch the game. In RetroArch's "Quick Menu" → "Core Options", change "CPU Mode" to the other
+     value. Quit the game.
+  2. Launch the game again and open "Quick Menu" → "Core Options".
+  3. Start DeSmuME from RetroArch itself, outside OpenEmux, and open the same menu.
+- **Expected:** In steps 2 and 3 "CPU Mode" has the value picked in step 1. RetroArch saved it to
+  the launch's own options file; OpenEmux carries it to RetroArch's `DeSmuME/DeSmuME.opt` when the
+  game ends (issue 1434). The same holds for Dreamcast (Flycast) and the 3DS (Azahar). An option
+  OpenEmux sets itself is written again at the next launch: the DS screen layout picked in
+  OpenEmux, Flycast's per-game memory card, and the DS touchscreen while it is on the core's
+  default (RT-2620).
+- **Check:** human only; RT-2791 covers the files.
+- **Restore:** "CPU Mode" back to its first value.
+
+### RT-2791 — The end of a game keeps the in-game option changes, and only those
+- **Area:** Shaders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a DS game on DeSmuME, rewrite the launch's `coreopts_nds_*.cfg`
+  as RetroArch does when the game unloads, with one option changed, then end the game; repeat with
+  no `DeSmuME.opt` yet, and with a change to an option OpenEmux set.
+- **Expected:** The changed option lands in `DeSmuME/DeSmuME.opt`, created if missing, with every
+  other line of the file left as it was, and the next launch's file carries it. An option OpenEmux
+  set is not written back. A core whose options folder is unknown, or a file that cannot be
+  read or written (not UTF-8, a folder that cannot be listed), leaves the `.opt` alone and says
+  so in the log (issue 1434).
+- **Check:** suite files `tests/test_core_options.py` (`KeepingInGameChangesTests`),
+  `tests/test_retroarch_launcher.py` (`QuickMenuCoreOptionsTests`), `tests/test_runtime_manager.py`
+  (`test_the_core_options_changed_in_game_are_kept`).
 
 ### RT-227 — A shader pack can only write inside the shader folder
 - **Area:** Shaders
@@ -6352,6 +6697,22 @@ up its own setup in a temporary folder; none reads the real home.
   (`ApplyAndUndoTests.test_import_writes_refreshes_and_undo_puts_it_back`,
   `PreviewTests.test_the_not_imported_list_and_saving_it`, `LabelTests`).
 
+### RT-2700 — A "#" in a RetroArch path does not lose the game
+- **Area:** Import from another app
+- **Mode:** AUTO
+- **Preconditions:** None (synthetic paths only).
+- **Steps:**
+  1. In a RetroArch setup, a playlist lists `/r/My #1 games/Game #2 (USA).sfc` and the favorites
+     list the same path; a runtime log is called `Game #2 (USA).lrtl`.
+  2. "Import…" → "Look for games".
+- **Expected:** The play time and the favorite both point at `/r/My #1 games/Game #2 (USA).sfc`
+  and the game is named "Game #2 (USA)". Only the `#` right after `.zip`, `.7z` or `.apk` marks a
+  file inside an archive: `/r/My #1 games/a.zip#Game.sfc` is the game "Game" in
+  `/r/My #1 games/a.zip`. Issue 1440.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "from openemux.core.setup_import.retroarch import split_content_path as s; assert s('/r/My #1 games/Game #2 (USA).sfc') == ('/r/My #1 games/Game #2 (USA).sfc', 'Game #2 (USA)'); assert s('/r/My #1 games/a.zip#Game.sfc') == ('/r/My #1 games/a.zip', 'Game'); print('RT-2700 OK')"`;
+  suite file `tests/test_setup_import.py`
+  (`test_a_hash_in_a_path_keeps_the_log_and_the_favorite_tied_to_it`).
+
 ## Help
 
 ### RT-130 — The shortcuts overlay opens
@@ -7088,6 +7449,307 @@ data are fingerprinted, and only a certain match moves anything.
 - **Check:** suite file `tests/test_save_history.py`; the human confirms the folder Dolphin
   really writes.
 
+
+## Library backup (issue 1461)
+
+"Settings" → "System" → "Library Backup". The format and the rules are in `docs/library-backup.md`.
+
+### RT-2850 — A backup shows its contents and size before it writes
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Demo library with covers.
+- **Steps:**
+  1. Open "Settings" → "System" and press "Back up library".
+  2. Read the dialog, press "Cancel".
+  3. Press "Back up library" again, then "Choose Folder…", and pick an empty folder.
+- **Expected:** Settings closes and the dialog lists game files, BIOS files, covers and labels, and the size. Cancel writes
+  nothing. After the folder is chosen the banner shows the size done and the total, then a toast names
+  `openemux-library-<date>.zip` and its size. A second backup on the same day gets `-2` in its name.
+- **Check:** `tests/test_library_backup_ui.py` (`test_a_backup_says_what_it_holds_then_asks_where`),
+  `tests/test_library_backup.py` (`test_an_earlier_backup_is_never_overwritten`)
+
+### RT-2851 — No account, save or full path is in a backup
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RetroAchievements, ScreenScraper and SteamGridDB credentials set; a battery save and a save state.
+- **Steps:**
+  1. Back up the library.
+  2. Search the file for each credential, for the save's contents and for the home folder's path.
+- **Expected:** None is found. ROMs, disc tracks, BIOS files, covers and labels are all there.
+- **Check:** `tests/test_library_backup.py` (`test_no_account_no_save_and_no_full_path_gets_in`,
+  `test_the_archive_mirrors_the_rom_folder`)
+
+### RT-2852 — Stopping a backup or running out of space leaves no file
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A library large enough to see the banner.
+- **Steps:**
+  1. Start a backup and press "Cancel" on the banner.
+  2. Start one on a drive with less free space than the size shown.
+  3. Start one, and quit OpenEmux while it runs.
+- **Expected:** No archive and no hidden `.part` file is left in the folder. Step 2 says how much is needed and how much is
+  free, before writing.
+- **Check:** `tests/test_library_backup.py` (`WritingTests`), `tests/test_library_restore.py` (`RealWriteErrorTests`),
+  `tests/test_library_backup_ui.py` (`test_closing_the_app_stops_the_worker`)
+
+### RT-2853 — A restore on another computer brings back games and data
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A backup, and an OpenEmux with an empty library and another ROM folder.
+- **Steps:**
+  1. Press "Restore library" and choose the backup.
+  2. Leave "Replace" chosen, read the dialog and press "Replace".
+  3. Restart OpenEmux.
+- **Expected:** The dialog says how many games match and how much is copied. After the copy a toast asks for a restart.
+  After it, the games, BIOS files, covers and labels are in this computer's console folders, with their favorites,
+  collections, play time, cheats, cores and shaders. A game hidden in the backup is hidden, and no other is; "Undo the
+  last restore" hides the ones that were hidden before.
+- **Check:** `tests/test_library_restore.py` (`RoundTripTests`, `FoldersTests`,
+  `test_a_hidden_game_is_hidden_after_the_restore_and_as_before_after_the_undo`)
+
+### RT-2854 — A restore never overwrites a ROM or a BIOS file
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A backup; here, a different file under the name of one of its ROMs, and one of its games under another name.
+- **Steps:**
+  1. Restore the backup and restart.
+- **Expected:** The dialog counts the different file as kept and its game as left out. The file is unchanged and gets
+  neither the play time nor the cover of the game in the backup. The renamed game is not copied again, and has the
+  data and the cover from the backup.
+- **Check:** `tests/test_library_restore.py` (`FilesAlreadyHereTests`)
+
+### RT-2855 — "Undo the last restore" brings the data back
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2853 done on a library that had favorites and a cover of its own.
+- **Steps:**
+  1. Press "Undo the last restore", then "Undo".
+  2. Restart OpenEmux.
+- **Expected:** The favorites, play time, cheats and covers from before the restore are back. The games the restore added stay.
+  The row is gone.
+- **Check:** `tests/test_library_restore.py` (`UndoTests`), `tests/test_library_backup_ui.py` (`test_the_rows_in_settings`)
+
+### RT-2856 — A restore that waits can be cancelled
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A restore made ready, OpenEmux not restarted.
+- **Steps:**
+  1. Open "Settings" → "System" and press "Cancel the restore".
+  2. Restart OpenEmux.
+- **Expected:** Nothing of the backup is in the library, and the hidden `.openemux-restore` folder is gone.
+- **Check:** `tests/test_library_backup_ui.py` (`test_the_rows_in_settings`),
+  `tests/test_library_restore.py` (`test_a_second_restore_replaces_one_that_waits`)
+
+### RT-2857 — A crash or an error during the swap never mixes two libraries
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A restore made ready.
+- **Steps:**
+  1. Start OpenEmux and kill it while it swaps.
+  2. Start it again.
+- **Expected:** The second start finishes the restore. When a step fails instead (a full or read-only disk), the library is as
+  before and a dialog says "Nothing was changed."
+- **Check:** `tests/test_library_restore.py` (`SwapTests`, which stops at every step)
+
+### RT-2858 — A file that is not a safe backup is refused
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A zip that is no backup, one cut short, one from a newer format, and one with a `../` path or a link.
+- **Steps:**
+  1. Choose each one in "Restore library".
+- **Expected:** Each is refused with its own reason, and nothing is written outside or inside the ROM folder.
+- **Check:** `tests/test_library_restore.py` (`UntrustedArchiveTests`)
+
+### RT-2859 — A game that is not here yet gets its data when its file arrives
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A restored backup with data for a game whose file was neither in it nor here.
+- **Steps:**
+  1. Copy the game into its console folder, under another file name.
+  2. Press "Reload visible page".
+- **Expected:** The game has the favorite and the play time from the backup.
+- **Check:** `tests/test_library_backup_ui.py` (`WaitingGamesAreFoundByAScanTests`),
+  `tests/test_library_match.py`
+
+### RT-2860 — Backup and restore with a gamepad
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on.
+- **Steps:**
+  1. Open "Settings" → "System" → "Library Backup" and press "Back up library", then "Choose Folder…".
+  2. Walk to a folder and press "Save here".
+  3. Press "Restore library" and choose the file, then "Replace".
+- **Expected:** Folders and the file are chosen in Big Picture's own browser, never in the system's picker. Replace or Merge
+  is a page of its own (RT-2903). The dialogs are the desktop's, drawn larger.
+- **Check:** `tests/test_library_backup_ui.py` (`BigPictureFlowTests`)
+
+### RT-2861 — The restore says which games lose their library data
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A backup; a game added since, with play time.
+- **Steps:**
+  1. Press "Restore library" and choose the backup.
+  2. Read the dialog, press "Replace" and restart.
+- **Expected:** The dialog has the line "Games not in the backup, which lose their library data: 1" before anything is replaced,
+  and its list starts with "Lose their library data (1)" naming the game, "Its file stays". After the restart the game is
+  there without its play time. "Undo the last restore" brings it back.
+- **Check:** `tests/test_library_backup_ui.py` (`test_a_restore_shows_what_it_does_and_waits_for_the_restart`),
+  `tests/test_library_restore.py` (`test_only_the_data_the_backup_replaces_is_counted`)
+
+### RT-2862 — A backup never holds or becomes part of the library
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A library with a console folder that links to another folder.
+- **Steps:**
+  1. Back up into the ROM folder, into a new folder below it, into a console folder and into the linked folder.
+  2. Copy an older backup into a console folder by hand, press "Reload visible page" and back up elsewhere.
+- **Expected:** Each folder of step 1 is refused: "That folder is part of your game library. Choose one outside it." In step 2 the
+  copy is not listed as a game, and is not in the new backup.
+- **Check:** `tests/test_library_backup.py` (`test_the_library_is_no_place_for_its_backup`,
+  `test_a_backup_put_into_the_library_by_hand_is_no_game`)
+
+### RT-2863 — A FAT32 drive says that it cannot hold the backup
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A library above 4 GB and a FAT32 drive with room for it.
+- **Steps:**
+  1. Back up onto the drive.
+- **Expected:** "This drive cannot hold a file this large. Choose one with another format, such as exFAT." No file is left on it.
+- **Check:** `tests/test_library_backup.py` (`test_a_disk_that_cannot_hold_the_file_is_seen_before_writing`,
+  `test_a_write_that_ends_at_four_gigabytes_is_told_as_such`)
+
+### RT-2864 — Links in the ROM folder end and go in once
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console folder with a link to the ROM folder, and two console folders with a link to one shared folder.
+- **Steps:**
+  1. Back up the library and list the file.
+- **Expected:** The backup ends. Every file is in it once, and each console has its games of the shared folder.
+- **Check:** `tests/test_library_backup.py` (`test_a_loop_of_links_ends`,
+  `test_a_folder_two_consoles_lead_to_goes_in_once`)
+
+### RT-2899 — Merge keeps everything here and adds the backup
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A backup from another library. Here: a game of the backup with a rating of its own, a favorite and a
+  collection "Best" that the backup has too, and a cover of that game.
+- **Steps:**
+  1. Press "Restore library", choose the backup, choose "Merge" and press "Merge".
+  2. Restart OpenEmux.
+- **Expected:** Everything here is still there: the rating, the favorite, the cover, the core chosen for the game. The backup's
+  favorites are favorites too, "Best" holds the games of both, its other collections are added, and the empty fields of
+  game info are filled from it. Play time is the higher of the two, never the sum. A game hidden in either one is hidden.
+  Only the covers and labels missing here are added. The toast says "Backup merged".
+- **Check:** `tests/test_library_restore_merge.py` (`test_nothing_here_is_lost_and_the_backup_is_added`),
+  `tests/test_library_merge.py`
+
+### RT-2900 — Merging the same backup twice, or one made here, changes nothing
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2899 done; a backup made on this computer before some games were played.
+- **Steps:**
+  1. Merge the same backup again and restart.
+  2. Merge the backup made here and restart.
+- **Expected:** Step 1 changes nothing. In step 2 no play time, times played or "last played" here goes down or up: the
+  sessions both have are counted once.
+- **Check:** `tests/test_library_restore_merge.py` (`test_merging_twice_is_merging_once`,
+  `test_a_backup_made_here_raises_no_play_time`)
+
+### RT-2901 — The preview lists the games by title before anything is written
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A backup with games here, games not here, one whose file is in neither, and one whose place another
+  file has here.
+- **Steps:**
+  1. Press "Restore library" and choose the backup.
+  2. Choose "Merge", then "Replace", then "Merge" again.
+  3. Press "Cancel".
+- **Expected:** The dialog lists the games with cover, title and console under "Already here", "New", "No file yet" and
+  "Not restored", with the count of each; empty groups are left out. With Merge each game here says what it gets, such as
+  "Favorite, Collections: 2, Play time 4 h 0 min → 9 h 0 min", and the ones with nothing to add say so and come last. With
+  Replace the list starts with "Lose their library data", the confirm button reads "Replace" in red, and the counts name
+  those games; with Merge it reads "Merge" in blue. Cancel writes nothing.
+- **Check:** `tests/test_library_restore_ui.py` (`DesktopPreviewTests`), `tests/test_library_restore_merge.py`
+  (`PreviewTests`)
+
+### RT-2902 — The preview stays usable with a large library, the keyboard and a narrow window
+- **Area:** Library backup
+- **Mode:** MANUAL
+- **Preconditions:** A backup with more than a thousand games.
+- **Steps:**
+  1. Open its preview and scroll the list to the end.
+  2. Press Ctrl+F, type part of a title, then a text no game has.
+  3. Use only Tab, the arrow keys, Space and Enter to choose Merge and confirm.
+  4. Make the window 360 px wide.
+- **Expected:** The list scrolls without stalls and the covers come in as the rows show. The search field appears above 20
+  games, narrows the list as typed, and shows "No games found" for no match. Every control is reached by the keyboard. At
+  360 px nothing is cut off: the lines wrap and the list scrolls.
+- **Check:** `MANUAL`
+
+### RT-2903 — Big Picture: Replace or Merge with the pad, and "Show Games"
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on, a backup.
+- **Steps:**
+  1. "Settings" → "System" → "Restore library", choose the backup.
+  2. Pick "Merge" on the "Restore Library" page.
+  3. Press "Show Games", walk the list, press B.
+  4. Press "Merge".
+- **Expected:** Step 2 opens "Replace" focused and marked. The dialog's heading is "Merge the backup into your library?",
+  with the counts. "Show Games" lists the same groups as the desktop, the group titles are not rows the pad stops on, and B
+  brings the dialog back. Step 4 gets the restore ready to merge at the next start.
+- **Check:** `tests/test_library_restore_ui.py` (`BigPicturePreviewTests`)
+
+### RT-2904 — "Undo the last restore" after a merge, and a crash during one
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A merge made ready; something changed in the library before the restart.
+- **Steps:**
+  1. Restart OpenEmux, killing it once while it merges, then start it again.
+  2. Press "Undo the last restore", then "Undo", and restart.
+- **Expected:** What was changed before the restart is kept by the merge. The killed start is finished by the next one with
+  the same result. The undo brings back the library data and covers exactly as they were before the merge.
+- **Check:** `tests/test_library_restore_merge.py` (`test_the_undo_brings_back_the_library_from_before`,
+  `test_a_crash_after_writing_is_finished_with_the_same_merge`, `test_what_is_done_after_the_copy_is_kept`)
+
+### RT-2950 — A restored backup and Share nearby count the same hours once
+- **Area:** Library backup, Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Two instances (RT-2191), A and B, with the same SFC game, shared once so that both show 10 h. Then 5 h
+  more played on B (15 h).
+- **Steps:**
+  1. On B, "Back up library". On A, "Restore library", choose that file, press "Merge" and restart A.
+  2. Share the game from A to B and accept on B.
+  3. Play 2 h on A and 1 h on B, and share the game again.
+  4. Do it all again with "Replace", and with the shares sent from B to A.
+- **Expected:** 1: A shows 15 h. 2: both show 15 h, not 20 h. 3: both show 18 h. 4: the same each time.
+- **Check:** `tests/test_share_transfer.py` (`ShareAfterMergeTests`, `ShareAfterReplaceTests`:
+  `test_sent_from_where_it_was_restored`, `test_sent_to_where_it_was_restored`)
+
+### RT-2951 — An undone restore and Share nearby count the same hours once
+- **Area:** Library backup, Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2950 up to step 1: A shows 15 h, 10 h of them its own from before the restore.
+- **Steps:**
+  1. On A, press "Undo the last restore", then "Undo", and restart.
+  2. Share the game, in either direction.
+  3. Do it again with a share between the restore and the undo.
+- **Expected:** 1: A shows 10 h. 2 and 3: both show 15 h.
+- **Check:** `tests/test_share_transfer.py` (`ShareAfterMergeTests`, `ShareAfterReplaceTests`: `test_after_an_undo`,
+  `test_after_a_share_and_an_undo`, `test_time_that_undos_bring_back_on_both`)
+
+### RT-2952 — A restore brings no new save conflict, and other games keep their agreed play time
+- **Area:** Library backup, Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A and B shared two games with their saves. One was played on B since, and its save changed there. B's
+  backup is restored on A.
+- **Steps:**
+  1. Share the played game from B to A and accept on A.
+  2. Play the other game on both, and share it.
+- **Expected:** 1: A takes B's save without asking which one to keep. 2: the hours of both are added, since the restore did not
+  change that game's play time.
+- **Check:** `tests/test_share_transfer.py` (`test_the_agreed_saves_bring_no_conflict`),
+  `tests/test_library_restore.py` (`AgreedPlayTimeTests`, a crash, a full disk and a game with no file here included)
 
 ## Disk housekeeping
 
@@ -8272,7 +8934,8 @@ desk. Anything needing a real ARM machine is `MANUAL`.
   1. On an arm64 Debian or Ubuntu with a packaged core installed (`sudo apt install
      libretro-snes9x`), open "Settings" → "Cores" and look at "Super Nintendo"; then the console's
      row in the sidebar ("Core") and a ROM's context menu ("Core").
-- **Expected:** All three list the installed core by name ("Snes9x"), the same core Automatic
+- **Expected:** All three list the installed core by name ("Snes9x", followed by its version when
+  its `.info` gives one, RT-2657), the same core Automatic
   launches. The cores the distribution packages live in `/usr/lib/<triplet>/libretro`, and the
   triplet is `aarch64-linux-gnu` there -- a picker looking under `x86_64-linux-gnu` finds nothing
   and offers "Automatic" alone, for a console that plays games perfectly well.
@@ -17350,12 +18013,12 @@ logic is unit-tested in `src/test/java/com/openemux/mobile/data/BiosImportTest.k
 - **Preconditions:** `scph5501.bin` and `SCPH1001.BIN` in `/sdcard/Download/bios-qa/`; no
   PlayStation BIOS imported yet.
 - **Steps:**
-  1. Open Settings → "BIOS". Look at the "Sony PlayStation" card.
+  1. Open Settings → "BIOS". Tap the "Sony PlayStation" card's header to open it.
   2. Tap its "Import" button and pick `scph5501.bin` and `SCPH1001.BIN` in the file picker.
   3. Tap "Done".
 - **Expected:** The screen has no "Import from device" button; under the intro a paragraph says to
-  use Import on a console. Each console card shows the "x of y" count under its name and an "Import"
-  button at the end of its header. After the pick, one sheet titled "2 files imported" lists both
+  use Import on a console. Each console card shows the "x of y" count under its name; the "Import"
+  button is inside the card, under its files, once the card is open (issue 1422). After the pick, one sheet titled "2 files imported" lists both
   files under "Imported"; `SCPH1001.BIN` reads "Saved as scph1001.bin". "Sony PlayStation expects"
   lists all eight names. Behind the sheet, the card already reads "1 of 1" with a green check.
 - **Check:** human only (a screenshot of the screen and of the sheet); the system folder has
@@ -17410,10 +18073,12 @@ logic is unit-tested in `src/test/java/com/openemux/mobile/data/BiosImportTest.k
 - **Steps:**
   1. Open Settings → "BIOS" with the D-pad (`adb shell input keyevent KEYCODE_DPAD_DOWN`,
      `KEYCODE_BUTTON_A`).
-  2. Move down with the D-pad to the "Sega CD" card's "Import" button and press A; pick the file.
+  2. Move down with the D-pad to the "Sega CD" card's header and press A to open it; move down to its
+     "Import" button and press A; pick the file.
   3. Press A on the sheet.
-- **Expected:** The hint bar shows "A Import" and "B Back". D-pad down moves from one "Import" button
-  to the next, with the focus highlight on the button. A opens the picker. The sheet opens with the focus
+- **Expected:** The hint bar shows "A Select" and "B Back". D-pad down moves from one console header
+  to the next while they are folded, and from an open card's header to its "Import" button, with the
+  focus highlight on each (issue 1422). A on "Import" opens the picker. The sheet opens with the focus
   on "Done"; A closes it and the focus is back on the Sega CD "Import" button.
 - **Check:** human only (a screenshot with the focus highlight on the button and on "Done").
 
@@ -17439,6 +18104,108 @@ logic is unit-tested in `src/test/java/com/openemux/mobile/data/BiosImportTest.k
 - **Expected:** The BIOS screen comes back with no sheet and no change; its "Import" buttons still
   work.
 - **Check:** human only.
+## Android — Collapsible BIOS consoles
+
+Settings → BIOS on the Android app (issue 1422;
+[openemux-android](https://github.com/guilhermefeitosa66/openemux-android), `pkg/android/openemux`,
+`ui/CollapsibleCard.kt`) shows each console as a card that folds to its header: a chevron (right
+when folded, down when open), the console icon, its name over the "x of y" count, and a green check
+or an amber alert at the end. Open, the card lists the console's files and its "Import" button.
+`MANUAL`, like the other Android sections: a phone or a headless emulator with `adb`, the
+placeholder files and folders of "Android — BIOS import" above. The open/fold logic and the strings
+are unit-tested in `src/test/java/com/openemux/mobile/ui/CollapsibleSectionTest.kt` and
+`StringsCollapsibleSectionTest.kt`.
+
+### RT-2670 — The BIOS screen opens with every console folded
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** A PlayStation BIOS imported (`scph5501.bin`), no Sega Saturn BIOS.
+- **Steps:**
+  1. Open Settings → "BIOS".
+- **Expected:** Under the intro, "Consoles with BIOS" lists one card per console in the same order
+  as the Settings console list, each one header only: a right-pointing chevron first, the console
+  icon, its name over "x of y". "PS1 - Sony PlayStation" ends in a green check, "SATURN - Sega Saturn"
+  in an amber alert. No file names and no "Import" button are shown; the whole list fits in a few
+  screens.
+- **Check:** human only (a screenshot).
+
+### RT-2671 — Tapping a header opens and folds its card
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** None.
+- **Steps:**
+  1. Settings → "BIOS"; tap the "SATURN - Sega Saturn" header (anywhere on it: the name, the icon or
+     the empty space).
+  2. Tap the "PS1 - Sony PlayStation" header.
+  3. Tap the Saturn header again.
+- **Expected:** Step 1: the chevron turns to point down and the Saturn files slide in under the
+  header, each with its "Required" or "Optional" tag, then a full-width "Import" button. Step 2: the
+  PlayStation card opens too; Saturn stays open. Step 3: the Saturn card folds back to its header,
+  the chevron points right again, and the PlayStation card stays open. With "Remove animations" on
+  in the system's accessibility settings, the cards open and fold at once.
+- **Check:** human only (a screenshot folded and open).
+
+### RT-2672 — The screen opened for one console shows that card open
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** A Sega Saturn game in the library, no Saturn BIOS.
+- **Steps:**
+  1. Start the Saturn game and, on the missing-BIOS message, take the way to the BIOS screen.
+- **Expected:** The BIOS screen opens scrolled to "SATURN - Sega Saturn", whose card is already open
+  with its files and "Import" button; every other card is folded.
+- **Check:** human only (a screenshot).
+
+### RT-2673 — A console stays open after an import
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** `scph5501.bin` in `/sdcard/Download/bios-qa/`, no PlayStation BIOS.
+- **Steps:**
+  1. Settings → "BIOS"; open "PS1 - Sony PlayStation", tap "Import" and pick `scph5501.bin`.
+  2. Tap "Done" on the sheet.
+- **Expected:** Behind the sheet and after it closes, the PlayStation card is still open; its header
+  reads "1 of 1" and ends in a green check, and the file's row has a green check.
+- **Check:** human only (a screenshot after "Done").
+
+### RT-2674 — Opening and folding with a gamepad
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** A debug APK, a pad said to be connected (`adb shell am broadcast -a
+  com.openemux.mobile.DEBUG_GAMEPAD --ez connected true`).
+- **Steps:**
+  1. Open Settings → "BIOS" with the D-pad (`adb shell input keyevent KEYCODE_DPAD_DOWN`,
+     `KEYCODE_BUTTON_A`).
+  2. Press D-pad down a few times.
+  3. Press A on the "SATURN - Sega Saturn" header, then D-pad down twice, then D-pad up back to the
+     header and press A.
+- **Expected:** The hint bar shows "A Select" and "B Back". Step 2: the focus highlight moves from
+  header to header (folded cards have nothing else to stop on). Step 3: A opens the card; down goes
+  to its "Import" button, then to the next console's header; A on the Saturn header folds it and the
+  highlight stays on that header, never lost or jumping to the top.
+- **Check:** human only (a screenshot with the highlight on a header and on "Import").
+
+### RT-2675 — TalkBack reads each card's state
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** TalkBack on.
+- **Steps:**
+  1. Settings → "BIOS"; move to the "PS1 - Sony PlayStation" header and double-tap.
+  2. Switch the app to Português (Brasil) and repeat.
+- **Expected:** The header is read as one button with the console's name, its count and
+  "Collapsed"; after the double-tap, "Expanded". In Portuguese: "Recolhido" / "Expandido". The
+  "Import" button reads "Import BIOS for PS1 - Sony PlayStation".
+- **Check:** human only.
+
+### RT-2676 — The same cards in the tablet two-pane layout
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** Tablet size (`adb shell wm size 1600x2560`, `adb shell wm density 320`).
+- **Steps:**
+  1. Open Settings and tap the "BIOS" tile, which opens beside the list.
+  2. Repeat RT-2670, RT-2671 and RT-2673 in the detail pane.
+- **Expected:** The same results as on a phone, at the pane's width; long console names end in "…"
+  before the check or alert mark.
+- **Check:** human only (a screenshot).
+- **Restore:** `adb shell wm size reset`, `adb shell wm density reset`.
 ## Android — OpenEmux-format skins
 
 Skins in OpenEmux's own format (a folder with `skin.json`, issue 775) drawn in game (issue 776).
@@ -21094,9 +21861,10 @@ has no Android device, so these are `MANUAL`.
   `gsk renderer: trying GTK's default` and then `gsk renderer in use: <the GSK renderer class>`.
   When the renderer crashes the process before that second, the probe stays, and the next start
   logs `gsk renderer: cairo -- the last attempt at the GPU renderer did not reach its first
-  frame` and runs on the software renderer from then on; deleting the probe file is how to try
-  the GPU again after a driver update. `GSK_RENDERER` set by the user is honoured as it was, and
-  a probe that cannot be written picks cairo rather than guessing (issue 903).
+  frame` and runs on the software renderer until the app is updated (a probe counts as a crash
+  only when the same version wrote it, issue 1474, RT-2886); deleting the probe file is how to
+  try the GPU again after a driver update. `GSK_RENDERER` set by the user is honoured as it was,
+  and a probe that cannot be written picks cairo rather than guessing (issue 903).
 - **Check:** suite files `tests/test_startup_preparation.py` (`TheRendererPickTests`),
   `tests/test_app_bootstrap.py` (`test_the_first_window_settles_the_renderer_probe_a_moment_later`,
   `test_the_first_boot_window_settles_the_renderer_probe_too`).
@@ -22537,14 +23305,42 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 ### RT-1191 — Recent lists the games played last
 - **Area:** Navigation
 - **Mode:** AUTO-SUITE
-- **Preconditions:** two games played; then a fresh library.
+- **Preconditions:** three games played, in an order that is not alphabetical; then a fresh library.
 - **Steps:**
-  1. Open the "Recent" tab; press A on the first row.
-  2. With nothing played, open "Recent".
-- **Expected:** 1: the games played, newest first (at most 12), each with its last save state's
-  screenshot (or its art) and "Console · played ..."; A opens the game's page. 2: "Nothing played
-  yet".
+  1. On the desktop, open "Recently played" and note the order. In Big Picture, open the "Recent"
+     tab; press A on the first row.
+  2. Hide the second game of the list ("Hide") and open "Recent" again.
+  3. With nothing played, open "Recent".
+- **Expected:** 1: the same games in the same order as on the desktop, the last one played first (at
+  most 12), each with its last save state's screenshot (or its art) and "Console · played ..."; A
+  opens the game's page. They were listed A to Z (issue 1487). 2: the hidden game is gone, the others
+  keep their order. 3: "Nothing played yet".
 - **Check:** `tests/test_bigpicture_games.py` (`TheRecentTab`).
+
+### RT-2960 — Recent in Big Picture fills up with older games when files are gone
+- **Area:** Navigation
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a throwaway library with 15 games, all of them played.
+- **Steps:**
+  1. In the file manager, delete the file of the last game played. Open "Recent" in Big Picture.
+  2. Delete the files of the 12 latest games and open "Recent" again.
+- **Expected:** 1: 12 games, newest first, without the deleted one. 2: the games that are left, newest
+  first; it said "Nothing played yet" (issue 1487). The desktop's "Recently played" lists the same.
+- **Check:** `tests/test_bigpicture_games.py` (`TheRecentTabOfALongHistory`,
+  `TheRecentTab.test_older_games_take_the_places_of_the_ones_whose_file_is_gone`).
+
+### RT-2961 — Big Picture's heading over "Recently played": its label and its count
+- **Area:** Navigation
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a throwaway library with two consoles, one of them with a single game; games of
+  the other were played, and the files of some of those were deleted since.
+- **Steps:**
+  1. In Big Picture, open the console with a single game and hide that game ("Hide").
+- **Expected:** The page moves to "Recently played", with "LIBRARY" over the name, and the number of
+  games in its heading is the number of games under it. It said "__RECENT__" and counted the deleted
+  games too (issue 1487).
+- **Check:** `tests/test_bigpicture_games.py`
+  (`TheRecentTab.test_the_heading_over_recently_played`).
 
 ### RT-1192 — Import: choose files or a folder with the pad
 - **Area:** Library
@@ -25377,11 +26173,46 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   RetroAchievements (issue 1380). A screen reader reads the line with the row. 2: the line says
   "N% of hardcore players" and counts hardcore unlocks among hardcore players. A list cached
   before 1380, or one RetroAchievements sends without player counts, shows no line until it is
-  refreshed.
+  refreshed. Under 10% the line starts with "Rare · " (RT-2893).
 - **Check:** `tests/test_achievements_ui.py` (`test_each_row_says_how_many_players_have_it`,
   `test_in_hardcore_the_rate_counts_hardcore_players`, `test_an_older_list_has_no_rate`),
   `tests/test_achievements_order.py` (`RateTests`), `tests/test_retroachievements_web.py`
   (`test_the_unlock_counts`).
+
+### RT-2893 — Rare achievements stand out in the full list
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2632; a game with an achievement you unlocked that fewer than 10% of
+  players have, a locked one under 10%, and one at 10% or more.
+- **Steps:**
+  1. On the "Achievements" page, look at the unlocked achievement under 10%.
+  2. Look at the locked one under 10%, then at one that says 10% or more.
+  3. Turn hardcore mode on, reopen the game's details, press refresh and click "See All (M)".
+  4. Switch between the light, dark and a custom theme with the page open.
+- **Expected:** 1: its third line reads "Rare · N% of players" and its badge has a thin ring in
+  the accent color, inside the badge's rounded corners (issue 1480); a screen reader reads "Rare"
+  with the row. 2: the locked one reads "Rare · N% of players" with no ring; the other one reads
+  "N% of players" with no ring and no word. A row that shows "10%" is not rare. 3: the rare
+  lines say "Rare · N% of hardcore players" and follow hardcore counts. 4: the ring is visible in
+  each theme. Rows keep their height and order; a list with no share (an older cache) marks
+  nothing.
+- **Check:** `tests/test_achievements_ui.py` (`test_a_rare_unlock_has_the_word_and_the_ring`,
+  `test_in_hardcore_rare_counts_hardcore_players`, `test_an_older_list_has_no_rate`),
+  `tests/test_achievements_order.py` (`RareTests`).
+
+### RT-2894 — The badge strip in Game details marks rare unlocks
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2893.
+- **Steps:**
+  1. Open the game's details and look at the Achievements section's badge strip.
+  2. Hover the unlocked rare badge, then a locked rare badge.
+- **Expected:** 1: the unlocked rare badge has the same accent ring as on the "Achievements"
+  page; locked badges and common ones have none. 2: the tooltip (and the screen reader) says
+  "<title> · Rare · <date>" for the unlocked one and "<title> · Rare · Locked" for the locked one
+  (issue 1480). In hardcore, rare follows hardcore players, as the list does.
+- **Check:** `tests/test_achievements_ui.py` (`test_the_strip_marks_rare_badges`,
+  `test_in_hardcore_the_strip_counts_hardcore_players`).
 
 ### RT-1317 — Offline, the library keeps the last answer
 - **Area:** RetroAchievements library
@@ -26465,7 +27296,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   1. Open the NES game's page; open the GBA game's page.
   2. Open the page of the NES game whose core does not play together; press "Play together", then
      "Host on this network" (issue 1278; "Host a game" before it).
-  3. Press "Use FCEUmm for this game" (or the core the sheet names).
+  3. Press "Use FCEUmm v<version> for this game" (or the core the sheet names; since issue 1406 each
+     core is named with its version, RT-2654).
   4. Turn Wi-Fi off and press "Play together", then "Host on this network".
 - **Expected:** 1: the NES page has a full-width "Play together" button with a two-people icon under
   "Play"; the GBA page has none. 2: a sheet "Play together" says which cores play together on
@@ -26790,6 +27622,21 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   stops a session joined under a name the check did not let in), RetroAchievements and rewind off.
 - **Check:** `tests/test_netplay.py` (`LaunchTests`), `tests/test_netplay_launch.py`
   (`LaunchingASessionTests`).
+
+### RT-2760 — Cancelling the host while its game starts is not a failure
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-1391's two computers.
+- **Steps:**
+  1. On A, "Play together" > "Host a game" on the game.
+  2. On B, join A with the right address and code.
+  3. As soon as A's dialog reads "Starting the game for you and <B's name>…", press "Cancel" on A,
+     before the emulator's window opens.
+- **Expected:** 3: A's dialog closes and A's game stops (or never shows its window). No alert
+  "Couldn't connect to the game" appears on A, and nothing asks to check the network or the
+  firewall (issue 1438). B shows "The game didn't start on the other computer."
+- **Check:** human only; `tests/test_netplay_ui.py`
+  (`test_cancel_while_the_host_game_starts_is_not_a_failure`).
 
 ### RT-1442 — "Play together" asks Host or Join; the main menu has no "Join a game"
 - **Area:** Playing together
@@ -29981,6 +30828,22 @@ Never download from Dat-o-Matic or Redump to run them.
   of an unknown console is skipped with a warning; an empty folder writes nothing.
 - **Check:** suite file `tests/test_generate_identity_db.py`.
 
+### RT-2710 — A data folder whose path has "#", "?" or "%" still reads the dump list and the artwork index
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The app's data folder under a folder named `My #1 games` (on Linux,
+  `what?data` too; Windows does not allow `?` in a name).
+- **Steps:**
+  1. Start the app and open a verified game's File tab.
+  2. Run "Sync Covers".
+  3. Look at the folder that holds `My #1 games`.
+- **Expected:** 1: "Verified dump" shows as it does from any other folder. 2: the artwork name
+  index is used, and the log has no `artwork index unusable` line. 3: nothing new is there, and
+  in particular no empty file named `My `.
+- **Check:** suite files `tests/test_paths.py` (`SqliteReadonlyUriTests`),
+  `tests/test_identity.py` and `tests/test_artwork_index.py`
+  (`test_a_folder_named_with_uri_characters_still_opens`).
+
 ### RT-2436 — A smart playlist filters by Dump: Verified, Not recognized, Not checked
 - **Area:** Dump identification
 - **Mode:** AUTO-SUITE
@@ -30559,7 +31422,8 @@ ls files/cores`). Run on a phone in portrait and a tablet in landscape.
 - **Area:** Android — Emulators where the games are
 - **Mode:** MANUAL
 - **Preconditions:** An old PPSSPP as in the "Update emulators" section; a PSP game imported;
-  "Check for updates" on.
+  "Check for updates" on; no online check in the last week (a debug build:
+  `adb shell run-as com.openemux.mobile rm -f files/online_checks.json`; RT-2678).
 - **Steps:**
   1. Close and reopen the app; read the shelf.
   2. Open the PSP console page; then a console whose cores are current.
@@ -30569,7 +31433,8 @@ ls files/cores`). Run on a phone in portrait and a tablet in landscape.
   2: the PSP page says "Updates for this console's emulators" with "Not now" and "Update" (only
   PPSSPP counted); the other console shows nothing. 3: "Updating emulators · 1 of 1", then the PSP
   banner goes; the shelf's banner no longer counts PPSSPP but still offers the other outdated
-  emulators, if any. 4: no banner for PPSSPP: current cores are not downloaded again.
+  emulators, if any. 4: no banner for PPSSPP: current cores are not downloaded again (within the
+  week the offer comes from the step-1 check, minus what step 3 updated; RT-2678).
 - **Check:** human only; `SetupTest.aCheckFindsUpdatesForAConsolesOwnCoresOnly`,
   `SetupUpdatesTest.updatingOneConsolesCoresLeavesTheOthersOnOffer`,
   `SetupUpdatesTest.theCheckRunsAtEveryStartAndRaisesThePromptWithTheCoresId`.
@@ -30840,6 +31705,345 @@ content of the zip does not matter.
   (`test_a_console_the_list_has_nothing_for_is_never_read`), `tests/test_runtime_manager.py`; the
   human confirms with a real game.
 
+---
+
+## Android — Core versions (issue 1406)
+
+Wherever the Android app lets the player choose a core, or tells which core a game uses, the core's
+name is followed by its version from its libretro `.info` (`display_version`): "mGBA v0.10.5" (the
+name, one space, a lowercase "v", the version). A version that already starts with "v" or "V" is not
+prefixed again; one that does not start with a digit ("Git", "SVN") is shown as given; one longer
+than 16 characters is cut with "…"; a core with no `.info`, or one without a version, shows its name
+alone. One helper writes it (`data/CoreVersions.kt`, `coreLabel`), and the versions are read again
+whenever a core or the info files change, so an update shows without a restart. Places that name a
+core in passing next to other facts keep the name alone: the console row in Settings ("core ·
+shader"), the eyebrows of the library and game details, the launching overlay, the toasts, the
+licenses and the "Update emulators" sheet. The runner has no Android device, so these are `MANUAL`;
+the formatting and the refresh are covered by `./gradlew testDebugUnitTest --no-daemon`
+(`CoreVersionsTest.kt`). Read a core's version with
+`adb shell run-as com.openemux.mobile cat files/info/<core>_libretro.info | grep display_version`.
+Run on a phone in portrait and once with a gamepad (or a tablet in landscape, the list | detail
+layout).
+
+### RT-2649 — A console's "Default core" list names each core with its version
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** First-run setup done (the info files are on the device), Game Boy Advance games
+  imported and its emulators downloaded.
+- **Steps:**
+  1. "Settings" › "Game Boy Advance"; read the "Default core" list.
+  2. Compare each row with the `display_version` of its `.info` (command above).
+  3. Repeat with a gamepad (or on a tablet, the list | detail layout).
+- **Expected:** 1–2: "mGBA v<its version>" with the "Recommended" tag after it, "gpSP v<its
+  version>", and PokeDaisy with its version only once it is downloaded (its `.info` comes with it;
+  before that, "PokeDaisy (Game Boy Advance)" alone). Never "null", "()", "vv" or a name followed by
+  a stray space or dot. 3: the same text; the focused row reads the same.
+- **Check:** human only; `CoreVersionsTest.theVersionComesFromTheCoresInfo`,
+  `CoreVersionsTest.aMissingInfoOrOneWithoutAVersionGivesTheNameAlone`.
+
+### RT-2650 — The game's core sheet names each core and the console default with versions
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2649, with a Game Boy Advance game in the library.
+- **Steps:**
+  1. Open the game's details; read the "Core" setting.
+  2. Tap it; read the "Console default" row and the rows under "Pin for this ROM".
+  3. Pin gpSP; read the details again.
+  4. With a save state of the game present, open the sheet again and read the warning.
+- **Expected:** 1: "mGBA v<version>". 2: "Currently mGBA v<version>. If the GBA default changes,
+  this ROM follows it."; each core row "<name> v<version>", the default one described "Stays on
+  mGBA v<version> even if the default changes." 3: the "Core" setting reads "gpSP v<version>". 4:
+  the warning names the game's core with its version.
+- **Check:** human only.
+
+### RT-2651 — "Games with their own core" shows each game's core with its version
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** RT-2650 done (a game pinned to gpSP).
+- **Steps:**
+  1. "Settings" › "Game Boy Advance"; open the games with their own core.
+- **Expected:** The pinned game's row has "gpSP v<version>" as its value.
+- **Check:** human only.
+
+### RT-2652 — The pause menu says which core and version the game is playing on
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2649.
+- **Steps:**
+  1. Start a Game Boy Advance game; open the pause menu right away, then again after two minutes.
+  2. On a tablet in landscape (the tabletop card), open it once more.
+- **Expected:** 1: "Playing on mGBA v<version>", then "Playing for 2 min on mGBA v<version>" (the
+  wording of the locale, the core label as in Settings). 2: the same label.
+- **Check:** human only.
+
+### RT-2653 — A core with no version, or a long one, keeps its row tidy
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2649, on the narrowest phone (or an emulator at 320dp wide).
+- **Steps:**
+  1. `adb shell run-as com.openemux.mobile sed -i '/display_version/d' files/info/gpsp_libretro.info`,
+     force-stop the app and open "Settings" › "Game Boy Advance".
+  2. Set it to a long one: `adb shell run-as com.openemux.mobile sh -c "echo 'display_version =
+     \"0.11-dev-a1b2c3d4e5f6\"' >> files/info/gpsp_libretro.info"`; force-stop and open it again.
+  3. Read the PokeDaisy row (the longest name) once it is downloaded.
+- **Expected:** 1: "gpSP" alone, no trailing space, dot or "v". 2: "gpSP v0.11-dev-a1b…" (16
+  characters after the name, the last one "…"). 3: the name and version wrap inside the card; the
+  radio and the "Recommended" tag of the other row stay in place, nothing is clipped. Restore the
+  file afterwards with "Update emulators" or a reinstall.
+- **Check:** human only; `CoreVersionsTest.noVersionLeavesTheNameAloneWithNothingTrailing`,
+  `CoreVersionsTest.aLongVersionIsCutSoTheRowKeepsItsShape`; lookbook image
+  `docs/design/img/android/core-picker.webp`.
+
+### RT-2654 — The "wrong core" sheet of Play together names the cores with versions
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** A NES game pinned to a core that cannot play together (as RT-1382).
+- **Steps:**
+  1. Open the game's details and press "Play together".
+- **Expected:** The sheet lists the cores that can play together and the game's current core, each
+  "<name> v<version>", and the button reads "Use <name> v<version> for this game".
+- **Check:** human only.
+
+### RT-2655 — After an update, the new version shows without restarting the app
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2649, with an older build of one core and of the info files: edit its
+  `display_version` down (`sed -i 's/display_version = .*/display_version = "0.1"/'` on its `.info`
+  with `run-as`) and replace the core file with any other build so "Update emulators" offers it.
+- **Steps:**
+  1. Open "Settings" › the console: the row reads "<name> v0.1".
+  2. Without leaving the app, "Settings" › "Update emulators"; update everything on offer.
+  3. Back on the console's settings, and on a game's core sheet.
+- **Expected:** 3: the row reads the version of the new `.info`, with no restart. A PokeDaisy core
+  rebuilt by a new openemux-cores release shows its new version after the next start, the same way.
+- **Check:** human only; `CoreVersionsTest.anUpdateOfTheCoresAndTheirInfoShowsTheNewVersion`,
+  `CoreVersionsTest.aPokeDaisyCoreReplacedAtStartShowsItsNewVersion`,
+  `CoreVersionsTest.theInfoPackComingDownAtFirstRunRefreshesTheLabels`.
+
+### RT-2656 — A core named in passing keeps its name alone
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2649.
+- **Steps:**
+  1. Read the Game Boy Advance row of the "Settings" list, the console's eyebrow on its library page
+     and on a game's details.
+  2. Launch a game whose core is not downloaded yet (pick FCEUmm for a NES game after removing it).
+- **Expected:** 1: "mGBA · <shader>" and "GBA · mGBA": the name without the version. 2: the
+  launching overlay names the core without a version; the pause menu of that game then shows it
+  with its version (RT-2652).
+- **Check:** human only.
+
+## Core versions in the pickers (issue 1405)
+
+### RT-2657 — Every desktop core picker names each core with its version
+- **Area:** Core versions
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app, English, with the Snes9x core installed and its `.info`
+  saying `display_version = "1.61"` (or whatever the installed build says), and a Super Nintendo
+  placeholder game.
+- **Steps:**
+  1. Open "Settings" › "Cores" and open the "SFC — Super Nintendo" row.
+  2. Right-click the Super Nintendo game › "Core".
+  3. Right-click "Super Nintendo" in the sidebar › "Core".
+  4. Open the game's details and the "Core" row.
+  5. Select two Super Nintendo games, open their shared settings and the "Core" row.
+  6. Open a smart playlist's rules, add a "Core" rule, and open its choices (after step 2 set the
+     game to Snes9x).
+- **Expected:** Every list names the core "Snes9x v1.61": the core name, one space, a lowercase
+  "v", the version. The "Automatic (…)" and "Console default (…)" entries name the core they
+  resolve to the same way, and the row's subtitle "Automatic uses Snes9x v1.61" too. A version the
+  core already writes with a "v" ("v1.7.4") is never doubled; one that starts with neither a digit
+  nor a "v" ("r24") is shown as the core gives it. The smart playlist lists "Snes9x v1.61", not
+  `snes9x_libretro`.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_cores.py`
+  (`TheVersionAPickerShowsTests`, `TheCoreLabelTests`), `tests/test_preferences.py`
+  (`test_each_core_is_named_with_its_version`), `tests/test_rom_context.py`,
+  `tests/test_console_sidebar.py`, `tests/test_game_details.py`, `tests/test_bulk_metadata_ui.py`,
+  `tests/test_smart_playlists_ui.py`.
+
+### RT-2658 — A core with no usable version shows its name alone
+- **Area:** Core versions
+- **Mode:** AUTO-PROBE
+- **Preconditions:** None.
+- **Steps:**
+  1. Look at a core whose `.info` has no `display_version`, one whose `display_version` is "Git"
+     or "SVN" (melonDS, DeSmuME, Azahar ship like that), and a core with no `.info` at all, in
+     "Settings" › "Cores".
+- **Expected:** Each shows its name alone ("melonDS"): no "None", no "Git", no empty parentheses,
+  no trailing space or separator.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "from openemux.core.cores import shown_core_version as v; assert [v(x) for x in ('', None, 'Git', 'SVN', 'git', ' ')] == ['']*6; assert v('1.61') == 'v1.61' and v('v1.7.4') == 'v1.7.4' and v('V2.0') == 'v2.0' and v('r24') == 'r24'; print('RT-2658 OK')"`
+
+### RT-2659 — Big Picture names each core with its version
+- **Area:** Core versions
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2657, in Big Picture.
+- **Steps:**
+  1. Open the game's details: read the "Core" row, then press A on it.
+  2. Open "Settings" › the Super Nintendo console page and its "Core" row.
+  3. Start the game and open the pause menu.
+- **Expected:** 1: the row and every chooser entry say "Snes9x v1.61", "Console default (Snes9x
+  v1.61)" first. 2: "Automatic (Snes9x v1.61)", the subtitle "Automatic uses Snes9x v1.61". 3: the
+  line under the title reads "Playing for … · Snes9x v1.61". Long names do not push the row's
+  value off screen.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_bigpicture_details.py`
+  (`test_the_core_row_and_chooser_carry_the_version`), `tests/test_bigpicture_settings.py`,
+  `tests/test_bigpicture_pause.py` (`test_the_core_name_carries_its_version`).
+
+### RT-2660 — After "Update cores" the pickers show the new version without a restart
+- **Area:** Core versions
+- **Mode:** MANUAL
+- **Preconditions:** A real installation online with an outdated core (the cores banner offers
+  "Update").
+- **Steps:**
+  1. Open "Settings" › "Cores", note the version an outdated core shows, and pick it for its
+     console.
+  2. Leave the window open and start "Update cores" from the same page (or the banner).
+  3. When the toast says the cores were updated, look at the row again; right-click a game of that
+     console › "Core".
+  4. Repeat with a game's details open (desktop), then in Big Picture with the console's settings
+     page open and with a game's details open.
+- **Expected:** 3: without closing anything, the row and the menu show the version of the new
+  build (when its `.info` changed), and the core picked in step 1 is still the selected one.
+  Nothing was saved by the relabel itself. A console that had "No core installed for this system"
+  and just got its first core (the first-boot downloads finishing with the window open) now offers
+  the picker. 4: each open page names the new version too.
+- **Check:** the human compares the versions; suite files `tests/test_cores.py`
+  (`test_an_updated_core_shows_its_new_version_after_a_refresh`), `tests/test_preferences.py`
+  (`test_a_rescan_relabels_the_rows_and_keeps_the_choice_without_saving`,
+  `test_a_console_that_gets_its_first_core_offers_the_picker`), `tests/test_window.py`
+  (`test_a_finished_rescan_relabels_what_is_on_screen`), `tests/test_bigpicture_settings.py`,
+  `tests/test_bigpicture_details.py`, `tests/test_game_details.py` (`test_a_rescan_relabels_*`).
+
+### RT-2661 — Long core names with versions keep the narrow layout
+- **Area:** Core versions
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app, English.
+- **Steps:**
+  1. `make devbox-res RES=520x900`, open "Settings" › "Cores" and scroll the list.
+  2. Open game details on a game whose console has a long core name ("Genesis Plus GX v1.7.4",
+     "Mupen64Plus-Next v1.0").
+- **Expected:** No row is wider than the window; a long label is cut with "…" and no control is
+  pushed off the edge. A version longer than 20 characters ends in "…" itself.
+- **Check:** one `make devbox-shot` per step.
+
+## Share Nearby play time (issue 1336)
+
+### RT-2662 — The first share between two computers gives both the larger play time
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** Two instances (RT-2191) with the same SFC game; its "Play time" in Game details
+  is 1 h on A and 30 min on B; the two never shared it.
+- **Steps:**
+  1. On A, "Share Nearby…" the game to B and accept on B.
+  2. Open the game's details on both.
+- **Expected:** 2: both show 1 h. The ROM is not sent again (it is already on B).
+- **Check:** human; the merge is in `tests/test_share_transfer.py`
+  (`LoopbackPlayTimeTests.test_first_share_then_both_played_then_back`).
+
+### RT-2663 — After both computers played, a share adds what each played since, once
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** RT-2662 done (both at 1 h). Then 10 min more played on A (1 h 10 min) and
+  20 min more on B (1 h 20 min).
+- **Steps:**
+  1. Share the game from A to B and accept on B.
+  2. Right after, share it from B to A and accept on A.
+- **Expected:** 1: both show 1 h 30 min. 2: both still show 1 h 30 min (nothing played since).
+- **Check:** human; `tests/test_share_transfer.py`
+  (`LoopbackPlayTimeTests.test_first_share_then_both_played_then_back`: 5 h, +3 h / +2 h → 10 h on
+  both, then back unchanged) and `tests/test_share_save_sync.py` (`PlayTimeTests`).
+
+### RT-2664 — A game the receiver did not have arrives with the sender's play time
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A has a game with 45 min of play time; B does not have it.
+- **Steps:**
+  1. Share it from A to B and accept on B.
+- **Expected:** The game's details on B show 45 min; A still shows 45 min.
+- **Check:** `tests/test_share_transfer.py` (`LoopbackPlayTimeTests.test_a_new_game_gets_the_senders_time`).
+
+### RT-2665 — Saves alone, a running game and an unchecked game keep their play time
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A and B have the same game with different play times.
+- **Steps:**
+  1. "Send Saves Nearby…" the game from A to B.
+  2. Start the game on B; share it from A to B.
+  3. Share it from A to B, unchecking the game on B's offer.
+  4. On B, rename another version of the game to the same file name; share A's game to B and skip
+     the ROM collision.
+- **Expected:** In every case neither side's play time changes.
+- **Check:** `tests/test_share_placement.py` (`PlayTimeTests.test_games_that_do_not_merge`,
+  `test_a_saves_only_game_does_not_merge`, `test_another_rom_that_only_shares_the_name_keeps_its_time`), `tests/test_share_coordinator.py`
+  (`test_play_time_travels_except_for_a_game_running_here`).
+
+### RT-2666 — A peer from before play-time sync still shares games
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A receiver that answers no `games` in its accept (an older desktop build, or
+  the Android app before its follow-up).
+- **Steps:**
+  1. Share a game to it.
+- **Expected:** The transfer finishes as before; the sender's play time does not change.
+- **Check:** `tests/test_share_send.py` (`PlayTimeTests.test_unusable_answers_merge_nothing`).
+
+## Android — Console order (issue 1421)
+
+Every console list in the Android app follows one canonical order, the same as the desktop's (issue
+1420): grouped by maker in the order players look for them most, within a maker the home consoles
+in release order and then the handhelds in release order. Nintendo (NES, Famicom Disk System, SNES,
+Nintendo 64, GameCube, Game Boy, Virtual Boy, Game Boy Color, Game Boy Advance, Nintendo DS,
+Nintendo 3DS), Sega (SG-1000, Master System, Mega Drive, Mega-CD, 32X, Saturn, Dreamcast, Game
+Gear), Sony (PlayStation, PlayStation 2, PSP), Arcade, NEC (PC Engine, PC Engine CD), SNK (Neo Geo
+Pocket), Bandai (WonderSwan), Atari (2600, 5200, 7800, Lynx), then Odyssey², Intellivision,
+ColecoVision and Vectrex. The order is the declaration order of the `Console` enum
+(`data/Console.kt`). The only list that may differ is the shelf (with its chips and L1/R1), when the
+player has reordered it; Settings always uses the canonical order. The runner has no Android device,
+so the screens are `MANUAL`; the order itself is covered by `./gradlew testDebugUnitTest --no-daemon`
+(`ConsoleOrderTest.kt`).
+
+### RT-2667 — Settings lists the consoles in the canonical order
+- **Area:** Android — Console order
+- **Mode:** MANUAL
+- **Preconditions:** First-run setup done.
+- **Steps:**
+  1. Open "Settings"; read the "Consoles" section from top to bottom.
+  2. Open "Settings" › "BIOS"; read the consoles listed.
+  3. Open the import settings; read "Accepted formats".
+- **Expected:** 1: "FC - NES" first, then the Famicom Disk System, SNES, … Nintendo 3DS, the Sega
+  consoles from SG-1000 to Game Gear, PS1, PS2, PSP, Arcade, PC Engine, PC Engine CD, Neo Geo Pocket,
+  WonderSwan, Atari 2600, 5200, 7800, Lynx, and last Odyssey², Intellivision, ColecoVision, Vectrex.
+  2–3: the consoles shown keep the same relative order.
+- **Check:** human only; `ConsoleOrderTest.everyConsoleIsInTheCanonicalOrder`.
+
+### RT-2668 — The shelf keeps the player's order; Settings does not follow it
+- **Area:** Android — Console order
+- **Mode:** MANUAL
+- **Preconditions:** Games of at least three consoles imported (for example NES, Game Boy Advance and
+  Atari 2600); the shelf never reordered (long-press a console card › "Restore default order" if it was).
+- **Steps:**
+  1. Read the shelf and the console chips.
+  2. Long-press the Game Boy Advance card › "Move up" until it is first; then the Atari 2600 card ›
+     "Move up" until it is second.
+  3. Read the shelf and the chips again; press R1 from "All games" a few times.
+  4. Open "Settings"; read the "Consoles" section.
+  5. Restart the app; read the shelf.
+- **Expected:** 1: NES, Game Boy Advance, Atari 2600 (canonical order). 3: Game Boy Advance, Atari
+  2600, NES, and R1 steps through them in that order. 4: still "FC - NES" first, in the order of
+  RT-2667. 5: the order of step 3 is kept.
+- **Check:** human only; `ConsoleOrderTest.aShelfOrderComesFirstAndTheRestFollowTheCanonicalOrder`.
+
+### RT-2669 — An ambiguous file keeps its default console when imported
+- **Area:** Android — Console order
+- **Mode:** MANUAL
+- **Preconditions:** A synthetic `.bin` file made for the test (a few bytes of filler).
+- **Steps:**
+  1. Import the `.bin` file; read the "which console?" choices.
+- **Expected:** Mega Drive is the first (default) choice, then PlayStation, PlayStation 2, Atari
+  2600, Master System and PC Engine; the remaining consoles follow in the canonical order.
+- **Check:** human only; `ConsoleOrderTest.anAmbiguousExtensionKeepsItsDefaultConsole`,
+  `ConsoleOrderTest.theRestOfAnAmbiguousExtensionFollowsTheCanonicalOrder`.
+
 ### RT-2670 — The app opens when every online check fails (429 or no network)
 - **Area:** Startup
 - **Mode:** AUTO-UI
@@ -30900,3 +32104,657 @@ content of the zip does not matter.
   `tests/test_bigpicture_settings.py` (`test_a_check_that_failed_says_why`),
   `tests/test_retroarch_buildbot_updater.py`
   (`test_a_retry_after_holds_the_index_the_player_asked_for_too`).
+
+### RT-2780 — A weekly check that fails still shows the update banner the last one found
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2670, with `online_checks.json` holding an `app_update` record from a
+  successful check 8 days ago whose `result` is a newer release (`{"version": "v99.0.0", "url":
+  "https://x.invalid"}`), and the network mocked down (a DNS failure).
+- **Steps:**
+  1. `make devbox-app`; wait 10 seconds.
+  2. Quit, mock the network as answering `429 Too Many Requests` instead, move `last_run` back 8
+     days again, and start again.
+  3. Quit, mock GitHub as answering a release no newer than this build, move `last_run` back 8 days
+     again, and start again.
+- **Expected:** 1 and 2: the check is made (it was due) and fails, and the banner still reads
+  "Version v99.0.0 available", as on the days in between; Big Picture shows the same banner. The
+  record keeps the v99.0.0 `result` with `"ok": false`. 3: the check succeeds and no banner shows.
+- **Check:** `make devbox-shot WIN=1 OUT=…` after each step; `cat
+  "$DEVBOX_HOME/.openemux/online_checks.json"`. The rules in `tests/test_window.py`
+  (`test_a_failed_due_check_still_shows_the_release_the_last_one_found`,
+  `test_a_due_check_that_finds_this_version_latest_shows_nothing`).
+
+## Android — Online checks at start (issue 1423)
+
+The update check (GitHub), the PokeDaisy core update (the `openemux-cores` manifest) and the
+emulator update check (the buildbot's core index) used to run at every start. They now run at most
+once a week, each recording when it last ran (success or failure) in `files/online_checks.json`,
+honour a server's `Retry-After`, and nothing they throw can take the app down. The desktop has the
+same rules (RT-2670 to RT-2672).
+
+### RT-2677 — The app opens normally when every check fails
+- **Area:** Android — Online checks at start
+- **Mode:** MANUAL
+- **Preconditions:** A debug build with a library, a buildbot core and a PokeDaisy core installed,
+  "Check for updates" on; `adb shell run-as com.openemux.mobile rm -f files/online_checks.json`.
+- **Steps:**
+  1. `adb shell cmd connectivity airplane-mode enable`; `adb shell am force-stop $PKG`; open the app.
+  2. Browse the shelf, open a console page and a game's details.
+- **Expected:** The shelf opens at once and stays usable; no crash, no error dialog, no banner about
+  the failed checks. `files/online_checks.json` holds `app_update`, `optional_cores` and
+  `core_index`, each with a `last_run` and `"ok":false`.
+- **Check:** `adb logcat -d -b crash` is empty;
+  `adb shell run-as com.openemux.mobile cat files/online_checks.json`; `CheckScheduleTest`
+  (`aStartUpCheckNeverTakesTheAppDown`).
+- **Restore:** `adb shell cmd connectivity airplane-mode disable`.
+
+### RT-2678 — The checks run at most once a week, and the offers stay in between
+- **Area:** Android — Online checks at start
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2636 (an outdated PPSSPP), RT-400 (an older installed version), network
+  on, no `files/online_checks.json`.
+- **Steps:**
+  1. `adb logcat -c`; cold-start the app; note the banners.
+  2. `adb logcat -c`; force-stop and cold-start again.
+  3. Edit the record so every `last_run` is 8 days old (or delete the file); cold-start again.
+- **Expected:** 1: the update banner and "Emulator updates available"; logcat shows
+  `update: checking for a newer release`. 2: the same two banners, and **no** request: logcat has no
+  `checking for a newer release`. 3: the checks run once more.
+- **Check:** `adb logcat -d -s OpenEmuxUpdate | grep -c checking` prints 1, then 0, then 1;
+  `UpdateStoreTest.atMostOnceAWeekWithTheLastReleaseInBetween`,
+  `SetupUpdatesTest.atStartTheCheckRunsAtMostOnceAWeekAndOffersWhatItFoundInBetween`,
+  `ExtraCoresTest.theStartUpUpdateAsksAtMostOnceAWeekAndHonoursRetryAfter`.
+
+### RT-2679 — A server's Retry-After holds even the player's own check
+- **Area:** Android — Online checks at start
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The buildbot answers the core index with `429` and `Retry-After: 3600`.
+- **Steps:**
+  1. Open "Update emulators"; close it and open it again.
+- **Expected:** Both times the check fails with the server's answer (HTTP 429); the second time no
+  request is made before the hour is over, and the refusal is not counted as a check: the next
+  automatic one waits a week from the first.
+- **Check:** `SetupUpdatesTest.theBuildbotsRetryAfterHoldsTheSheetsCheckToo`,
+  `SetupUpdatesTest.aWaitAskedOnACoresSizeFailsTheCheckAndHoldsIt`,
+  `CheckScheduleTest.retryAfterHoldsEvenTheRequestsThePlayerMakes`.
+
+## Start-up log — GLib and GDK messages (issue 1425)
+
+### RT-2680 — GLib and GDK messages reach the start-up log
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the app built from this checkout.
+- **Steps:**
+  1. Start the app on Wayland (`WAYLAND=1`) and use it for a minute: open a console, a game's
+     details, Preferences.
+  2. Read `openemux_startup.log` and the terminal output of the same run.
+- **Expected:** Every `Gtk-WARNING`, `Gdk-WARNING`, `Gdk-Message` or `GLib-…-CRITICAL` line the
+  terminal shows is in the log too, under the `openemux.glib` logger (a native exit such as
+  "Error 71 (Protocol error) dispatching to Wayland display" would now be the log's last line). The
+  terminal still shows each of them, once, in the log's format. GTK criticals are logged as
+  warnings: they do not light the log panel's error badge.
+- **Check:** `grep openemux.glib "$DEVBOX_HOME/.openemux/runtime/openemux_startup.log"`; compare with
+  the terminal output. The rules in `tests/test_startup_logging.py`
+  (`GlibMessagesReachTheLogTests`) and `tests/test_startup_preparation.py`.
+
+## Desktop — Console order (issue 1420)
+
+Every console list on the desktop follows one canonical order, grouped by maker; the player's own
+shelf order is kept, and the settings never follow it. The Android side is RT-2667 and RT-2668.
+
+### RT-2681 — Every console list in the settings and the pickers follows the canonical order
+- **Area:** Settings
+- **Mode:** AUTO-UI
+- **Preconditions:** App running on the demo library, no custom console order
+  (`ui.console_order` is `[]`).
+- **Steps:**
+  1. Open Settings → "BIOS", then "Cores", "Shaders" and "Input"; read the console rows top to
+     bottom.
+  2. Drag "Mega Drive" above "NES" in the sidebar; open Settings → "BIOS" again.
+  3. Open the "Scan ROMs" scope dropdown and the import dialog's console picker.
+  4. Open Big Picture → Settings: read the console entries and the "BIOS" list; open the Import
+     page and Settings → Controllers.
+- **Expected:** Every list is grouped by maker (issue 1420): Nintendo (NES, Famicom Disk System,
+  SNES, Nintendo 64, GameCube, Game Boy, Virtual Boy, Game Boy Color, Game Boy Advance, Nintendo
+  DS, Nintendo 3DS), Sega (SG-1000, Master System, Mega Drive, Mega-CD, 32X, Saturn, Dreamcast,
+  Game Gear), Sony (PlayStation, PSP), Arcade, NEC (PC Engine, PC Engine CD), SNK (Neo Geo
+  Pocket), Bandai (WonderSwan), Atari (2600, 5200, 7800, Lynx), then Odyssey², Intellivision,
+  ColecoVision and Vectrex. A list that only shows some consoles keeps that relative order. Step 2
+  changes the sidebar only: the settings stay in the canonical order. In step 3 the order comes
+  after "All" / "Detect automatically".
+- **Check:** a screenshot per page; suite files `tests/test_systems.py` (`CanonicalOrderTests`),
+  `tests/test_preferences.py` (`test_the_consoles_are_in_the_canonical_order`) and
+  `tests/test_bigpicture_settings.py`.
+- **Restore:** Settings → Library → "Restore default order".
+
+### RT-2682 — The shelf starts in the canonical order and keeps the player's own
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** App running on the demo library, `ui.console_order` is `[]`.
+- **Steps:**
+  1. Read the console rows of the sidebar, and the console groups on "All".
+  2. Drag "PlayStation" to the top; restart the app.
+  3. Settings → Library → "Restore default order".
+  4. Sort a console's game list by "Platform" on "All".
+- **Expected:** Step 1 shows the consoles with games in the canonical order of RT-2681 (Nintendo
+  first, then Sega, Sony, Arcade...). Step 2 keeps PlayStation on top after the restart, with the
+  rest in the canonical order below it; the saved order is never rewritten by the app. Step 3
+  brings back the canonical order. Step 4 lists the Nintendo games before the Sega ones, then
+  Sony's.
+- **Check:** a screenshot per step; `ui.console_order` in `config.yaml` after step 2 starts with
+  `PS` and is `[]` after step 3; suite files `tests/test_console_order.py` and
+  `tests/test_library_view.py` (`test_platform_groups_consoles_and_sorts_inside_each`).
+- **Restore:** step 3.
+
+### RT-2750 — A ROM whose file name is not valid UTF-8 keeps its cover records
+- **Area:** Covers & artwork
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console folder that holds a ROM whose file name has a byte that is not valid
+  UTF-8 (a Latin-1 `Caf\xe9 Game.nes`, made with `printf`), next to a ROM with a plain name, and
+  covers found for both.
+- **Steps:**
+  1. Run "Sync covers" for that console.
+  2. Open "Game details" ▸ "Artwork" on the plain-named game, then on the other one.
+- **Expected:** The sync ends with its normal summary, not a crash. Both games show their cover as
+  synced, not as a local file, and `.openemux-sources.json` in the console's `covers` folder holds
+  an entry for each, the odd name stored with the very bytes the file has. Choosing, renaming or
+  removing that game's cover works too (issue 1436).
+- **Check:** suite file `tests/test_artwork_sources.py` (`NonUtf8NameTests`).
+
+## AI agents — Themes in System mode's slots (issue 1441)
+
+An agent that deletes or edits a theme held in System mode's light or dark slot does what the
+Settings page does: the same routine (`ConfigManager.delete_theme`) clears the slot, and the screen
+is painted again when the theme was on it.
+
+### RT-2800 — Deleting a slot's theme over MCP empties the slot and repaints
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Allow AI agents to control OpenEmux" on, an MCP client connected.
+- **Steps:**
+  1. Call `create_theme` with `name: "Test Dark"`, `base: "dark"`, `use: false`.
+  2. In Settings → Appearance pick "System" and set the "Dark" slot to "Test Dark"; switch the
+     desktop to its dark style.
+  3. Call `delete_theme` with the new theme's id and `confirm: true`.
+- **Expected:** At step 3 the window is painted again with the plain built-in dark theme, and the
+  "Dark" slot shows "Dark". `ui.theme_dark` in `config.yaml` is `dark`, not the deleted id. With a
+  theme other than "System" in use, the slot is reset the same way and nothing on screen changes.
+- **Check:** `tests/test_agent_actions.py`
+  (`test_deleting_a_slot_theme_resets_the_slot_and_repaints_under_system`,
+  `test_deleting_a_slot_theme_under_a_pinned_theme_only_resets_the_slot`), `tests/test_theme.py`
+  (`DeleteThemeConfigTests`), `tests/test_theme_picker.py` for the Settings path.
+
+### RT-2801 — Editing a slot's theme over MCP shows the change at once
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2800 steps 1 and 2.
+- **Steps:**
+  1. Call `update_theme` on "Test Dark" with `values: {"accent": "#ff0000"}`.
+- **Expected:** The red accent shows in the open window right away, as it does after saving in the
+  theme editor. A theme that is in no slot and not in use is saved without a repaint.
+- **Check:** `tests/test_agent_actions.py` (`test_editing_a_slot_theme_under_system_repaints_it`,
+  `test_a_theme_not_in_use_is_left_alone`).
+
+## Desktop — Hand-edited RetroArch flags (issue 1439)
+
+`runtime.retroarch.extra_flags` in `config.yaml` is only set by hand. An empty value, a string or a
+list with stray items must never break a launch.
+
+### RT-2740 — An empty or string `extra_flags` still launches the game
+- **Area:** Launch
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library; the app closed.
+- **Steps:**
+  1. In `$DEVBOX_HOME/.openemux/config.yaml`, under `runtime:` → `retroarch:`, set `extra_flags:`
+     with nothing after the colon. Start the app and launch any demo game.
+  2. Quit the game and the app. Set `extra_flags: "--fullscreen"` and launch the same game again.
+- **Expected:** Both launches start RetroArch; no "launch failed" toast. In step 2 the RetroArch
+  command line in the launch log has `--fullscreen` as one argument, not one character per argument.
+- **Check:** `grep -- '--fullscreen' "$DEVBOX_HOME/.openemux/runtime/"*.log`; the rules in
+  `tests/test_config_accessors.py` (`HandEditedExtraFlagsTests`).
+- **Restore:** set `extra_flags: []` again.
+
+## Hidden games (issue 1459)
+
+"Hide" keeps a game out of the library without touching its file. One rule: a hidden game is listed
+on the "Hidden" page and nowhere else.
+
+### RT-2830 — Hiding a game takes it off every page, and Undo brings it back
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library; no hidden game (no "Hidden" row in the sidebar).
+- **Steps:**
+  1. Add a Super Nintendo game to the favorites and to a playlist.
+  2. On the Super Nintendo page, scroll down, right-click that game and choose "Hide".
+  3. Open "All", "Favorites", the playlist and "Hidden", and search for its name in "All".
+  4. Hide another game and click "Undo" on the toast.
+- **Expected:** 2: no question; the game leaves the page, which does not jump to its top, the count
+  in the title drops by one, and a toast says "<name> hidden" with "Undo". "Hidden" appears in the
+  sidebar after "Favorites" (after "Screenshots" when that row is there). 3: only "Hidden" lists the
+  game; the search finds nothing in "All". 4: the game is back where it was.
+- **Check:** `make devbox-shot OUT=/tmp/rt2830.png WIN=1`;
+  `grep -c '"hidden": "1"' "$DEVBOX_HOME/.openemux/game_metadata.json"` prints 1;
+  `tests/test_hidden_games.py` (`WhatThePagesListTests`, `KeepingThePlaceTests`).
+- **Restore:** unhide the game; remove the favorite and the playlist.
+
+### RT-2831 — Unhide gives the game back with everything it had
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-2830 up to step 3: a hidden game that is a favorite and in a playlist.
+- **Steps:**
+  1. On "Hidden", open the game's details, then close them; start it with Play and quit it.
+  2. Right-click it and choose "Unhide".
+  3. Click "All", then "Favorites" and the playlist.
+- **Expected:** 1: details and Play work as on any page. 2: a toast says "<name> is back in the
+  library"; the page says "No hidden games". 3: the "Hidden" row leaves the sidebar; both pages list
+  the game again, with its play time.
+- **Check:** `make devbox-shot OUT=/tmp/rt2831.png WIN=1`; `grep -c '"hidden"'
+  "$DEVBOX_HOME/.openemux/game_metadata.json"` prints 0.
+
+### RT-2832 — A selection is hidden at once, with one Undo
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library.
+- **Steps:**
+  1. Ctrl+click three games of one page and right-click one of them.
+  2. Choose "Hide 3 games", then "Undo" on the toast.
+- **Expected:** One toast, "3 games hidden"; "Undo" brings all three back.
+- **Check:** `tests/test_hidden_games.py` (`HidingTests`).
+
+### RT-2833 — A console with every game hidden leaves the sidebar, and so does the whole library
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library.
+- **Steps:**
+  1. On a console's page press Ctrl+A, right-click a game and choose "Hide N games". Click "Undo".
+  2. On "All", press Ctrl+A and hide every game. Close the app and start it again.
+  3. Click "Show hidden games", press Ctrl+A and choose "Unhide N games".
+- **Expected:** 1: the console leaves the sidebar and "All" opens; "Undo" brings the console back and
+  opens its page. 2: the sidebar keeps "All" and "Hidden"; "All" says "Every game is hidden", also
+  after the restart, never the page that asks to choose a ROM folder. 3: "Hidden" opens; the library
+  is whole again.
+- **Check:** `make devbox-shot OUT=/tmp/rt2833.png WIN=1`; `tests/test_hidden_games.py`
+  (`EverythingHiddenTests`).
+
+### RT-2834 — Limits, captures and a console's Share skip hidden games
+- **Area:** Library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run `make devbox-tests CMD=tests.test_hidden_games`.
+- **Expected:** A smart playlist limited to N games and "Recently played" still list as many games as
+  they would without the hidden one; "Save States" and "Screenshots" do not show the hidden game's
+  captures, nor say "Not in your library" about them; "Share Nearby…" on a console sends only the
+  games its page lists.
+- **Check:** the suite's exit code; `tests/test_captures.py`
+  (`test_a_hidden_game_is_left_out_with_its_captures`).
+
+### RT-2835 — The flag follows a renamed or moved game and dies with a deleted one
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library and two hidden games.
+- **Steps:**
+  1. On "Hidden", rename the first game (F2).
+  2. In a terminal, move the second game's file to a new name in the same folder, then refresh the
+     library.
+- **Expected:** Both games are still on "Hidden", under their new names, and on no other page.
+- **Check:** `grep -c '"hidden": "1"' "$DEVBOX_HOME/.openemux/game_metadata.json"` prints 2;
+  `tests/test_game_metadata.py` (`HiddenTests`).
+- **Restore:** rename both back; unhide them.
+
+### RT-2836 — Big Picture hides a game from its details and has a Hidden card
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library, Big Picture on, no hidden game.
+- **Steps:**
+  1. Open a game's details, go down to "Hide" and press A. Press B.
+  2. Go back to the Shelf and open "Hidden", then the game, and press A on "Unhide".
+- **Expected:** 1: the row reads "Unhide" and the page stays open; back on the games, the game is
+  gone and the focus is on the next one. 2: the Shelf has a "Hidden" card with "1 game", and the "All
+  games" and console cards count one game less; after "Unhide" the row reads "Hide" again.
+- **Check:** `make devbox-shot OUT=/tmp/rt2836.png WIN=1`; `tests/test_hidden_games.py`
+  (`BigPictureTests`).
+
+### RT-2837 — An agent hides a game over MCP and still finds it by id
+- **Area:** AI agents
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library and AI agents turned on.
+- **Steps:**
+  1. Call `set_hidden` with one game and `hidden: true`, then `list_games`, `list_games` with
+     `scope: "hidden"`, and `get_game` with its id.
+  2. Call `set_hidden` with `hidden: false`.
+- **Expected:** 1: `{"changed": 1}`; the full list leaves the game out, the hidden scope lists only
+  it, and `get_game` says `"hidden": true`. The app's window follows. 2: the game is back.
+- **Check:** `tests/test_agent_actions.py` (`HiddenGamesTests`).
+
+## PlayStation 2 (issue 1415)
+
+### RT-2878 — The PlayStation 2 is a console, with its icon, its folders and pcsx2
+- **Area:** PlayStation 2
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Look at the console list in the sidebar, and at "Settings" → "Cores".
+- **Expected:** "PS2 — PlayStation 2" comes right after "Sony PlayStation", with an icon of its own
+  (the black console lying flat, no logo), and its core is pcsx2, which the first boot downloads with
+  the other playable cores. Its games are `.iso`, `.chd`, `.cso`, `.cue`, `.bin` and `.m3u`; folders
+  named `PS2`, "PlayStation 2" and "Sony PlayStation 2" are its folders.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core.systems import SYSTEM_IDS, get_system, curated_core_filenames, get_runtime_core_candidates
+  from openemux.core.library_layout import console_for_folder_name
+  from openemux.ui.console_icons import CONSOLE_ICON_FILES
+  s = get_system('playstation2')
+  assert s['id'] == 'PS2' and s['display_name'] == 'PlayStation 2', s
+  assert s['extensions'] == ['.iso', '.chd', '.cso', '.cue', '.bin', '.m3u'], s['extensions']
+  assert SYSTEM_IDS[SYSTEM_IDS.index('PS') + 1] == 'PS2'
+  assert get_runtime_core_candidates('PS2')[0] in curated_core_filenames()
+  for name in ('PS2', 'PlayStation 2', 'Sony PlayStation 2'):
+      assert console_for_folder_name(name) == 'PS2', name
+  assert CONSOLE_ICON_FILES['PS2'] == 'playstation_2__ps2_library@2x.png'
+  print('RT-2878 OK')"
+  ```
+
+### RT-2879 — PS2 games are found in their folders, and a PS1 game stays in PlayStation
+- **Area:** PlayStation 2
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a throwaway library with placeholder files (a few bytes each) `One.iso`,
+  `Two.chd`, `No.elf` and `No.img` in a folder named "PS2", the same in one named "PlayStation 2",
+  and `Old.chd` in a folder named "PS".
+- **Steps:**
+  1. Rescan the library and look at "PlayStation 2", then at "Sony PlayStation".
+- **Expected:** "One" and "Two" under "PlayStation 2", whichever the folder's name; `.elf` and
+  `.img` are not listed. "Old" is under "Sony PlayStation". Importing a loose `.iso` offers
+  "Sony PlayStation" first and "PlayStation 2" second; a `.cso`, "Sony PSP" first.
+- **Check:** suite file `tests/test_ps2.py` (`TheEntryTests`).
+
+### RT-2880 — PS2 games show as DVD cases with their cover, and on the Big Picture shelf
+- **Area:** PlayStation 2
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with a few empty `.iso` files in the ROMs folder's `PS2/`, each
+  with a cover (the lookbook's `desktop/cartridge-grid-ps2` scene does it), English.
+- **Steps:**
+  1. Select "PlayStation 2" in the sidebar and switch to the cartridge view.
+  2. Right-click a game: look for a label entry, then pick another "Cartridge color", then "Clear".
+  3. Open the game's details, "Artwork" tab.
+  4. Open Big Picture and look at the shelf, then at the game's details.
+- **Expected:** 1: each game is a black DVD case with no logo, its box art filling the case's
+  window. 2: the menu offers to choose a cover, not a label; the case takes the color; "Clear" shows
+  the cover through smoky plastic. 3: "Cartridge" shows the case with the cover and a color row,
+  and no label slot (no choose, fetch or drop for a label). 4: a dark blue "PS2 / PlayStation 2"
+  card with the console's icon and its game count; the details show the case with the cover.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_ps2.py` (`TheCaseFrameTests`),
+  `tests/test_cartridge_render.py`, `tests/test_game_details.py`.
+- **Restore:** delete the files and put the color back.
+
+### RT-2881 — A PS2 game without a BIOS names the files and the folder
+- **Area:** PlayStation 2
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with the pcsx2 core installed, an empty `Game.iso` in `PS2/`, no
+  file in `PS2/bios/pcsx2/bios/`, English.
+- **Steps:**
+  1. Look at "PlayStation 2" in the sidebar and at its page.
+  2. Launch "Game" and read the dialog; choose "Open BIOS settings".
+- **Expected:** 1: the sidebar row has the warning icon and the page's banner says PlayStation 2
+  needs "ps2-0230a-20080220.bin / ps2-0230e-20080220.bin / ps2-0230j-20080220.bin /
+  ps2-0230h-20080220.bin, or another BIOS file of your own, in pcsx2/bios/". 2: the dialog
+  "PlayStation 2 needs system files" names the same; Settings opens on "BIOS" with the
+  "PS2 — PlayStation 2" row open and in view, marked missing. Nothing links anywhere or explains
+  how to get one.
+- **Check:** `make devbox-shot` per step; suite files `tests/test_ps2.py` (`TheBiosTests`),
+  `tests/test_preferences.py`.
+
+### RT-2882 — A PS2 BIOS of your own is imported under its own name
+- **Area:** PlayStation 2
+- **Mode:** MANUAL
+- **Preconditions:** A PS2 BIOS dump the tester owns, under any name; a text file named
+  `notes.bin`.
+- **Steps:**
+  1. "Settings" → "BIOS" → "Import" on "PS2 — PlayStation 2", and pick both files.
+  2. Look at the row and at the sidebar.
+- **Expected:** 1: the summary lists the dump as imported and `notes.bin` as "Not a PlayStation 2
+  BIOS"; the dump is in `PS2/bios/pcsx2/bios/` under the name it had. 2: the row is marked present,
+  the sidebar warning and the page banner are gone. A save backup does not carry the dump.
+- **Check:** human only (no BIOS in the devbox); the logic is `tests/test_ps2.py` (`TheBiosTests`,
+  `ThePS2BiosCheckTests`).
+- **Restore:** delete the imported file.
+
+### RT-2883 — A PS2 game plays on pcsx2 with the DualShock 2
+- **Area:** PlayStation 2
+- **Mode:** MANUAL
+- **Preconditions:** A PS2 BIOS and a game the tester owns; a gamepad with two sticks.
+- **Steps:**
+  1. Launch the game and play with both sticks, L1/R1/L2/R2, L3/R3, ✕ ○ □ △, Start and Select.
+  2. Open the in-game bar, save a state, quit and load it from the game's details.
+  3. Save in the game (memory card), quit, launch again and load that save.
+- **Expected:** 1: the game runs and every control answers. 2: the state loads where it was saved.
+  3: the memory card save is there, and the game's save history lists a copy of the memory cards
+  (`PS2/pcsx2/memcards/`). Each launch's `override` in `~/.openemux/runtime/` has
+  `video_driver = "glcore"` and its core options `pcsx2_renderer = "OpenGL"`.
+- **Check:** human only; the launch is `tests/test_ps2.py` (`TheLaunchTests`).
+
+### RT-2884 — The input page draws the DualShock 2
+- **Area:** PlayStation 2
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app, English.
+- **Steps:**
+  1. Open "Settings" → "Input" with "Console" on "PS2 — PlayStation 2" and scroll to the drawing.
+  2. Click L3, then R2.
+- **Expected:** 1: the drawing shows the D-pad, ✕ ○ □ △, both sticks, L1/R1/L2/R2 above and four keys
+  below for L3, Select, Start and R3 (each named in its tooltip). 2: each click starts its capture,
+  and the rows below have "L3" and "R3".
+- **Check:** `make devbox-shot` (or the lookbook's `desktop/prefs-input-ps2`); suite file
+  `tests/test_controller_layouts.py`.
+
+### RT-2885 — Cheats, Play together and RetroAchievements are not offered for the PS2
+- **Area:** PlayStation 2
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with an empty `Game.iso` in `PS2/`, English.
+- **Steps:**
+  1. Open the game's details, then its right-click menu.
+  2. The same in Big Picture.
+- **Expected:** No "Cheats" row, no RetroAchievements line and no "Play together" anywhere for the
+  game.
+- **Check:** suite file `tests/test_ps2.py` (`TheRulesOfTheConsoleTests`).
+
+## Desktop — Renderer probe and the first console visit (issue 1474)
+
+### RT-2886 — The AppImage stays on the GPU renderer after a normal session, and an old probe is not a crash
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none for the suite; for the person, the AppImage of this version on a
+  machine whose GPU driver works.
+- **Steps:**
+  1. Start the AppImage, wait for the library, quit normally (Ctrl+Q); start it again and read
+     `~/.openemux/runtime/openemux_startup.log`.
+  2. Quit, write `pid=1` alone into `~/.openemux/runtime/renderer-probe` (what 1.29.3 and earlier
+     left behind) and start it again.
+  3. Quit, write `pid=1` and on the next line `version=<this version>` into the same file and
+     start it again.
+- **Expected:** 1: both starts log `gsk renderer: trying GTK's default` and then
+  `gsk renderer in use: <a GL/Vulkan renderer>`, never `gsk renderer: cairo`; after each quit the
+  probe file is gone. 2: the log says the probe `is from an earlier version, not a crash of this
+  one`, and the GPU renderer is used. 3: `gsk renderer: cairo -- the last attempt at the GPU
+  renderer did not reach its first frame` (a crash of this version still falls back).
+  `GSK_RENDERER` set by the user still wins in every case.
+- **Check:** `tests/test_startup_preparation.py` (`TheRendererPickTests`, and
+  `TheScriptStartTests`, which starts `src/openemux/main.py` as a script the way the AppImage
+  does and fails if the probe is left behind).
+- **Restore:** remove `~/.openemux/runtime/renderer-probe` after step 3.
+
+### RT-2887 — Launching the AppImage while it is open leaves no probe behind
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-SUITE
+- **Preconditions:** the AppImage open with its library on screen for more than a second.
+- **Steps:**
+  1. Start the AppImage again from a terminal.
+  2. When that second process has exited, look in `~/.openemux/runtime/`.
+- **Expected:** The open window comes to the front; no `renderer-probe` file is there. Any
+  process that gets back from the application's run (a second launch, a window closed within a
+  second, `--play` with the window hidden) removes the probe it wrote, and only that one.
+- **Check:** `tests/test_startup_preparation.py`
+  (`test_a_process_that_returns_drops_its_own_probe`,
+  `test_a_probe_another_start_rewrote_is_left_to_it`,
+  `test_the_probe_goes_when_the_application_returns`).
+
+### RT-2888 — The first visit to a big console shows the page at once and fills it
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a console with 100 or more games, not visited since the app started; for
+  the numbers, the devbox and `tools/perf/gen_library.py <dir> 1600 0.8`.
+- **Steps:**
+  1. Click that console in the sidebar, in cartridge, cover and table views (one start each).
+  2. Right after the click, press the arrow keys (or the gamepad's D-pad); type a search.
+  3. Go to another console and back.
+- **Expected:** 1: the selection moves and the page appears at once; its cards fill in within a
+  moment, top rows first, with no stall; the title says the whole count from the first frame and
+  the scrollbar does not jump. The log's `ui console switch` line for the first visit has
+  `handler_ms` under 50 on the devbox. 2: the focus is on the first card and moves; the search
+  results are right while the page fills and once it has. 3: the page comes back as it was, at
+  its scroll position, with no rebuild. A page rebuilt while on screen (hiding a game, a new sort)
+  keeps its scroll and focus as before.
+- **Check:** `tests/test_grid_fill.py`; numbers with
+  `./devbox/devbox.sh exec env DEVBOX_REPO=$PWD PROBE_WAYLAND=1 PROBE_VIEW=cartridge
+  PROBE_CONSOLES=4 tools/perf/console_switch_probe.sh <dir>` (`first_sync_ms` under 50).
+
+## Android — Share Nearby play time (issue 1417)
+
+The Android app merges a game's play time over Share Nearby the way the desktop does (RT-2662 to
+RT-2666, `docs/share-protocol.md` §10 "Play time"): after a whole game travels, both devices keep
+the time played on each side since their last sync, counted once; with no agreed value yet, the
+larger of the two. The agreed values live in the app's `files/share/sync.json` (`play_time`, beside
+the saves). `MANUAL`: a phone (or emulator, with "Connect by Address" as in "Android — Share
+nearby") and a desktop OpenEmux, the play time read in each app's game details. The rules, the
+receiver's plan and answer, the sender's merge and a phone-to-phone transfer are covered by
+`./gradlew testDebugUnitTest --no-daemon` (`SaveSyncTest`, `PlacementTest`, `IncomingTransferTest`,
+`OutgoingTransferTest`, `ManifestBuilderTest`, `SendSelectionTest`, `ShareTransferLoopbackTest`).
+
+### RT-2889 — The first share between the phone and a computer gives both the larger play time
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** The same SFC game on the phone and the desktop, never shared between them; its
+  play time is 1 h on the phone and 30 min on the desktop.
+- **Steps:**
+  1. On the phone, share the game to the desktop and accept on the desktop.
+  2. Open the game's details on both.
+- **Expected:** Both show 1 h. The ROM is not sent again.
+- **Check:** human; the rule in `ShareTransferLoopbackTest`
+  (`play time merges on both devices, the larger first, then what each played since, once (issue 1417)`).
+
+### RT-2890 — After both played, a share either way adds what each played since, once
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** RT-2889 done (both at 1 h). Then 10 min more played on the phone (1 h 10 min)
+  and 20 min more on the desktop (1 h 20 min).
+- **Steps:**
+  1. On the desktop, share the game to the phone and accept on the phone.
+  2. Right after, share it from the phone to the desktop and accept on the desktop.
+- **Expected:** 1: both show 1 h 30 min. 2: both still show 1 h 30 min (nothing played since).
+- **Check:** human; `PlacementTest`, `IncomingTransferTest` and `OutgoingTransferTest` (the
+  "agreed values" cases: 5 h agreed, 8 h and 7 h → 10 h).
+
+### RT-2891 — A game the receiver did not have arrives with the sender's play time
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** A game with 45 min of play time on the phone that the desktop does not have,
+  and one with 20 min on the desktop that the phone does not have.
+- **Steps:**
+  1. Share the phone's game to the desktop and accept.
+  2. Share the desktop's game to the phone and accept.
+- **Expected:** 1: the desktop shows 45 min, the phone still 45 min. 2: the phone shows 20 min, the
+  desktop still 20 min.
+- **Check:** human; `IncomingTransferTest` (`a new game arrives with the sender's play time`).
+
+### RT-2892 — Saves alone, a running game and an unchecked game keep their play time
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** The same game on the phone and the desktop, with different play times.
+- **Steps:**
+  1. On the phone, "Send Saves Nearby" the game to the desktop and accept.
+  2. Start the game on the desktop; share it from the phone and accept.
+  3. Stop it; share it from the phone again and uncheck the game in the desktop's offer.
+  4. Start the game on the phone; share it from the desktop to the phone and accept.
+- **Expected:** In every case neither side's play time changes; the rest of each transfer goes as
+  before.
+- **Check:** human; `PlacementTest` (`games that do not merge keep their play time`),
+  `ManifestBuilderTest` (a running game sends no `playtime_seconds`).
+
+## Desktop — Trophy Case (issue 1476)
+
+A read-only page of the games the player finished: every game mastered, then every game completed,
+newest first. A game is there when its play status says so, or when RetroAchievements' award (already
+in the cache) does. The page never changes a status and never asks the network.
+
+### RT-2905 — The row and the page come with the first finished game
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library; no game Mastered or Completed (no "Trophy
+  Case" row in the sidebar).
+- **Steps:**
+  1. Right-click a Super Nintendo game, "Status" › "Mastered".
+  2. Right-click a Game Boy Advance game, "Status" › "Completed"; then another game, "Completed".
+  3. Click "Trophy Case" in the sidebar.
+- **Expected:** 1: "Trophy Case", with the trophy icon, appears right after "Favorites" (after "All"
+  when there is no favorite). 3: two sections, "Mastered" (1 game) above "Completed" (2 games); the
+  game marked last comes first in "Completed"; under each card, the console and today's date
+  ("Super Nintendo · 23 December 2026"), no "RA". The title says "Trophy Case", "3 games".
+- **Check:** `make devbox-shot OUT=/tmp/rt2905.png WIN=1`; `tests/test_trophy_case_page.py`
+  (`RowTests`, `PageTests.test_two_groups_newest_first`).
+- **Restore:** clear the three statuses.
+
+### RT-2906 — The page changes no status, and a click opens the details
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-2905 up to step 3.
+- **Steps:**
+  1. Note the file: `cp "$DEVBOX_HOME/.openemux/game_metadata.json" /tmp/rt2906.json`.
+  2. Click a game on the page, close its details; move between the cards with the arrow keys and
+     press Enter on one.
+  3. Change the Mastered game's status to "Completed" from its context menu.
+- **Expected:** 2: its Game details open each time. 1-2: the file is unchanged. 3: the page redraws:
+  "Mastered" is gone, the game is in "Completed".
+- **Check:** `cmp "$DEVBOX_HOME/.openemux/game_metadata.json" /tmp/rt2906.json` after step 2
+  prints nothing; `PageTests.test_the_page_changes_no_status`,
+  `test_a_status_change_moves_the_game_on_an_open_page`.
+
+### RT-2907 — Hidden games are left out, and the last one gone leaves an empty page
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-2905 up to step 3.
+- **Steps:**
+  1. On the Trophy Case, right-click the Mastered game and choose "Hide".
+  2. Unhide it from "Hidden", then come back to "Trophy Case".
+  3. Clear the status of all three games while standing on the page; then click "All".
+- **Expected:** 1: the game leaves the page at once. 2: it is back under "Mastered". 3: the page says
+  "No trophies yet"; once on "All", the "Trophy Case" row is gone.
+- **Check:** `PageTests.test_hidden_games_leave_and_come_back`,
+  `RowTests.test_the_last_trophy_gone_while_on_the_page`.
+
+### RT-2908 — An award from RetroAchievements is marked, and the status stays
+- **Area:** Library — RetroAchievements
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none (the suite fakes a signed-in account and fills the cache).
+- **Steps:**
+  1. A game whose status the user set to "Playing" has the "mastered" award in the cache.
+  2. Two files of the same RetroAchievements game both have the "completed" award.
+  3. The account signs out.
+- **Expected:** 1: the game is under "Mastered", its line ends with "· RA" and a screen reader hears
+  "earned on RetroAchievements"; its status is still "Playing". 2: the game is listed once. 3: games
+  that were there only by an award leave the page, and the row goes when nothing is left.
+- **Check:** `tests/test_trophy_case_page.py` (`RetroAchievementsTests`), `tests/test_trophy_case.py`.
+
+### RT-2909 — Big Picture: the Trophy Case card on the shelf
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-2905 up to step 2.
+- **Steps:**
+  1. Open Big Picture.
+  2. Move to the "Trophy Case" card and press A (Enter).
+  3. Press A on a game.
+- **Expected:** 1: after "Favorites", a "LIBRARY / Trophy Case / 3 games" card with the trophy. 2: the
+  games page, eyebrow "LIBRARY", title "Trophy Case", the two sections. 3: its details page.
+  With no finished game, there is no card.
+- **Check:** `make devbox-shot OUT=/tmp/rt2909.png WIN=1`;
+  `BigPictureTests.test_the_shelf_card_comes_with_the_first_trophy`.

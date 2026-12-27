@@ -1275,7 +1275,7 @@ def build_artwork_passes(library_by_console, label_consoles):
 
     ``label_consoles`` is passed in rather than looked up so this stays free of
     the rendering stack; callers hand in
-    ``cartridge_render.consoles_with_frames()``.
+    ``cartridge_render.label_consoles()``.
     """
     eligible = set(label_consoles or ())
     boxart = {console: roms for console, roms in library_by_console.items() if roms}

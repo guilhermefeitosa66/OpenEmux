@@ -38,18 +38,19 @@ from openemux.core import (
 )
 from openemux.core.bios_importer import (
     REASON_ERROR,
+    REASON_NOT_BIOS,
     REASON_OTHER_CONSOLE,
-    console_bios_names,
+    bios_import_body,
     import_bios_files_async,
 )
-from openemux.core.bios_manager import scan_all_bios_status, scan_console_bios_status
+from openemux.core.bios_manager import describe_entry, scan_all_bios_status, scan_console_bios_status
 from openemux.core.console_order import apply_console_order, move_console
 from openemux.core.embedded_credentials import has_embedded_dev_credentials
 from openemux.core.paths import is_running_in_flatpak
 from openemux.core.shaders import normalize_shader_id
 from openemux.core.share.identity import default_device_name
 from openemux.core.big_picture_shelf import full_name
-from openemux.core.systems import SYSTEM_IDS, get_system_display_name, opt_in_core_name
+from openemux.core.systems import SYSTEM_IDS, get_system_display_name, opt_in_core_name, sort_consoles
 from openemux.core.check_schedule import schedule_for
 from openemux.core.update_checker import check_for_update_async
 from openemux import __version__
@@ -201,7 +202,7 @@ def bios_import_summary(t, summary):
         heading = t("bios.import.heading_some", imported=len(imported), total=total)
     body = ""
     if rejected:
-        body = t("bios.import.body", console=console, names=", ".join(console_bios_names(console_id)))
+        body = bios_import_body(t, console_id)
     dialog = Adw.AlertDialog(heading=heading, body=body)
     dialog.add_css_class("bp-dialog")
     listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
@@ -246,6 +247,8 @@ def bios_rejection_reason(t, entry, console):
     if entry["reason"] == REASON_OTHER_CONSOLE:
         owners = ", ".join(get_system_display_name(c) for c in entry["consoles"])
         return t("bios.import.reason_other_console", owners=owners, console=console)
+    if entry["reason"] == REASON_NOT_BIOS:
+        return t("bios.import.reason_not_bios", console=console)
     return t("bios.import.reason_unknown", console=console)
 
 
@@ -680,7 +683,7 @@ class BiosSection(Section):
         if not status_by_console:
             self.add("bios:none", Row(t("bios.no_requirements"), kind=ROW_INFO), self.list_box)
             return
-        for console_id in sorted(status_by_console):
+        for console_id in sort_consoles(status_by_console):
             status = status_by_console[console_id]
             entries = status["required"] + status["optional"]
             present = sum(1 for entry in entries if entry["present"])
@@ -772,8 +775,8 @@ class BiosConsolePage(BigPage):
             ("bios.section.optional", status["optional"]),
         ):
             for entry in entries:
-                label = entry["label"]
-                if entry.get("kind") == "any_of" and label:
+                label = describe_entry(entry, t)
+                if entry.get("kind") in ("any_of", "folder") and label:
                     label = t("bios.one_of", names=label)
                 mark = "✓" if entry["present"] else "⚠"
                 self.column.append(Row(f"{mark}  {label}", t(section_key), kind=ROW_INFO))
@@ -901,14 +904,14 @@ class CoresSection(Section):
     def _core_options(self, console):
         cores = self.win.core_catalog.cores_for_console(console)
         if cores:
-            first = self.t("settings.cores.automatic", core=cores[0].display_name)
+            first = self.t("settings.cores.automatic", core=self.win.core_catalog.label(cores[0]))
         else:
             # Only a core the user fetches on purpose runs it (issue 1142).
             first = self.t("settings.cores.none")
         options = [{"id": "", "label": first}]
         # Optional cores not downloaded yet go last (issue 1025).
         downloadable = self.win.core_catalog.downloadable_for_console(console)
-        options += [{"id": core.filename, "label": core.display_name} for core in cores + downloadable]
+        options += [{"id": core.filename, "label": self.win.core_catalog.label(core)} for core in cores + downloadable]
         return options
 
     def _current_core(self, console, options):
@@ -1008,6 +1011,7 @@ class SystemSection(Section):
         self._build_welcome()
         self._build_trouble()
         self._build_saves()
+        self._build_library_backup()
         self._build_setup()
 
     def _build_language(self):
@@ -1102,6 +1106,30 @@ class SystemSection(Section):
                                      kind=ROW_ACTION, on_activate=self._export_saves), saves)
         self.add("import_saves", Row(t("settings.system.saves.import.title"), t("settings.system.saves.import.subtitle"),
                                      kind=ROW_ACTION, on_activate=self._confirm_import_saves), saves)
+
+    def _build_library_backup(self):
+        t, flow = self.t, self.win.library_backup
+        group = self.group(t("prefs.group.library_backup"), t("prefs.library_backup.description"))
+        for name, action in (
+            ("backup", flow.back_up),
+            ("restore", flow.restore),
+            ("undo", flow.undo),
+            ("cancel", flow.cancel_pending),
+        ):
+            self.add(f"library_{name}", Row(t(f"settings.system.library_backup.{name}.title"),
+                                            t(f"settings.system.library_backup.{name}.subtitle"),
+                                            kind=ROW_ACTION, on_activate=action), group)
+        # Again each time it shows: the page is kept between visits.
+        group.connect("map", self._sync_library_backup)
+        self._sync_library_backup()
+
+    def _sync_library_backup(self, *_args):
+        """One of the last two rows, or neither, as in Preferences."""
+        flow = self.win.library_backup
+        flow.on_change = self._sync_library_backup
+        pending = flow.has_pending()
+        self.rows["library_cancel"].set_visible(pending)
+        self.rows["library_undo"].set_visible(not pending and flow.can_undo())
 
     def _build_share(self):
         t, config = self.t, self.config
@@ -1613,7 +1641,7 @@ class ConsoleSection(VideoSection, CoresSection):
         cores = self.win.core_catalog.cores_for_console(console)
         downloadable = self.win.core_catalog.downloadable_for_console(console)
         if cores:
-            self.add(f"core:{console}", Row(t("context.core"), t("settings.cores.auto_resolves", core=cores[0].display_name),
+            self.add(f"core:{console}", Row(t("context.core"), t("settings.cores.auto_resolves", core=self.win.core_catalog.label(cores[0])),
                                             kind=ROW_CHOICE, value=self._core_label(console),
                                             on_activate=lambda: self._pick_core(console)), cores_box)
         elif downloadable:
@@ -1636,6 +1664,19 @@ class ConsoleSection(VideoSection, CoresSection):
         self.options_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.options_group.append(self.options_box)
         self._build_option_rows()
+
+    def relabel_core(self):
+        """Name the core again on the page as built, after a rescan (issue 1405).
+
+        Only the labels: a console that gained or lost its cores is rebuilt
+        the next time it is opened (it was marked stale).
+        """
+        cores = self.win.core_catalog.cores_for_console(self.console)
+        if not cores:
+            return
+        row = self.rows[f"core:{self.console}"]
+        row.set_value(self._core_label(self.console))
+        row.set_subtitle(self.t("settings.cores.auto_resolves", core=self.win.core_catalog.label(cores[0])))
 
     def summary(self):
         """``Snes9x · CRT Geom``: what the left column says under the console."""
@@ -1721,7 +1762,9 @@ class SettingsPage(BigPage):
         self.sync_entries()
 
     def _consoles(self):
-        consoles = list(getattr(self.win, "visible_consoles", []) or [])
+        # The consoles with games, in the canonical order: settings never
+        # follow the player's shelf arrangement (issue 1420).
+        consoles = sort_consoles(getattr(self.win, "visible_consoles", []) or [])
         return consoles or list(SYSTEM_IDS)
 
     def _add_entry(self, name, title):
@@ -1771,6 +1814,14 @@ class SettingsPage(BigPage):
             self.sections[name] = section
             self.stack.add_named(section.widget, name)
         return section
+
+    def cores_changed(self):
+        """After a rescan: the console on screen relabels its core, the others rebuild when opened."""
+        self.mark_consoles_stale()
+        if self.current is not None and self.current.startswith(CONSOLE_PREFIX):
+            # On screen, so built: only its labels change, the focus stays put.
+            self.sections[self.current].relabel_core()
+        self.sync_entries()
 
     def mark_consoles_stale(self):
         self._stale |= {name for name in self.sections if name.startswith(CONSOLE_PREFIX)}

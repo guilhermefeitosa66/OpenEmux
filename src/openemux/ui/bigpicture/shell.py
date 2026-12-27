@@ -38,7 +38,7 @@ from openemux.ui.bigpicture.rail import (
     NavRail,
 )
 from openemux.ui.bigpicture.widgets import HintBar, once, reveal_whole
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, collection_slug, is_capture_scope, is_collection_scope
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID, RECENT_ID, TROPHIES_ID, collection_slug, is_collection_scope, is_games_scope
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ CTX_PAGE = "bp-page"
 
 
 def scope_kind(scope_id):
-    """What a library scope is: all, favorites, recent, a playlist, a console.
+    """What a library scope is: all, favorites, recent, hidden, trophies, a playlist, a console.
 
     A smart playlist (issue 1170) is a "collection" here too: everything a
     playlist card does, it does.
@@ -64,6 +64,10 @@ def scope_kind(scope_id):
         return "favorites"
     if scope_id == RECENT_ID:
         return "recent"
+    if scope_id == HIDDEN_ID:
+        return "hidden"
+    if scope_id == TROPHIES_ID:
+        return "trophies"
     if is_collection_scope(scope_id):
         return "collection"
     return "console"
@@ -199,6 +203,7 @@ class BigPictureShell(Gtk.Box):
         self._settings = None
         self._import = None
         self._recent = None
+        self._statistics = None
         self._covers = None
         self._chooser = None
         self._text_entry = None
@@ -414,29 +419,35 @@ class BigPictureShell(Gtk.Box):
         row = self.win.console_list.get_first_child()
         while row is not None:
             scope_id = getattr(row, "id", None)
-            # The capture pages are the desktop's (issue 1133): Big Picture's
-            # shelf is games only.
-            if scope_id is not None and not is_capture_scope(scope_id):
+            # The capture pages are the desktop's (issue 1133) and Statistics
+            # opens from Recent (issue 1458): the shelf is games only.
+            if scope_id is not None and is_games_scope(scope_id):
                 ids.append(scope_id)
             row = row.get_next_sibling()
         return ids
 
     def game_count(self, scope_id):
-        """How many games a scope holds."""
+        """How many games a scope lists; the hidden ones count on their own
+        page only (issue 1459)."""
         win = self.win
+        hidden = win.hidden_games
         kind = scope_kind(scope_id)
         if kind == "console":
             roms = win._initial_roms.get(scope_id)
             if roms is None:
                 roms = win.playlist_manager.load_playlist(scope_id)
-            return len(roms)
+            return len(hidden.listed(roms))
+        if kind == "hidden":
+            return len(hidden.entries())
+        if kind == "trophies":
+            return len(win.trophy_case.entries())
         if kind == "all":
             return sum(self.game_count(console) for console in win.visible_consoles)
         if kind == "recent":
-            return len(win.play_history.recent())
+            return len(win.pages.recent_entries())
         if kind == "favorites":
-            return len(win.playlist_manager.load_favorites_playlist())
-        return len(win.collection_manager.paths(collection_slug(scope_id)))
+            return len(hidden.listed(win.playlist_manager.load_favorites_playlist()))
+        return len(hidden.listed_paths(win.collection_manager.paths(collection_slug(scope_id))))
 
     def on_library_changed(self):
         """The window rebuilt its library: the shelf, the chips and the recent list follow."""
@@ -446,6 +457,8 @@ class BigPictureShell(Gtk.Box):
         self.shelf.refresh()
         if self._recent is not None:
             self._recent.refresh()
+        if self._statistics is not None:
+            self._statistics.refresh()
         # A game that just ended has new states and a new "played" line.
         if self._details is not None:
             self._details.detail.refresh()
@@ -750,6 +763,13 @@ class BigPictureShell(Gtk.Box):
         if self._details is not None and self._details.detail.rom is not None:
             self._details.detail.build_starting_points()
 
+    def cores_changed(self):
+        """The core catalog was rescanned: rows naming a core read it again (issue 1405)."""
+        if self._settings is not None:
+            self._settings.cores_changed()
+        if self._details is not None and self._details.detail.rom is not None:
+            self._details.detail.sync_core_row()
+
     def refresh_save_history(self, _rom=None):
         """A save history copy was taken or restored (issue 1168)."""
         if self._details is not None:
@@ -784,6 +804,16 @@ class BigPictureShell(Gtk.Box):
         self.switch_tab(TAB_RECENT)
         return self._root_for(TAB_RECENT)
 
+    def open_statistics(self):
+        """Play time by week, month and year (issue 1458), over Recent."""
+        from openemux.ui.bigpicture.statistics import StatisticsPage
+
+        if self._statistics is None:
+            self._statistics = StatisticsPage(self)
+        self._statistics.refresh()
+        self.push(self._statistics)
+        return self._statistics
+
     def open_covers(self):
         from openemux.ui.bigpicture.tasks import CoversPage
 
@@ -793,13 +823,14 @@ class BigPictureShell(Gtk.Box):
         self.push(self._covers)
         return self._covers
 
-    def open_browser(self, mode, on_pick):
-        """The pad file browser: ``mode`` is "files" or "folder"."""
+    def open_browser(self, mode, on_pick, pick_label=None, folder=None):
+        """The pad file browser: ``mode`` is "files" or "folder". It starts in
+        ``folder``, or in the ROM folder."""
         from openemux.ui.bigpicture.file_browser import FileBrowserPage
 
         if self._browser is None:
             self._browser = FileBrowserPage(self)
-        self._browser.open(mode, on_pick)
+        self._browser.open(mode, on_pick, folder=folder, pick_label=pick_label)
         self.push(self._browser)
         return self._browser
 

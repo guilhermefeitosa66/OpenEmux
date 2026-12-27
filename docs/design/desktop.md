@@ -9,7 +9,7 @@ Where the code breaks its own rule, a gap (`D-NN`) says what and recommends a fi
 ## Contents
 
 - [Structure](#structure): window, split view, sidebar, header bars, primary menu, search bar, banners, toasts, tip bar, log panel, selection bar
-- [Library](#library): view modes, card sizes and zoom, ROM card, overlays and badges, cartridge grid, Table, grouped pages, selection, drag and drop, capture pages
+- [Library](#library): view modes, card sizes and zoom, ROM card, overlays and badges, cartridge grid, Table, grouped pages, selection, drag and drop, capture pages, Statistics
 - [Menus](#menus): context menus, view-mode menu, import menu
 - [Game details](#game-details): the details dialog, the achievements list
 - [Dialogs](#dialogs): alert dialogs, import flow, artwork, share, netplay, cheats, setup import, bulk metadata, cartridge color, smart playlist, bug report, about, shortcuts
@@ -37,10 +37,10 @@ Where the code breaks its own rule, a gap (`D-NN`) says what and recommends a fi
 ![The window collapsed below 550sp (captured on a 520 px wide screen: see Gap D-19)](img/desktop/window-narrow.webp)
 
 ### Split view and console sidebar
-**For:** choosing where you are in the library: All, Recently played, Favorites, Save States, Screenshots, playlists and one row per console with games. **Use when / not when:** a new place in the library is a sidebar row (a scope), not a tab or a header button.
+**For:** choosing where you are in the library: All, Recently played, Statistics, Favorites, Trophy Case, Save States, Screenshots, Hidden, playlists and one row per console with games. **Use when / not when:** a new place in the library is a sidebar row (a scope), not a tab or a header button.
 **Built from:** `Adw.NavigationSplitView` with sidebar width 260-360 px at fraction 0.28 (`DEFAULT_SIDEBAR_WIDTHS`, `DEFAULT_SIDEBAR_FRACTION`, `window.py` lines 162-163); a custom theme with `sidebar_width` sets min `min(width, 200)`, max `width`, fraction 0.4 (lines 166-167, 1321-1327). The sidebar page is an `Adw.NavigationPage` → `Adw.ToolbarView` with an `Adw.HeaderBar` (title "Library", primary menu at the end), a `Gtk.ListBox` with `.navigation-sidebar`, and a footer `Adw.Bin` with two flat buttons: "Import ROMs" (`Adw.ButtonContent`) and "New playlist" (`Adw.SplitButton` whose arrow offers "New smart playlist…"), `src/openemux/ui/console_sidebar.py` (`ConsoleSidebar._build`, `_append_row`). The page carries `.console-sidebar-pane` (what a theme's sidebar picture paints).
 A row: `Gtk.ListBoxRow` → box with margins 10/16 px, spacing 12: console icon (`console_icons.console_icon`), name (ellipsized), a hidden `dialog-warning-symbolic` with `.warning` for missing BIOS, and on non-virtual rows a flat `view-more-symbolic` button with `.sidebar-menu-button`.
-Virtual rows appear only when they have content, or while the user stands on them: Favorites once something is favorited, Recently played once something was launched, Save States and Screenshots once a capture exists (`_wants_favorites_row`, `_wants_recent_row`, `_wants_capture_row`).
+Virtual rows appear only when they have content, or while the user stands on them: Favorites once something is favorited, Recently played once something was launched, Statistics once a play session was recorded (of a game that is not hidden), Trophy Case once a game is mastered or completed, Save States and Screenshots once a capture exists, Hidden once a game is hidden (`_wants_favorites_row`, `_wants_recent_row`, `StatisticsPage.wants_row`, `_wants_trophies_row`, `_wants_capture_row`, `HiddenGames.wants_row`).
 **States:**
 - Selected: Adwaita's `.navigation-sidebar` selection.
 - Hover: the "⋯" button fades in (`set_opacity(1)`, `set_can_target(True)`), out on leave (`_show_menu_button`, `_hide_menu_button`).
@@ -201,6 +201,8 @@ Every badge has a tooltip and an accessible label (`update_property`, issue 915)
 ![Cartridge Grid on a SNES page](img/desktop/cartridge-grid.webp)
 A console's frame is the shape of its real cartridge, with no logo or wordmark, and comes in the same colors as the others. The Nintendo 3DS card (issue 1392) is the Nintendo DS's with the tab on its right edge; the first four below are default, black, red and blue, and the console's icon is in the sidebar.
 ![Nintendo 3DS cartridges in four shell colors, the console's icon in the sidebar](img/desktop/cartridge-grid-3ds.webp)
+A **game case** is a frame whose window shows the box art instead of a label (`cartridge_render.COVER_FRAME_CONSOLES`, the Android app's `CartFrame.cover`): the PlayStation 2's DVD case (issue 1415). Its games have no label to choose, drop or fetch; the card, Game details, the shell color dialog and Big Picture all draw the cover inside it. Below, default, blue, white and Clear.
+![PlayStation 2 game cases in four shell colors, the box art in each window](img/desktop/cartridge-grid-ps2.webp)
 
 ### Table
 **For:** a dense list with sortable, resizable metadata columns. **Use when / not when:** the layout for large libraries and metadata work; not a separate widget from the grid.
@@ -210,11 +212,28 @@ A console's frame is the shape of its real cartridge, with no logo or wordmark, 
 ![Table view with striped rows, columns and the header](img/desktop/table-view.webp)
 
 ### Grouped pages
-**For:** All, Favorites, Recently played and playlists, which mix consoles: games grouped under one heading per console.
+**For:** All, Favorites, Recently played, Hidden and playlists, which mix consoles: games grouped under one heading per console. The Trophy Case groups by play status instead (see below).
 **Built from:** `library_pages.LibraryPages._build_grouped` and `_group_header` (line 748): a row with `.console-group-header` (margin-bottom 2 px, `style.css` 75-81), the console icon, the name as `.heading` (forced to weight 700) and the count as `.dim-label .caption` ("9 games"), margins `GRID_MARGIN` or `LIST_MARGIN`, top 12 px. The count follows the search. `src/openemux/ui/grid_group.py` holds the sections.
 **States:** count updated by search; empty groups hidden.
 
 ![All page grouped by console](img/desktop/all-grouped.webp)
+
+### Hidden page
+**For:** the games the user hid (issue 1459), listed here and on no other page. **Use when / not when:** "Hide" is for a game the user keeps but does not want to see; removing it is "Delete ROM…". No confirmation: hiding is undone from its toast.
+**Built from:** a [grouped page](#grouped-pages) under the sidebar row "Hidden" (`view-conceal-symbolic`, after Screenshots); `src/openemux/ui/hidden_games.py` (`HiddenGames`) says what every other page, count and row leaves out. The game menu's "Hide" reads "Unhide" (`view-reveal-symbolic`) there, "Hide N games" on a selection. Hiding keeps the page's scroll, and the focus goes to the next game.
+**States:** no hidden game while the user stands on the page (`Adw.StatusPage` "No hidden games"); every game hidden: the consoles leave the sidebar, and All is an `Adw.StatusPage` "Every game is hidden" with a `.pill .suggested-action` button "Show hidden games".
+
+![The Hidden page, its row selected](img/desktop/hidden-page.webp)
+![All with every game hidden](img/desktop/hidden-everything.webp)
+
+### Trophy Case page
+**For:** the games the player finished (issue 1476): every game mastered, then every game completed, newest first. Read-only. **Use when / not when:** a game is there when its play status says Mastered or Completed, or when the RetroAchievements award already in the cache does; the page never changes a status and never asks the network. Beaten, achievements, points and ranks are not shown here.
+**Built from:** a [grouped page](#grouped-pages) under the sidebar row "Trophy Case" (`openemux-trophy-symbolic`, right after Favorites), with one section per status instead of per console: the header is the status's own icon and name (`play_status.ICONS`, "Mastered", "Completed") and the count; each section is one grid mixing consoles, like Recently played (cartridges fitted to one slot). The line under each card is the console and the date (`i18n.dates.full_date`), with "· RA" for an award from RetroAchievements; a screen reader hears "earned on RetroAchievements" instead (`accessible_caption`). The order is the page's own, newest first: the sort menu does not apply. `src/openemux/ui/trophy_case.py` (`TrophyCase`) picks the games, `src/openemux/core/trophy_case.py` the groups, the order, and the one file kept of two of the same RetroAchievements game. Hidden games (issue 1459) are left out.
+**States:** one section when the other is empty; no game while the user stands on the page (`Adw.StatusPage` with the trophy, "No trophies yet"); at 360 px the second card of a row is cut, the window's [Gap D-19](#main-window).
+
+![The Trophy Case, its row selected](img/desktop/trophy-case.webp)
+![The Trophy Case at 360 px (Gap D-19)](img/desktop/trophy-case-narrow.webp)
+![The Trophy Case with no game left](img/desktop/trophy-case-empty.webp)
 
 ### Selection
 **For:** acting on many games. **Use when / not when:** selection never launches a game.
@@ -225,13 +244,28 @@ A console's frame is the shape of its real cartridge, with no logo or wordmark, 
 **For:** the "Save States" and "Screenshots" sidebar entries: a grid of thumbnails grouped by game, newest game first (issue 1133).
 **Built from:** `src/openemux/ui/captures.py`; a click on a thumbnail opens its menu and never starts a game. Empty: `Adw.StatusPage` with the kind's icon; a search with no match: `Adw.StatusPage` `system-search-symbolic` (lines 341-342).
 
+### Statistics page
+**For:** the "Statistics" sidebar entry under "Recently played": how much was played this week, month or year, on which days, which games and which consoles (issue 1458). **Use when / not when:** read only, apart from "Clear statistics…"; what one game was played is in its Game details.
+**Built from:** `StatisticsPage`, `src/openemux/ui/statistics_page.py`: a `Gtk.ScrolledWindow` with an `Adw.Clamp` of 600 px (`PAGE_WIDTH`), spacing 24. From the top: Week / Month / Year as `.linked` `Gtk.ToggleButton`s; the total (`.title-1`) over a `.dim-label` line; three `Adw.PreferencesGroup`s, "Play time" and "Most played consoles" of [rows with a bar](#row-with-a-bar), "Most played games" of `Adw.ActionRow`s with the cover (48 px), the time and `go-next-symbolic`, which open Game details; a `.dim-label .caption` saying since when it counts and what it leaves out; "Clear statistics…" (`.pill`). The view menu is hidden, and typing searches the whole library.
+**States:** a period with no play (`Adw.StatusPage.compact`, no lists); a game whose file is gone (its file name, no arrow, not activatable); no session to count (the full `Adw.StatusPage`, seen only right after clearing or after hiding the last game with one, since the row goes away with the user); counting began inside the period (the lines start there: "0 min" is only said of time that was counted); clearing (`Adw.AlertDialog`, "Clear" `.destructive-action`, Cancel by default); a hidden game (issue 1459) is in no total, line or list, without the page saying so (`StatisticsPage.paths`), and clearing deletes its sessions too.
+**Focus:** Up and Down leave the Week / Month / Year line (`ButtonLine`), Left and Right walk it. Every row takes the focus, so the page scrolls with the keyboard and the pad.
+
+![Statistics for the week](img/desktop/statistics.webp)
+![The end of the page, on Month](img/desktop/statistics-month.webp)
+![Asking before clearing](img/desktop/statistics-clear.webp)
+
+### Row with a bar
+**For:** a few times to compare in a list, instead of a chart. **Use when / not when:** the number is always there as text and the bar only repeats it, so nothing depends on seeing it or its color; a task's progress uses a [banner](#banners).
+**Built from:** `bar_row(name, time, share)` in `statistics_page.py`: an `Adw.PreferencesRow`, not activatable, margins 12, with the name, the time (`.dim-label`) and under them a stock `Gtk.ProgressBar` filled to the share of the longest time in the list. The row's accessible label is "name, time" and the bar is `PRESENTATION`.
+**States:** zero ("0 min", empty bar); focus (the ring of every list row).
+
 ---
 
 ## Menus
 
 ### Context menus
 **For:** the actions on one game, a selection, a console row, a playlist row, the sidebar's empty area or a theme card. **Use when / not when:** every right-click, Menu key and gamepad context menu uses these helpers; a menu of app-level choices uses a `Gio.Menu` instead (see the gap).
-**Built from:** `build_context_popover(entries)` in `src/openemux/ui/context_menu.py`: a `Gtk.Popover` subclass with `.menu`, no arrow, holding a `.context-menu-box` (padding 6 px) of flat buttons `.context-menu-item` (padding 6/10 px, min-height 22 px, radius 6 px, icon 16 px at opacity 0.75, `style.css` 418-434). The rows are hand-built because GTK 4 hides icons on menu-model items. Entries are a leaf `(label, action, icon)`, a leaf with a 14 px color swatch (cartridge colors), `SEPARATOR`, or a `Submenu` that opens a nested popover on hover or focus. One context menu may be open at a time (`present_context_popover`). The ROM menu's entries: `rom_context.card_menu_entries` (Game details…, favorite, Play from, Load state, Start fresh, Play together, Core, Shader, Cartridge color, Status, playlists, Share, Steam, Show in file manager, Rename…, Delete ROM…).
+**Built from:** `build_context_popover(entries)` in `src/openemux/ui/context_menu.py`: a `Gtk.Popover` subclass with `.menu`, no arrow, holding a `.context-menu-box` (padding 6 px) of flat buttons `.context-menu-item` (padding 6/10 px, min-height 22 px, radius 6 px, icon 16 px at opacity 0.75, `style.css` 418-434). The rows are hand-built because GTK 4 hides icons on menu-model items. Entries are a leaf `(label, action, icon)`, a leaf with a 14 px color swatch (cartridge colors), `SEPARATOR`, or a `Submenu` that opens a nested popover on hover or focus. One context menu may be open at a time (`present_context_popover`). The ROM menu's entries: `rom_context.card_menu_entries` (Game details…, favorite, Play from, Load state, Start fresh, Play together, Core, Shader, Cartridge color, Status, playlists, Hide, Share, Steam, Show in file manager, Rename…, Delete ROM…).
 **States:** insensitive row (`action=None`, for example an empty save slot); radio-like rows marked by an icon on the chosen entry only; submenu open.
 
 ![ROM context menu with the Cartridge color submenu open](img/desktop/context-menu.webp)
@@ -241,7 +275,10 @@ A console's frame is the shape of its real cartridge, with no logo or wordmark, 
 **Built from:** `Gio.Menu` models in `Gtk.MenuButton` / `Adw.SplitButton` (`window.py` `_populate_view_mode_menu`, line 1362), with two custom children registered into the popover (`zoom`, `table-columns`). The smart playlist entry is a bare `Gtk.Popover` holding one flat button (`console_sidebar.py` 151-158).
 **States:** stateful actions draw radios and checks (`view-mode`, `sort-order`, `layout-follow-global`).
 
+"Sort by" lists the orders in this sequence: name both ways, "Recently played", "Recently added", "Most played" (play time, not launches), "Highest rated", then "File size", "Platform" (not on a page grouped by console), "Status" and "Achievement progress" (only with achievements on). An order that ranks games puts the ones with nothing to rank last, and ties go A to Z (issue 1460). "Sort games by" in Settings has the same list.
+
 ![View mode menu open](img/desktop/view-mode-menu.webp)
+![The "Sort by" list](img/desktop/sort-by-menu.webp)
 
 > **Gap D-11.** Three menu builds coexist: icon rows hand-built in `context_menu.py`, icon-less `Gio.Menu` popovers in the header and primary menu, and a lone `Gtk.Popover` with one button for "New smart playlist…". The same kind of choice (for example "Sort by" versus a context submenu) looks different by where it opens. **Recommended:** document when each is used (model menus for app and view choices, icon menus for object actions) and make the smart-playlist entry a `Gio.Menu` item like the Import button's.
 
@@ -281,8 +318,9 @@ A console's frame is the shape of its real cartridge, with no logo or wordmark, 
 - Refreshing: the header's spinner turns and the refresh button is insensitive.
 - Empty set after a refresh: one row, "RetroAchievements has no achievements for this game." The progress bar is hidden.
 - No player counts (a list cached before issue 1380, or an answer without them): no share line; "Rarest First" keeps those achievements last, in set order.
+- Rare (issue 1480): under 10% of players as the row shows it (`achievements_order.is_rare`; "10%" is not rare), the share line reads "Rare · N% of players". Unlocked, the badge holder also gets `.achievement-badge-rare`: a 2 px `outline` in `@accent_bg_color` (the card's "Mastered" pill color) with a −2 px offset, so it sits inside the box, follows the radius and changes no size. Locked rare achievements keep the word and get no ring. The section's badge strip uses the same class, and its tooltip and accessible name read "<title> · Rare · <date>" or "<title> · Rare · Locked".
 
-![Achievements list with made-up badges: short, wrapping and missing descriptions, the newest unlock first, locked last, the share of players under each](img/desktop/details-achievements-list.webp)
+![Achievements list with made-up badges: short, wrapping and missing descriptions, the newest unlock first, locked last, the share of players under each, a rare unlock with the accent ring](img/desktop/details-achievements-list.webp)
 
 ![The achievements list's sort menu open: Recently Unlocked, Set Order, Rarest First](img/desktop/details-achievements-sort.webp)
 
@@ -382,17 +420,21 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 | Input | `input-gaming-symbolic` | Controller, Controller drawing, Game Controls, System Hotkeys, Stick and Feedback, Turbo |
 | Video | `applications-graphics-symbolic` | Game Window, In-Game Bar, Per Console (subpages: Shaders per Console, Bezels) |
 | Cores | `application-x-executable-symbolic` | Cores per Console, Advanced (core options), Core downloads |
-| System | `applications-system-symbolic` | Language, Interface (theme, wallpaper, background picture), Big Picture, Getting started, Saves, Initial Setup, Portable |
+| System | `applications-system-symbolic` | Language, Interface (theme, wallpaper, background picture), Big Picture, Getting started, Saves, Library Backup, Initial Setup, Portable |
 | Accounts | `system-users-symbolic` | ScreenScraper Account, RetroAchievements, SteamGridDB |
 | AI Agents | `utilities-terminal-symbolic` | setup commands in `.card .agent-setup-text` labels |
 `PLACES` (line 122) maps named destinations (artwork, game_info, screenscraper, achievements, hardcore) to a page and a row that takes focus.
-**Row types used** (counts across `src/openemux/ui/`, Big Picture excluded): `Adw.ActionRow` 85, `Adw.ComboRow` 30, `Adw.SwitchRow` 26, `Adw.EntryRow` 13, `Adw.ExpanderRow` 8, `Adw.PasswordEntryRow` 5, `Adw.SpinRow` (Input, Big Picture text size, smart playlists), one `Adw.PreferencesRow` (the theme cards), and `Gtk.Scale` inside rows for "Picture strength", wallpaper transparency and the theme editor. Subpages are pushed with `_build_subpage` (line 2267).
+**Row types used** (counts across `src/openemux/ui/`, Big Picture excluded): `Adw.ActionRow` 85, `Adw.ComboRow` 30, `Adw.SwitchRow` 26, `Adw.EntryRow` 13, `Adw.ExpanderRow` 8, `Adw.PasswordEntryRow` 5, `Adw.SpinRow` (Input, Big Picture text size, smart playlists), two `Adw.PreferencesRow` (the theme cards, the [rows with a bar](#row-with-a-bar)), and `Gtk.Scale` inside rows for "Picture strength", wallpaper transparency and the theme editor. Subpages are pushed with `_build_subpage` (line 2267).
 **Input page specifics:** the controller drawing (`ControllerDrawing`, `.controller-drawing-card` with no padding, targets `button.controller-target` that ring in the accent with a dark and a light line so they read on any console body, `.current` and `.lit` while capturing, `style.css` 285-350); the row being remapped gets `.input-mapping-current` (accent 0.18, radius 8 px).
 **States:** search (built-in); a page shell visible before its build; a group's description under its title.
 
 ![Preferences, Library page](img/desktop/prefs-library.webp)
 ![Preferences, Input page with the controller drawing](img/desktop/prefs-input.webp)
+![Preferences, Cores page: each core named with its version](img/desktop/prefs-cores.webp)
 ![Preferences, Input page scrolled to the Nintendo 3DS drawing](img/desktop/prefs-input-3ds.webp)
+![Preferences, Input page scrolled to the PlayStation 2 drawing, with L3 and R3 beside Select and Start](img/desktop/prefs-input-ps2.webp)
+A console whose core boots any BIOS file of its folder (the PS2's pcsx2, issue 1415) has one row naming the files it is known by, then "another BIOS file of your own" and the folder; "Open BIOS settings" brings the console's row into view, opened.
+![Preferences, BIOS page with the PlayStation 2 row open](img/desktop/prefs-bios-ps2.webp)
 
 ### Adding a setting
 The order: a row in an existing group before a new group, a new group before a new page. In practice:
@@ -414,6 +456,20 @@ The order: a row in an existing group before a new group, a new group before a n
 **States:** the card in use gets `.ready-theme-current` (2 px accent outline at -2 px) on `.ready-theme-card` (flat button, padding 6 px, radius 12 px).
 
 ![Settings, Interface group with theme cards](img/desktop/theme-picker.webp)
+
+### Library backup
+**For:** the whole library in one file, and back (issue 1461, [format](../library-backup.md)).
+**Built from:** the "Library Backup" group of Settings > System: `Adw.ActionRow`s with a prefix icon and `go-next-symbolic`, a description that says what is left out. The flow is `LibraryBackupFlow` (`src/openemux/ui/library_backup.py`), one for both layouts: Settings closes, the task banner shows the work with Cancel, an `Adw.AlertDialog` shows the counts and the size of a backup before anything is written, and a restore opens its preview (below). "Choose Folder…" is suggested, "Replace" destructive, Cancel the default in both.
+**States:** "Undo the last restore" only when there is one; "Cancel the restore" in its place while one waits for the restart. The banner's label holds the progress ("Backing up your library: 1.2 GB of 5.0 GB"): a task counted in bytes is begun with `counted=False`, which leaves the raw numbers out. A finished restore or undo that waits says so in a toast that stays. A failure is a dialog: why, then "Nothing was changed."
+
+![Library Backup group in Settings, System](img/desktop/library-backup-rows.webp)
+![What a backup holds, before choosing the folder](img/desktop/library-backup-ask.webp)
+![The restore's preview with Replace chosen, before it copies anything](img/desktop/library-restore-ask.webp)
+
+**Restore preview (issue 1479):** `RestorePreviewDialog(Adw.Dialog)` 560 × 680 (`src/openemux/ui/library_restore_dialog.py`), header bar with Cancel, the title "Restore Library" and the backup's date as an `Adw.WindowTitle`, and the confirm button, which follows the choice: "Replace" `.destructive-action` or "Merge" `.suggested-action`. Content: a `.boxed-list` of two radio `Adw.ActionRow`s (a grouped `Gtk.CheckButton` prefix, Replace active), a `.dim-label` with the counts and what the choice does, a `Gtk.SearchEntry` above 20 games (Ctrl+F), and the games in a `Gtk.ListView` (`GameList`, virtualized for thousands) inside a `.card` scroller: a `.heading` title per group with its count, then rows of a 32 × 44 cover (the one here, else the backup's, decoded on the cover pool), the title and a `.dim-label .caption` line "Console · what happens". No match: `Adw.StatusPage` "No games found" (`.compact`).
+**States:** Replace (the games that lose their data first); Merge (what each game gets, the ones with nothing to add last); searching; no match; narrow (the lines wrap).
+![The preview with Merge chosen: what each game gets](img/desktop/library-restore-merge.webp)
+![The preview at 360 px](img/desktop/library-restore-narrow.webp)
 
 ### Theme card and preview
 **For:** a miniature of the app in a theme's colors and shapes.
@@ -473,11 +529,13 @@ Rule: an `Adw.StatusPage` with an icon, one line saying what is missing, and the
 | Playlist | playlist icon | `collections.empty.*` | none | `library_pages.py` 840 |
 | Console page | `applications-games-symbolic` | "No games here yet" / the playlist file path | none | `library_pages.py` 845 |
 | Save States / Screenshots | the kind's icon | per kind | none | `captures.py` 341 |
+| Statistics, nothing recorded / nothing in the period | `openemux-statistics-symbolic` | `stats.empty.*` / `stats.nothing.*` | none (playing is what fills it) | `statistics_page.py` |
 | Cheats | `applications-games-symbolic` | `cheats.empty.*` | Add (`.pill .suggested-action`), Import, Find codes (`.pill`) | `cheats_dialog.py` 141 |
 | Share: no devices / unavailable | `network-wireless-no-route-symbolic` / `dialog-error-symbolic` | | | `share_dialog.py` 172-179 |
 | Steam artwork without a key | `image-x-generic-symbolic` | `steam.art.no_key.title` | | `steam_artwork_dialog.py` 127 |
 
 ![Empty library](img/desktop/empty-library.webp)
+![Statistics after clearing](img/desktop/statistics-empty.webp)
 
 > **Gap D-01.** Most library empty states carry no action (Favorites, Recently played, All, playlists, console pages, capture pages), and the console page's description is the playlist file path, which is not "what is missing" in the user's words. **Recommended:** add the action each needs (Import to a console page, "Browse the library" from Favorites) and a sentence instead of the path when a change touches them.
 

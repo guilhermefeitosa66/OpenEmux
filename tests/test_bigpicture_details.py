@@ -36,9 +36,11 @@ if HAVE_DISPLAY:
 
 
 class _Core:
-    def __init__(self, filename, display_name):
+    def __init__(self, filename, display_name, version=""):
         self.filename = filename
         self.display_name = display_name
+        self.version = version
+        self.installed = True
 
 
 class _DetailsCase(BigPictureCase):
@@ -202,7 +204,7 @@ class ThePage(_DetailsCase):
         self.assertEqual(content.get_last_child().get_label(), self.said("netplay.menu.play_together"))
         # The fresh start stays under the pair.
         self.assertIs(page.play_line.get_next_sibling(), page.fresh_row)
-        self.pump()
+        self.wait_for_layout(page.play_button, page.play_together_button)
         page.play_button.grab_focus()
         self.pump()
         # Through the navigator, as the pad does.
@@ -491,6 +493,24 @@ class TheStatusRow(_DetailsCase):
 
 @needs_display
 class TheSettingsRows(_DetailsCase):
+    def test_the_core_row_and_chooser_carry_the_version(self):
+        # Issue 1405.
+        self.cores[:] = [_Core("snes9x_libretro.so", "Snes9x", "1.61"), _Core("bsnes_libretro.so", "bsnes", "v115")]
+        page = self.open()
+        self.assertEqual(page.core_row.value_label.get_label(), "Snes9x v1.61")
+        page.core_row.emit("clicked")
+        labels = [option["label"] for option in self.choosers[-1]["options"]]
+        self.assertEqual(labels[1:], ["Snes9x v1.61", "bsnes v115"])
+        self.assertEqual(labels[0], self.said("details.console_default", value="Snes9x v1.61"))
+
+    def test_a_rescan_relabels_the_core_row(self):
+        # Code review of PR 1409.
+        self.cores[:] = [_Core("snes9x_libretro.so", "Snes9x", "1.61")]
+        page = self.open()
+        self.cores[:] = [_Core("snes9x_libretro.so", "Snes9x", "1.62")]
+        self.shell.cores_changed()
+        self.assertEqual(page.core_row.value_label.get_label(), "Snes9x v1.62")
+
     def test_the_core_chooser_writes_the_per_game_core(self):
         page = self.open()
         self.assertEqual(page.core_row.value_label.get_label(), "Snes9x")
@@ -523,7 +543,7 @@ class TheSettingsRows(_DetailsCase):
 
     def test_an_optional_core_is_offered_and_saved_once_downloaded(self):
         # Issue 1025.
-        offered = [mock.Mock(filename="pokedaisy_libretro.so", display_name="PokeDaisy · download")]
+        offered = [mock.Mock(filename="pokedaisy_libretro.so", display_name="PokeDaisy · download", installed=False)]
         page = self.open()
         with mock.patch.object(self.win.core_catalog, "downloadable_for_console", return_value=offered):
             page.core_row.emit("clicked")
@@ -629,7 +649,7 @@ class ThePlaylistsArtworkAndFileRows(_DetailsCase):
         self.assertEqual(self.ids(), [ART_FETCH, ART_CHOOSE])
         # Fetch: one task with both kinds where there is a frame, one without.
         with mock.patch.object(self.win, "_start_artwork_sync") as start, mock.patch.object(
-            details_module.cartridge_render, "has_frame", return_value=True
+            details_module.cartridge_render, "label_consoles", return_value=["SFC"]
         ):
             self.pick(ART_FETCH)
         passes = start.call_args.args[0]
@@ -641,7 +661,7 @@ class ThePlaylistsArtworkAndFileRows(_DetailsCase):
         reload.assert_called_once()
         refresh.assert_called_once_with(self.game)
         with mock.patch.object(self.win, "_start_artwork_sync") as start, mock.patch.object(
-            details_module.cartridge_render, "has_frame", return_value=False
+            details_module.cartridge_render, "label_consoles", return_value=["PS2"]
         ):
             self.assertTrue(page._fetch_artwork())
         self.assertEqual(len(start.call_args.args[0]), 1)

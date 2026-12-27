@@ -26,7 +26,7 @@ from threading import Thread
 
 from openemux.core import atomic_write, library_layout, rom_patches
 from openemux.core.archives import is_archive, loads_archives_natively
-from openemux.core.bios_catalog import bios_system_subdir
+from openemux.core.bios_catalog import bios_system_subdir, folder_entry
 from openemux.core.bios_importer import console_bios_names
 from openemux.core.disc_sheets import folder_listed_files, same_file_key
 from openemux.core.scraper import SUPPORTED_COVER_EXTS
@@ -157,7 +157,9 @@ def collect_battery_saves(roms_dir, consoles=None):
 def _core_system_files(roms_dir, console):
     """The files a core keeps beside its BIOS, in ``<console>/bios/<subdir>/``."""
     subdir = bios_system_subdir(console)
-    if not subdir:
+    if not subdir or folder_entry(console) is not None:
+        # A folder whose core boots any file in it (pcsx2's, issue 1415) holds
+        # the player's BIOS dumps under their own names: none is a save.
         return []
     directory = library_layout.bios_dir(roms_dir, console) / subdir
     if not directory.is_dir():

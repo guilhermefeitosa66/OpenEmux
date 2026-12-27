@@ -45,6 +45,12 @@ Another is the Nintendo 3DS, `nintendo_3ds__n3ds_library.png` and its `@2x`
 `@2x` file is the Android app's `console_n3ds.png` pixel for pixel, and the
 16 px file is the same drawing reduced. No logo and no wordmark. MIT as well.
 
+The PlayStation 2, `playstation_2__ps2_library.png` and its `@2x` (issue
+1415), is drawn the same way: OpenEmu has no PS2 icon. It ports
+`pkg/android/openemux/tools/gen-console-ps2.py`, which OpenEmux wrote; the
+`@2x` file is the Android app's `console_ps2.png` pixel for pixel. No logo and
+no wordmark. MIT.
+
 The Arcade icon (issue 1142) is OpenEmu's own: `arcade__arcade_library.png` is
 `OpenEmu/SystemPlugins/Arcade/Images.xcassets/arcade_library.imageset/arcade_library.png`
 at the commit above, byte for byte. OpenEmu ships it at 16 px only, so its
@@ -107,7 +113,9 @@ the section below:
 - `symbolic/hicolor/scalable/actions/openemux-trophy-symbolic.svg`, the trophy
   of RetroAchievements on the cards and in the game details (issue 1026);
 - `symbolic/hicolor/scalable/actions/openemux-tip-symbolic.svg`, the light bulb
-  before each tip in the tip bar (issue 1299).
+  before each tip in the tip bar (issue 1299);
+- `symbolic/hicolor/scalable/actions/openemux-statistics-symbolic.svg`, the
+  three bars of the Statistics page (issue 1458).
 
 `symbolic/hicolor/scalable/actions/openemux-moon-symbolic.svg`, the toggle's
 moon, is not an exception: it is Adwaita's `weather-clear-night-symbolic`,

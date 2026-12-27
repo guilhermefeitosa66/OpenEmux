@@ -142,6 +142,12 @@ class LibraryTests(_AgentCase):
         listed = self.ok("list_games", scope="SFC", sort="name_desc", limit=1, offset=0)
         self.assertEqual(listed["total"], 2)
         self.assertEqual([g["id"] for g in listed["games"]], [self.SM])
+        self.win.play_history.record_play_time(self.rom(self.SM)["path"], 600)
+        self.win.game_metadata.set_fields(self.rom(self.CT)["path"], {"rating": "4"})
+        for order, first in (("most_played", self.SM), ("highest_rated", self.CT)):
+            with self.subTest(order=order):
+                listed = self.ok("list_games", scope="SFC", sort=order)
+                self.assertEqual(listed["games"][0]["id"], first)
         self.assertEqual(self.ok("list_games")["total"], 3)
         self.assertEqual(self.ok("list_games", query="metroid")["total"], 2)
         self.assertEqual(self.ok("list_games", missing_artwork=True)["total"], 3)
@@ -218,6 +224,36 @@ class LibraryTests(_AgentCase):
         with mock.patch.object(AgentActions, "library", side_effect=[full, without]):
             result = self.ok("delete_game", games=[self.CT, self.SM], confirm=True)
         self.assertEqual(result, {"moved_to_trash": [self.CT], "failed": [self.SM]})
+
+
+class HiddenGamesTests(_AgentCase):
+    """Issue 1459: listed in the "hidden" scope alone, found by id anywhere."""
+
+    def test_hiding_takes_a_game_out_of_every_scope_but_hidden(self):
+        self.ok("set_favorite", games=[self.CT], favorite=True)
+        slug = self.ok("create_collection", name="Mine", games=[self.CT, self.SM])["id"]
+        self.assertEqual(self.ok("set_hidden", games=[self.CT], hidden=True), {"changed": 1})
+        self.assertEqual(self.ok("set_hidden", games=[self.CT], hidden=True), {"changed": 0})
+        for scope, total in (("all", 2), ("SFC", 1), ("favorites", 0), ("hidden", 1), (f"collection:{slug}", 1)):
+            self.assertEqual(self.ok("list_games", scope=scope)["total"], total, scope)
+        self.assertEqual(self.ok("list_games", scope="hidden")["games"][0]["id"], self.CT)
+        consoles = {c["id"]: c["games"] for c in self.ok("list_consoles")["consoles"]}
+        self.assertEqual(consoles["SFC"], 1)
+        mine = next(c for c in self.ok("list_collections")["collections"] if c["id"] == slug)
+        self.assertEqual(mine["games"], 1)
+
+    def test_an_id_still_finds_it_and_says_so(self):
+        self.assertFalse(self.ok("get_game", game=self.CT)["hidden"])
+        self.ok("set_hidden", games=[self.CT], hidden=True)
+        self.assertTrue(self.ok("get_game", game=self.CT)["hidden"])
+        self.assertEqual(self.ok("set_hidden", games=[self.CT], hidden=False), {"changed": 1})
+
+    def test_the_page_can_be_shown_and_library_wide_work_covers_it(self):
+        self.ok("set_hidden", games=[self.CT], hidden=True)
+        self.ok("show_scope", scope="hidden")
+        self.assertEqual(self.ok("get_status")["showing"], "hidden")
+        self.assertEqual(len(self.actions.scope_games(ALL_CONSOLES_ID, with_hidden=True)), 3)
+        self.assertEqual(sum(map(len, self.actions.resource_library()["consoles"].values())), 2)
 
 
 class CollectionTests(_AgentCase):
@@ -530,6 +566,8 @@ class ViewTests(_AgentCase):
         self.assertFalse(self.config.has_scope_override(self.win._current_scope()))
         self.assertIn("without", self.refused("set_layout", scope=current, follow_global=True, view_mode="list"))
         self.assertIn("needs a scope", self.refused("set_layout", follow_global=True))
+        for order in ("most_played", "highest_rated"):
+            self.assertEqual(self.ok("set_layout", sort=order)["sort"], order)
         self.ok("set_layout", sort="meta_genre_asc")
         self.assertIn("Unknown sort", self.refused("set_layout", sort="sideways"))
 
@@ -612,6 +650,33 @@ class ThemeTests(_AgentCase):
         self.ok("update_theme", theme=theme_id, values={"accent": "#000000"})
         self.ok("delete_theme", theme=theme_id, confirm=True)
         use.assert_not_called()
+
+    def test_deleting_a_slot_theme_resets_the_slot_and_repaints_under_system(self):
+        # Issue 1441: the slot used to keep the dead id and its colours.
+        theme_id = self.ok("create_theme", name="Slot", base="dark", use=False)["id"]
+        self.config.set_theme("system")
+        self.config.set_theme_slot("dark", theme_id)
+        use = self.patch(self.actions, "_use_theme")
+        self.ok("delete_theme", theme=theme_id, confirm=True)
+        self.assertEqual(self.config.get_ui_settings()["theme_dark"], "dark")
+        use.assert_called_once_with("system")
+
+    def test_deleting_a_slot_theme_under_a_pinned_theme_only_resets_the_slot(self):
+        theme_id = self.ok("create_theme", name="Slot", base="light", use=False)["id"]
+        self.config.set_theme("dark")
+        self.config.set_theme_slot("light", theme_id)
+        use = self.patch(self.actions, "_use_theme")
+        self.ok("delete_theme", theme=theme_id, confirm=True)
+        self.assertEqual(self.config.get_ui_settings()["theme_light"], "light")
+        use.assert_not_called()
+
+    def test_editing_a_slot_theme_under_system_repaints_it(self):
+        theme_id = self.ok("create_theme", name="Slot", base="dark", use=False)["id"]
+        self.config.set_theme("system")
+        self.config.set_theme_slot("dark", theme_id)
+        use = self.patch(self.actions, "_use_theme")
+        self.ok("update_theme", theme=theme_id, values={"accent": "#000000"})
+        use.assert_called_once_with("system")
 
     def test_bad_values(self):
         self.assertIn("needs a name", self.refused("create_theme", name="   ", base="dark"))

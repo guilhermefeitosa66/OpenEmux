@@ -84,9 +84,10 @@ CODE_FORMATS = {
 }
 
 
-#: Consoles whose core takes no cheats at all (``cheats = "false"`` in its
-#: ``.info``), so the app offers none: Azahar's (issue 1392).
-NO_CHEAT_CONSOLES = frozenset({"N3DS"})
+#: Consoles whose core takes no cheats from RetroArch, so the app offers none:
+#: Azahar's (``cheats = "false"`` in its ``.info``, issue 1392), and pcsx2's,
+#: which reads only its own patch files (issue 1415).
+NO_CHEAT_CONSOLES = frozenset({"N3DS", "PS2"})
 
 
 def offered(console):

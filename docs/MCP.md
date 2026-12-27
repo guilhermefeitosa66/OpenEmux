@@ -75,6 +75,7 @@ file is never changed.
 | `rename_game` | Rename a game |  |
 | `delete_game` | Delete games | asks first |
 | `set_favorite` | Favorite or unfavorite |  |
+| `set_hidden` | Hide or unhide |  |
 | `list_collections` | List collections | read-only |
 | `create_collection` | Create a collection |  |
 | `create_smart_collection` | Create a smart collection |  |
@@ -140,6 +141,12 @@ removed from a smart collection by hand: change its rules instead.
 `set_metadata` also sets a game's play status: `status` takes `want_to_play`,
 `playing`, `beaten`, `completed`, `mastered` or `dropped`, and an empty string
 clears it. `get_game` returns it with the other details.
+
+`set_hidden` keeps games out of the library, or shows them again. `list_games`,
+the counts of `list_consoles` and `list_collections` and the library resource
+leave hidden games out; the scope `hidden` lists them. `get_game` still finds one
+by its id, with `hidden: true`, and `sync_artwork` and `lookup_metadata` cover
+them.
 
 "Asks first" tools cannot be undone from OpenEmux (deleting moves files to the
 trash, where the system allows it). They refuse to run unless the call carries

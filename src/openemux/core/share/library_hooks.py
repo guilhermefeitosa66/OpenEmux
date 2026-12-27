@@ -7,8 +7,22 @@ through a :class:`receive.LibraryHooks`; this is the one the app passes in.
 from openemux.core.share.receive import LibraryHooks
 
 
+def merge_into_history(history, rom_path, seconds, offered):
+    """Set a game's play time to the merged ``seconds`` (issue 1336).
+
+    ``offered`` is the play time this device put in the transfer; anything
+    played since (a session that ended while the files travelled) stays on
+    top, and the next sync counts it. Returns the play time written.
+    """
+    current = history.play_seconds(str(rom_path))
+    total = seconds + max(0.0, current - offered)
+    history.update_many({str(rom_path): {"play_seconds": total}})
+    return total
+
+
 class ManagerLibraryHooks(LibraryHooks):
-    def __init__(self, playlists, config, game_info=None, on_game_info=None, save_cards=None):
+    def __init__(self, playlists, config, game_info=None, on_game_info=None, save_cards=None,
+                 on_play_time=None):
         self.playlists = playlists
         self.config = config
         #: The Dreamcast card store (issue 1213), told of a received card.
@@ -17,6 +31,9 @@ class ManagerLibraryHooks(LibraryHooks):
         #: ``on_game_info(rom_path)`` after a game's info changed, so the
         #: library can show it (called from the transfer's thread).
         self.on_game_info = on_game_info
+        #: ``on_play_time(rom_path, seconds, answered)``: the app merges it
+        #: into its ``PlayHistory`` on the main loop (issue 1336).
+        self.on_play_time = on_play_time
 
     def set_favorite(self, rom_path):
         # Adds only: a game the receiver already has and did not favorite
@@ -43,3 +60,7 @@ class ManagerLibraryHooks(LibraryHooks):
     def link_save_card(self, rom_path, card_path):
         if self.save_cards is not None:
             self.save_cards.link(str(rom_path), card_path)
+
+    def set_play_time(self, rom_path, seconds, answered):
+        if self.on_play_time is not None:
+            self.on_play_time(rom_path, seconds, answered)

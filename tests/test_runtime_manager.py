@@ -405,7 +405,8 @@ class StopActiveTests(unittest.TestCase):
             self.assertFalse(success)
             self.assertTrue(error)
 
-    def test_a_process_that_already_exited_is_cleared(self):
+    def test_a_process_that_already_exited_is_left_for_the_poll(self):
+        # Issue 1463: the poll's result is what records the play time.
         with TemporaryDirectory() as tmp_dir:
             process = _FakeProcess()
             process.exit_code = 0
@@ -414,6 +415,8 @@ class StopActiveTests(unittest.TestCase):
             success, _error = manager.stop_active()
 
             self.assertFalse(success)
+            self.assertIs(manager.active_process, process)
+            self.assertEqual(manager.poll_active()["exit_code"], 0)
             self.assertIsNone(manager.active_process)
 
 
@@ -551,16 +554,6 @@ class StartupFailureTests(unittest.TestCase):
         manager.active_rom = {"path": "/roms/PS/game.chd", "console": "PS"}
         manager._launched_at = clock()
         return manager, proc
-
-    def test_how_long_the_game_has_been_up(self):
-        # Issue 1168: the session's length for an exit that no poll follows.
-        with TemporaryDirectory() as tmp_dir:
-            clock = _Clock()
-            manager = RuntimeManager(tmp_dir, _DummyConfig(tmp_dir), sleep=_RecordingSleep(), clock=clock)
-            self.assertEqual(manager.active_seconds(), 0.0)
-            manager, _ = self._running(tmp_dir, clock)
-            clock.advance(42)
-            self.assertEqual(manager.active_seconds(), 42)
 
     def test_a_game_still_running_reports_nothing(self):
         with TemporaryDirectory() as tmp_dir:
@@ -743,6 +736,17 @@ class StartupFailureTests(unittest.TestCase):
             proc.exit_code = 0
             manager.poll_active()
         self.assertEqual(stored, [-2.0])
+
+    def test_the_core_options_changed_in_game_are_kept(self):
+        # Issue 1434: RetroArch saved them to the launch's options file.
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock)
+            proc._openemux_core_options = mock.Mock()
+            clock.advance(600.0)
+            proc.exit_code = 0
+            manager.poll_active()
+        proc._openemux_core_options.write_back.assert_called_once_with()
 
     def test_a_game_that_left_the_volume_alone_changes_nothing(self):
         with TemporaryDirectory() as tmp_dir:

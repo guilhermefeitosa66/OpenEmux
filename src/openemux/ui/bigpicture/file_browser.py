@@ -64,6 +64,7 @@ class FileBrowserPage(BigPage):
         super().__init__(shell, t("big_picture.browser.files"), tag="bp-browser")
         self.mode = MODE_FILES
         self.on_pick = None
+        self.pick_label = None
         self.folder = None
         self.start = None
         self.marked = set()
@@ -82,11 +83,16 @@ class FileBrowserPage(BigPage):
         column.append(self.empty)
         self.body.append(self.scrolled(column))
 
-    def open(self, mode, on_pick, folder=None):
-        """Start browsing: ``mode`` picks files or a folder; ``on_pick(paths)`` takes the result."""
+    def open(self, mode, on_pick, folder=None, pick_label=None):
+        """Start browsing: ``mode`` picks files or a folder; ``on_pick(paths)`` takes the result.
+
+        ``pick_label`` is for choosing one thing that is not imported (a
+        backup, issue 1461): it names the choice, and A on a file makes it.
+        """
         t = self.win.t
         self.mode = mode
         self.on_pick = on_pick
+        self.pick_label = pick_label
         title = t("big_picture.browser.files" if mode == MODE_FILES else "big_picture.browser.folder")
         self.set_title(title)
         self.set_crumbs([t("big_picture.tab.import"), title])
@@ -121,6 +127,9 @@ class FileBrowserPage(BigPage):
     def _on_row(self, row):
         if row.entry.is_dir:
             self.load(row.entry.path)
+        elif self.pick_label is not None:
+            self.marked = {row.entry.path}
+            self.confirm()
         else:
             self.toggle_mark(row)
 
@@ -171,7 +180,7 @@ class FileBrowserPage(BigPage):
         return True
 
     def on_pad_action(self, action):
-        if action == "context":
+        if action == "context" and self.pick_label is None:
             return self.toggle_mark(self._focused_row())
         if action == "favorite":
             return self.confirm()
@@ -186,7 +195,12 @@ class FileBrowserPage(BigPage):
         if self.mode == MODE_FOLDER:
             return [
                 (g["confirm"], t("big_picture.hints.open")),
-                (g["favorite"], t("big_picture.browser.import_folder")),
+                (g["favorite"], self.pick_label or t("big_picture.browser.import_folder")),
+                (g["back"], t("big_picture.browser.up")),
+            ]
+        if self.pick_label is not None:
+            return [
+                (g["confirm"], self.pick_label),
                 (g["back"], t("big_picture.browser.up")),
             ]
         return [

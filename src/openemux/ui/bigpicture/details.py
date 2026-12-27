@@ -181,6 +181,8 @@ class GameDetail(Gtk.Box):
         self.win = shell.win
         t = self.t = shell.win.t
         self.rom = None
+        #: ``(path, index)`` of a game hidden from this page (issue 1459).
+        self._step_anchor = None
         self._states = []
         self._cover_job = 0
         self.state_tiles = []
@@ -317,13 +319,17 @@ class GameDetail(Gtk.Box):
         self.steam_art_row = Row(
             t("steam.menu.artwork"), kind=ROW_ACTION, on_activate=self._open_steam_artwork
         )
+        # Out of the library, or back in it (issue 1459).
+        self.hide_row = Row(
+            t("context.hide"), t("big_picture.details.hide.subtitle"), kind=ROW_ACTION, on_activate=self._toggle_hidden
+        )
         # The in-game save's history (issue 1168): the copies in a list, A on
         # one asks, then restores it.
         self.save_history_row = Row(
             t("details.save_history.row"), kind=ROW_ACTION, on_activate=self._open_save_history
         )
         for row in (self.status_row, self.core_row, self.shader_row, self.color_row, self.playlists_row,
-                    self.save_history_row, self.steam_row, self.steam_art_row):
+                    self.hide_row, self.save_history_row, self.steam_row, self.steam_art_row):
             rows.append(row)
         steam = steam_flow.flow_for(self.win)
         if steam is not None:
@@ -411,13 +417,19 @@ class GameDetail(Gtk.Box):
         else:
             self.favorite_button.remove_css_class("bp-on")
 
+        hidden = win.hidden_games.is_hidden(rom)
+        self.hide_row.title_label.set_label(t("context.unhide") if hidden else t("context.hide"))
+        self.hide_row.set_subtitle(
+            t("big_picture.details.unhide.subtitle") if hidden else t("big_picture.details.hide.subtitle")
+        )
+
     def is_favorite(self):
         return self.favorite_button.has_css_class("bp-on")
 
     def _effective_core_label(self):
         core = self.win.config_manager.get_rom_core_override(self.rom["path"])
         if core:
-            return self.win.core_catalog.display_name_for(core)
+            return self.win.core_catalog.label_for(core)
         return self._auto_core_label()
 
     def _sync_play_rows(self):
@@ -431,6 +443,10 @@ class GameDetail(Gtk.Box):
             self.play_button.grab_focus()
         self.play_together_button.set_visible(together)
 
+    def sync_core_row(self):
+        """Name the core again after a rescan (issue 1405)."""
+        self._sync_settings()
+
     def _sync_settings(self):
         """The three per-game settings, each saying where its value comes from."""
         rom, config = self.rom, self.win.config_manager
@@ -439,7 +455,7 @@ class GameDetail(Gtk.Box):
         core = config.get_rom_core_override(path)
         self._show_choice(
             self.core_row,
-            catalog.display_name_for(core) if core else None,
+            catalog.label_for(core) if core else None,
             self._auto_core_label(),
         )
         shaders = self.win.shader_catalog
@@ -474,10 +490,10 @@ class GameDetail(Gtk.Box):
         catalog = self.win.core_catalog
         console_core = self.win.config_manager.get_console_core_override(console)
         if console_core:
-            return catalog.display_name_for(console_core)
+            return catalog.label_for(console_core)
         cores = catalog.cores_for_console(console)
         if cores:
-            return cores[0].display_name
+            return catalog.label(cores[0])
         return self.t("context.core.none")
 
     def _color_label(self, color_id):
@@ -628,7 +644,8 @@ class GameDetail(Gtk.Box):
         """``rom``'s cartridge composite at the cover's width: its label, or
         the blank shell when it has none, as on the shelf. Runs off the UI
         thread, so it is handed the game rather than reading ``self.rom``."""
-        label = find_local_art(Path(roms_dir), rom["console"], rom["name"], LABEL_ART)
+        kind = cartridge_render.window_art_kind(rom["console"])  # a game case's is its cover (issue 1415)
+        label = find_local_art(Path(roms_dir), rom["console"], rom["name"], kind)
         return cartridge_render.render_game_cartridge(
             label, rom["console"], rom["name"], color=color, width=COVER_SIZE[0], scale=scale
         )
@@ -733,6 +750,24 @@ class GameDetail(Gtk.Box):
         # The window is the one that knows; the star follows it, never leads.
         self._sync_meta()
 
+    def _toggle_hidden(self):
+        hidden = self.win.hidden_games
+        hide = not hidden.is_hidden(self.rom)
+        # The page stays on the game, which leaves the grid: remember where it
+        # sat, so LB/RB still step to its neighbours (issue 1459).
+        self._step_anchor = self._grid_position() if hide else None
+        hidden.set_hidden([self.rom], hide)
+        self._sync_meta()
+
+    def _grid_position(self):
+        """``(path, index)`` of this game on the page the grid shows, or None."""
+        grid = self.win._visible_grid()
+        if grid is None:
+            return None
+        paths = [entry.rom.get("path") for entry in grid.visible_entries()]
+        current = self.rom.get("path")
+        return (current, paths.index(current)) if current in paths else None
+
     def on_pad_action(self, action):
         """X toggles the favorite, Y shares: Android's detail."""
         if action == "context":
@@ -802,7 +837,7 @@ class GameDetail(Gtk.Box):
         options = [{"id": CONSOLE_DEFAULT, "label": t("details.console_default", value=self._auto_core_label())}]
         # Optional cores not downloaded yet go last (issue 1025).
         downloadable = self.win.core_catalog.downloadable_for_console(self.rom["console"]) if cores else []
-        options += [{"id": core.filename, "label": core.display_name} for core in cores + downloadable]
+        options += [{"id": core.filename, "label": self.win.core_catalog.label(core)} for core in cores + downloadable]
         current = self.win.config_manager.get_rom_core_override(self.rom["path"]) or CONSOLE_DEFAULT
         self.shell.open_chooser(
             t("context.core"), options, current, self._pick_core, crumbs=self._crumbs(t("context.core"))
@@ -961,7 +996,7 @@ class GameDetail(Gtk.Box):
             win._toast(self.t("toast.sync_running"), timeout=3)
             return False
         kinds = [COVER_ART_TYPE_BOXART]
-        if cartridge_render.has_frame(rom["console"]):
+        if rom["console"] in cartridge_render.label_consoles():
             kinds.append(COVER_ART_TYPE_CARTRIDGE_LABEL)
         passes = [(kind, {rom["console"]: [rom]}) for kind in kinds]
         win._start_artwork_sync(
@@ -1022,9 +1057,18 @@ class GameDetail(Gtk.Box):
         entries = grid.visible_entries()
         paths = [entry.rom.get("path") for entry in entries]
         current = self.rom.get("path")
-        if current not in paths or len(paths) < 2:
-            return False
-        self.load(entries[(paths.index(current) + delta) % len(paths)].rom)
+        if current in paths:
+            if len(paths) < 2:
+                return False
+            target = paths.index(current) + delta
+        else:
+            # A game hidden from this page is no longer in the grid: its old
+            # place holds the next game (issue 1459).
+            anchor = self._step_anchor
+            if not paths or anchor is None or anchor[0] != current:
+                return False
+            target = anchor[1] if delta > 0 else anchor[1] - 1
+        self.load(entries[target % len(paths)].rom)
         return True
 
     def focus_default(self):

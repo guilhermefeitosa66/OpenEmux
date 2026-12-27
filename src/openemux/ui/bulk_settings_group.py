@@ -150,7 +150,7 @@ class BulkSettingsGroup:
         cores = self.win.core_catalog.cores_for_console(consoles[0])
         if not cores:
             return None
-        return [(core.filename, core.display_name) for core in cores]
+        return [(core.filename, self.win.core_catalog.label(core)) for core in cores]
 
     # ----- the rows ------------------------------------------------------------
     def _row(self, key, options, with_default=True):

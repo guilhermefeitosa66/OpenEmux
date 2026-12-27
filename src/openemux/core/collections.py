@@ -363,6 +363,40 @@ class CollectionManager:
             if path.exists():
                 path.unlink()
 
+    def replace_all(self, entries):
+        """Make ``entries`` the only collections, in their order (issue 1461).
+
+        Each is ``{"slug", "name", "kind"}`` with ``games`` (ROM paths) or, for
+        a smart playlist, ``rules``. A slug is kept where it can be, since
+        smart rules name collections by it. The files of the collections that
+        go are deleted last, after the new index is written.
+        """
+        index = []
+        taken = set()
+        for entry in entries:
+            name = entry["name"].strip()
+            if not name:
+                continue
+            slug = slugify(entry["slug"]) or slugify(name) or "collection"
+            slug = self._unique_slug(slug, taken)
+            taken.add(slug)
+            kept = {"slug": slug, "name": name}
+            if entry.get("kind") == KIND_SMART:
+                kept["kind"] = KIND_SMART
+                self._write_rules(slug, entry.get("rules"))
+                self._list_file(slug).unlink(missing_ok=True)
+            else:
+                self._write_paths(slug, entry.get("games", []))
+                self._rules_file(slug).unlink(missing_ok=True)
+            index.append(kept)
+        if not index and not self.collections_dir.is_dir():
+            return
+        self._save_index(index)
+        for suffix in (".list", RULES_SUFFIX):
+            for path in list(self.collections_dir.glob(f"*{suffix}")):
+                if path.name[: -len(suffix)] not in taken:
+                    path.unlink()
+
     def _write_paths(self, slug, paths):
         # A collection is a bag of ROM paths, so it needs the same
         # surrogate-safe encoding the playlists use (issue #214), and the same

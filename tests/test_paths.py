@@ -1,6 +1,6 @@
 import os
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -252,3 +252,50 @@ class WhereAStoreLivesTests(unittest.TestCase):
     def test_a_store_name_that_is_a_typo_raises_rather_than_guessing(self):
         with self.assertRaises(KeyError):
             paths.store_path("not-a-store")
+
+
+class SqliteReadonlyUriTests(unittest.TestCase):
+    """A data folder named with URI characters still opens read-only (issue 1435)."""
+
+    def test_uri_characters_in_the_path_are_escaped(self):
+        uri = paths.sqlite_readonly_uri(Path("/data/My #1 games/50%41/index.db"))
+        self.assertTrue(uri.startswith("file:"))
+        self.assertTrue(uri.endswith("/My%20%231%20games/50%2541/index.db?mode=ro"))
+
+    def test_a_relative_path_is_made_absolute(self):
+        uri = paths.sqlite_readonly_uri("index.db")
+        self.assertEqual(uri, f"{(Path.cwd() / 'index.db').as_uri()}?mode=ro")
+
+    def test_a_windows_share_keeps_its_server_in_the_path(self):
+        # SQLite refuses "file://nas/..." ("invalid uri authority").
+        uri = paths._sqlite_readonly_uri(PureWindowsPath(r"\\nas\home\My #1\index.db"))
+        self.assertEqual(uri, "file:////nas/home/My%20%231/index.db?mode=ro")
+
+    def test_a_windows_drive_path_reads_as_a_local_file(self):
+        uri = paths._sqlite_readonly_uri(PureWindowsPath(r"C:\Games\50%\index.db"))
+        self.assertEqual(uri, "file:///C:/Games/50%25/index.db?mode=ro")
+
+    def test_a_posix_path_has_an_empty_authority(self):
+        uri = paths._sqlite_readonly_uri(PurePosixPath("/srv/what?data/index.db"))
+        self.assertEqual(uri, "file:///srv/what%3Fdata/index.db?mode=ro")
+
+    @posix_only("Windows forbids '?' in a file name")
+    def test_a_question_mark_folder_opens_read_only_and_creates_nothing(self):
+        import sqlite3
+
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "what?data"
+            folder.mkdir()
+            db = folder / "index.db"
+            conn = sqlite3.connect(db)
+            conn.execute("CREATE TABLE meta (key, value)")
+            conn.commit()
+            conn.close()
+            conn = sqlite3.connect(paths.sqlite_readonly_uri(db), uri=True)
+            try:
+                self.assertEqual(conn.execute("SELECT count(*) FROM meta").fetchone(), (0,))
+                with self.assertRaises(sqlite3.OperationalError):
+                    conn.execute("INSERT INTO meta VALUES (1, 2)")
+            finally:
+                conn.close()
+            self.assertEqual(sorted(os.listdir(tmp)), ["what?data"])

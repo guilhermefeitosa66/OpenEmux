@@ -28,6 +28,9 @@ Environment:
                     a few, to switch between pages kept within the card budget
 ``PROBE_RA``        1: simulate a RetroAchievements library (signed in, a fake
                     web API that answers slowly) and switch with a refresh in flight
+``PROBE_EARLY``     1: start switching 300 ms after the window maps instead of
+                    once start-up has settled, so the first switches meet the
+                    start-up scan, the lookups and the checks (issue 1474)
 
 One JSON object per line on stdout; a summary line at the end.
 """
@@ -57,6 +60,7 @@ PROFILE = os.environ.get("PROBE_PROFILE")
 PROFILE_KIND = os.environ.get("PROBE_PROFILE_KIND", "")
 RA = os.environ.get("PROBE_RA") == "1"
 CONSOLES = int(os.environ.get("PROBE_CONSOLES", "0"))
+EARLY = os.environ.get("PROBE_EARLY") == "1"
 
 
 def emit(**fields):
@@ -134,8 +138,9 @@ class Probe:
         if win is None or not win.get_mapped():
             return GLib.SOURCE_CONTINUE
         self.win = win
-        # Let start-up settle (cover sync, scans, idles) before measuring.
-        GLib.timeout_add(4000, self.start)
+        # Let start-up settle (cover sync, scans, idles) before measuring --
+        # unless start-up is what is being measured.
+        GLib.timeout_add(300 if EARLY else 4000, self.start)
         return GLib.SOURCE_REMOVE
 
     def start(self):
@@ -145,7 +150,7 @@ class Probe:
         consoles = [c for c in win.visible_consoles if win.pages.has(c)]
         if CONSOLES:
             consoles = consoles[:CONSOLES]
-        emit(at="start", consoles=len(consoles), view=VIEW, rss_kb=rss_kb(), ra=RA)
+        emit(at="start", consoles=len(consoles), view=VIEW, rss_kb=rss_kb(), ra=RA, early=EARLY)
         first = [("first", c) for c in consoles]
         rounds = [(f"return{r}", c) for r in range(1, ROUNDS + 1) for c in consoles]
         self.queue = first + rounds
@@ -153,7 +158,7 @@ class Probe:
             self.queue.append(("metadata-bump", "__bump__"))
             self.queue.append(("after-metadata", consoles[0]))
             self.queue.append(("away", consoles[1] if len(consoles) > 1 else consoles[0]))
-        GLib.timeout_add(300, self.next)
+        GLib.timeout_add(50 if EARLY else 300, self.next)
         return GLib.SOURCE_REMOVE
 
     def next(self):

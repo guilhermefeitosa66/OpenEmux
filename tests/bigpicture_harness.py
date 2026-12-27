@@ -55,6 +55,19 @@ class BigPictureCase(WindowCase):
         self.win.navigation.on_gamepad_action(action)
         self.pump()
 
+    def wait_for_layout(self, *widgets):
+        """Wait until the page on screen, and each of ``widgets``, has a size.
+
+        A direction picks its target by where the widgets are, and a new page
+        is laid out on the next frame, which ``pump`` does not wait for
+        (issue 1456). Call it before pressing one on a page just opened.
+        """
+        laid_out = [self.visible_page(), *widgets]
+        self.assertTrue(
+            self.pump_until(lambda: all(widget.get_width() > 0 for widget in laid_out)),
+            "the page was never laid out",
+        )
+
     def focus_widget(self):
         return self.win.get_focus()
 

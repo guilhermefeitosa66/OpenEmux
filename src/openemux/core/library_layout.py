@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from openemux.core.dir_walk import relative_to_base, walk_files
-from openemux.core.systems import FOLDER_ALIASES, SYSTEM_IDS, resolve_system_id
+from openemux.core.systems import FOLDER_ALIASES, SYSTEM_IDS, console_sort_key, resolve_system_id
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +96,13 @@ def _detect_candidates(path):
     return detect_console(path)
 
 
+def is_library_backup(path):
+    """Whether ``path`` has the name of a library backup (issue 1461): a zip
+    full of ROMs that is itself no game."""
+    name = Path(path).name
+    return name.startswith("openemux-library-") and name.endswith(".zip")
+
+
 def iter_console_files(folder, limit=None):
     """The files of a console folder, skipping ``covers/``, ``labels/`` and ``bios/``.
 
@@ -110,7 +117,7 @@ def iter_console_files(folder, limit=None):
             parts = file.relative_to(folder).parts[:-1]
         except ValueError:  # pragma: no cover - walk_files yields under folder
             continue
-        if any(is_reserved_subfolder(part) for part in parts):
+        if any(is_reserved_subfolder(part) for part in parts) or is_library_backup(file):
             continue
         yield file
         count += 1
@@ -130,18 +137,24 @@ def infer_folder_console(folder):
     """
     votes = Counter()
     maybe = Counter()
+    # How high detection ranked each console (its curated "most likely
+    # first"), so a tie is not broken by the list order of the consoles.
+    rank = {}
     for file in iter_console_files(folder, limit=INFERENCE_FILE_LIMIT):
         candidates = _detect_candidates(file)
         if len(candidates) == 1:
             votes[candidates[0]] += 1
-        for console in candidates:
+        for position, console in enumerate(candidates):
             maybe[console] += 1
+            rank[console] = min(rank.get(console, position), position)
     if votes:
         console, count = votes.most_common(1)[0]
         if count / sum(votes.values()) >= INFERENCE_SHARE:
             return console, [console]
-    order = {console: index for index, console in enumerate(SYSTEM_IDS)}
-    ranked = sorted(maybe, key=lambda console: (-votes[console], -maybe[console], order.get(console, 0)))
+    ranked = sorted(
+        maybe,
+        key=lambda console: (-votes[console], -maybe[console], rank[console], console_sort_key(console)),
+    )
     return None, ranked
 
 

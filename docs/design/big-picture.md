@@ -16,7 +16,7 @@ Gap IDs on this page use the prefix `BP-`.
 - [Components](#components)
   - [Shell](#shell) · [Rail](#rail) · [Page frame and breadcrumb](#page-frame-and-breadcrumb) · [Hint bar](#hint-bar)
   - [Row](#row) · [Tile](#tile) · [Chip](#chip) · [Segments (view switch)](#segments-view-switch) · [Buttons](#buttons) · [Task banner](#task-banner) · [Empty state](#empty-state)
-  - [Shelf and shelf card](#shelf-and-shelf-card) · [Games page](#games-page) · [Game details](#game-details) · [Recent](#recent)
+  - [Shelf and shelf card](#shelf-and-shelf-card) · [Games page](#games-page) · [Game details](#game-details) · [Recent](#recent) · [Statistics](#statistics)
   - [Chooser](#chooser) · [Play together pages](#play-together-pages) · [Text entry](#text-entry) · [On-screen keyboard](#on-screen-keyboard) · [File browser](#file-browser) · [Import page](#import-page)
   - [Settings](#settings) · [Input settings](#input-settings) · [Cover sync page (tasks)](#cover-sync-page-tasks) · [Confirmation dialog](#confirmation-dialog) · [Toast](#toast)
   - [Launch splash](#launch-splash) · [Pause menu](#pause-menu)
@@ -193,7 +193,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 ### Hint bar
 **For:** what each button does now, always visible at the bottom, with the clock at the right. **Use when / not when:** fed by the page's `hints(glyphs, t)`; at most 8 pairs (`MAX_HINTS`).
 **Built from:** `HintBar` (`Gtk.Box` `.bp-hints`, a `Gtk.CenterBox` with a spacer size-grouped to the clock so the hints stay centered), slots of a `.bp-key` keycap + `.bp-hint` label, spacing 28; `src/openemux/ui/bigpicture/widgets.py`. Height 64, top border `divider`, background `bg`. Keycap: min 36 × 36, radius 18, `raised`, 18 px bold. Clock `.bp-clock`: weight 600, tabular figures, 12 or 24 h from the desktop's setting (GNOME `clock-format`, Cinnamon `clock-use-24h`), refreshed every 30 s (`shell.py` `clock_text`, `_start_clock`).
-**States:** the confirm keycap is `.bp-confirm` (`accent_bright` fill, `on_accent` text); labels ellipsize so seven hints fit 1280 px. Glyphs come from `controller_glyphs.glyphs()` for the pad family (Xbox A/B/X/Y, LB/RB, View, Menu, Guide; PlayStation ✕ ○ □ △, L1/R1, Share, Options, PS; Nintendo B/A/Y/X, L/R, −, +, Home; generic) or from `BP_KEYBOARD_GLYPHS` (Enter, Esc, Ctrl+D, Alt+Enter, Tab, Ctrl+F, Menu, F11) when a keyboard or mouse drives. "Swap confirm and cancel" swaps the south and east labels.
+**States:** the confirm keycap is `.bp-confirm` (`accent_bright` fill, `on_accent` text); labels ellipsize so seven hints fit 1280 px. Glyphs come from `controller_glyphs.glyphs()` for the family of the pad in hand, the last one pressed (Xbox A/B/X/Y, LB/RB, View, Menu, Guide; PlayStation ✕ ○ □ △, L1/R1, Share, Options, PS; Nintendo B/A/Y/X, L/R, −, +, Home; generic) or from `BP_KEYBOARD_GLYPHS` (Enter, Esc, Ctrl+D, Alt+Enter, Tab, Ctrl+F, Menu, F11) when a keyboard or mouse drives. "Swap confirm and cancel" swaps the south and east labels.
 ![Hint bar with Xbox glyphs on the games grid](img/big-picture/games-cartridges.webp)
 > **Gap BP-09.** The glyph table names the pad's View and Start by the desktop's actions (`menu`, `start`), and Big Picture remaps them at hint time (`navigation.py` `_big_picture_hints`: `g["search"] = g["menu"]`, `g["select"] = g["start"]`), while `BP_KEYBOARD_GLYPHS` carries both pairs. Pages use `search`/`select` in some places and `start` in others (`shell.py` OSK Done, `chooser.py`). **Recommended:** one action vocabulary for Big Picture (`view`, `menu`) shared by the pad and keyboard tables.
 
@@ -213,7 +213,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 **States:** default; focus (`focus_fill`); on `.bp-on` (`accent_soft`, name and icon `accent_on_soft`; focused `focus_selected`); danger `.bp-danger` (`danger` text); primary `.bp-primary` in the pause window (`accent`; focused `focus_accent`).
 
 ### Chip
-**For:** a console chip (walks with LB/RB) or a filter chip with its count. **Use when / not when:** switching scope or toggling a filter on the games page.
+**For:** a console chip (walks with LB/RB), a filter chip with its count, or a period on [Statistics](#statistics). **Use when / not when:** switching scope or toggling a filter on the games page, or what a page counts.
 **Built from:** `Chip` (`Gtk.Button` `.bp-chip`, `.bp-chip-icon` with a `PixelIcon` `.bp-chip-art` or glyph `.bp-chip-glyph`); `src/openemux/ui/bigpicture/widgets.py`, used in `games.py`. Height 56, pill radius, `surface2`, 22 px weight 500; icon 32, glyph 24, gap 10. The icon carries the soft pixel grid: at 1080p the 16 px art at 2x (issue 1257).
 **States:** default; focus (`focus_fill`); current console `.bp-current` (inverted: `chip_current_bg` `#F3F3F6`, text `#17171C`; focused `focus_selected`); filter on `.bp-on` (`accent_soft` / `accent_on_soft`; focused `focus_selected`).
 ![Games page with a filter chip on and focused](img/big-picture/games-chips.webp)
@@ -249,16 +249,19 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 ![Recent with nothing played](img/big-picture/recent-empty.webp)
 
 ### Shelf and shelf card
-**For:** the Library tab's root: page heading "Shelf", "N consoles · M games", the search pill, "Import ROMs", the banners, "Consoles", then the cards. **Use when / not when:** one card per scope with games: All games first, Favorites, the playlists, then each console; no card for Recently played (it has a tab).
+**For:** the Library tab's root: page heading "Shelf", "N consoles · M games", the search pill, "Import ROMs", the banners, "Consoles", then the cards. **Use when / not when:** one card per scope with games: All games first, Favorites, Trophy Case (while a game is mastered or completed, issue 1476), Hidden (while a game is hidden, issue 1459), the playlists, then each console; no card for Recently played (it has a tab).
 **Built from:** `ShelfPage` and `ShelfCard` (`Gtk.Button` `.bp-shelf-card` + `bp-shelf-<console>` or `bp-shelf-all`; `.bp-shelf-art` with the console's pixel art (`PixelIcon`) or an icon, `.bp-shelf-eyebrow` short code, `.bp-shelf-name` up to two lines, `.bp-shelf-count`); `src/openemux/ui/bigpicture/shelf.py`. Grid of `COLUMNS` = 3, spacing `GRID_SPACING` = 24 (unscaled). Card min height 150, radius 24, padding `16 24`, art 76 (icon 38; the 32 px art at 2x with the soft pixel grid at 1080p), text white, eyebrow white 72 %, count white 78 %.
 **States:** default (console color); focus (9 px `focus_fill` plate outside the card); refresh keeps the focused card. Hints: Open, Order (Y opens Settings › ROM folder), Search, Tabs.
 ![Shelf, first card focused](img/big-picture/shelf.webp)
 ![Shelf with Nintendo 3DS games, its card focused](img/big-picture/shelf-3ds.webp)
+![Shelf with PlayStation 2 games, its card focused](img/big-picture/shelf-ps2.webp)
+![Shelf with the Trophy Case card focused](img/big-picture/shelf-trophies.webp)
+![The Trophy Case on the games page](img/big-picture/trophy-case.webp)
 > **Gap BP-05.** Card text is hard-coded white (`color: #ffffff`, eyebrow and count `rgba(255,255,255,…)`) while Favorites and playlist cards have no console color and sit on `surface2`. Under a light custom theme `surface2` is the theme's `popover_bg`, so those cards get white text on a light background (no contrast floor is applied to them). **Recommended:** derive the card ink from the card's background (`readable_on`), as the palette already does for the other roles.
 
 ### Games page
 **For:** the games of one scope across the whole width. **Use when / not when:** pushed from a shelf card; the grid itself is the desktop's page, borrowed.
-**Built from:** `GamesPage` (`games.py`): back link "‹ Shelf" with search and filter icon buttons; eyebrow (scope short code), `.bp-page-title`, count; `TaskBanners`; console chips and filter chips each in a horizontal `bp_scroller`; the view name (`.bp-section-title`) with `Segments`; then `win.content_overlay` moved in (`attach_content`). Grid cards at zoom 2.0; `.rom-title` 22, `.rom-console` 18, `gridview` padding `16 0`.
+**Built from:** `GamesPage` (`games.py`): back link "‹ Shelf" with search and filter icon buttons; eyebrow (scope short code), `.bp-page-title`, count; `TaskBanners`; console chips and filter chips each in a horizontal `bp_scroller`; the view name (`.bp-section-title`) with `Segments`; then `win.content_overlay` moved in (`attach_content`). Grid cards at zoom 2.0; `.rom-title` 22, `.rom-console` 18, `gridview` padding `16 0`. The games are in the order saved for the page on the desktop, "Most played" and "Highest rated" included; there is no control for it here (issue 1460).
 **States:** cartridges, covers, list views; focus on a card (`focus_fill` behind and a 9 px plate); search active (`.bp-pane-meta` label shows the query); filters on; multi-select (`bp-selection`: A toggles, X select all, Y remove, View share, B done); empty (the desktop's status pages, `statuspage` title 36, icon 72).
 ![Games, cartridge view, first card focused](img/big-picture/games-cartridges.webp)
 ![Games, cover view](img/big-picture/games-covers.webp)
@@ -267,16 +270,25 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 
 ### Game details
 **For:** one game on the whole screen: art, title, Play, starting points, save states, per-game settings. **Use when / not when:** A on a game in the grid or in Recent; LB/RB walk the neighbouring games.
-**Built from:** `GameDetailsPage` / `GameDetail` (`details.py`): crumb "Console › Title"; top bar with "‹ Back to the list", favorite and share icon buttons; two columns 48 apart: `.bp-details-side` (min 520) with `CoverFrame` (`.bp-details-cover` 480 × 600, radius 18, `surface2`) and a `.bp-pill-button` "Search artwork…"; info column with `.bp-pane-title` (two lines) and a rename icon button, `.bp-pane-meta` "Console · Core · played", a line with `.bp-play` and, beside it, a `.bp-plain-button` "Play together" (issues 1258 and 1274: two-people icon, only where the context menu offers it, Left/Right between the two; A opens a [Chooser](#chooser) with Host and Join, then the [Play together pages](#play-together-pages)), a "Start fresh" row, starting points and save states as horizontal rows of `StateTile` (`.bp-state`), then Rows: Status, Core, Shader, Cartridge color, Playlists, Save history, Steam rows, and the file path as a `.bp-note`.
+**Built from:** `GameDetailsPage` / `GameDetail` (`details.py`): crumb "Console › Title"; top bar with "‹ Back to the list", favorite and share icon buttons; two columns 48 apart: `.bp-details-side` (min 520) with `CoverFrame` (`.bp-details-cover` 480 × 600, radius 18, `surface2`) and a `.bp-pill-button` "Search artwork…"; info column with `.bp-pane-title` (two lines) and a rename icon button, `.bp-pane-meta` "Console · Core · played", a line with `.bp-play` and, beside it, a `.bp-plain-button` "Play together" (issues 1258 and 1274: two-people icon, only where the context menu offers it, Left/Right between the two; A opens a [Chooser](#chooser) with Host and Join, then the [Play together pages](#play-together-pages)), a "Start fresh" row, starting points and save states as horizontal rows of `StateTile` (`.bp-state`), then Rows: Status, Core, Shader, Cartridge color, Playlists, Hide (a subtitle says what it does; "Unhide" on a hidden game, the page stays open either way), Save history, Steam rows, and the file path as a `.bp-note`.
 **States:** Play or Continue (when an automatic state exists); favorite on (`.bp-on`, star color); no states (`.bp-pane-meta` empty line); no cover (placeholder icon `.bp-cover-placeholder`, 96 px at 1080p, `dim-label`). The art follows the games page's view (issue 1275): from the cartridge view, `CoverFrame` shows the cartridge as the shelf draws it (the console's shell in the game's color, with its label or blank), rendered by `cartridge_render.render_game_cartridge`; from the cover view, and for a console with no shell, the cover. Hints: Play/Continue ("Play together" with the focus on that button), Favorite, Share, Back, "Previous / next game".
 ![Details page from the cartridge view, Play focused](img/big-picture/details.webp)
 ![Details page from the cover view](img/big-picture/details-cover.webp)
+![A hidden game, its Unhide row focused](img/big-picture/details-hidden.webp)
 ![A game that plays together: Play and Play together on one line, Play together focused](img/big-picture/details-play-together.webp)
 > **Gap BP-03.** Two sources for one size: the state tile's picture is sized from `STATE_THUMBNAIL` = 72 × scale in Python (`details.py`) while the stylesheet asks `.bp-state picture` for 120 px min height and `.bp-state` for 160 wide (`state_thumb`); `SIZES["state_tile"]` = 150 is defined and never used; `COVER_SIZE` repeats `cover_w`/`cover_h`; the splash's `ART_SIZE` (420 × 420) sits next to `splash_art_h` = 400. **Recommended:** read every size from `theme.SIZES` through `theme.px()` and delete the unused key.
 
 ### Recent
-**For:** the last 12 games played (`RECENT_LIMIT`), newest first. **Built from:** `RecentPage` / `RecentRow` (`recent.py`): `.bp-row .bp-list-row` (min 92) with a 128 × 96 picture (the last state's screenshot, else the cover), `.bp-row-title`, `.bp-row-subtitle` "Console · played 2 h ago", chevron.
-**States:** list; empty (`empty_state`, "Nothing played yet", focus goes to the rail); focus (`focus_fill`).
+**For:** the last 12 games played (`RECENT_LIMIT`), newest first. **Built from:** `RecentPage` / `RecentRow` (`recent.py`): `.bp-row .bp-list-row` (min 92) with a 128 × 96 picture (the last state's screenshot, else the cover), `.bp-row-title`, `.bp-row-subtitle` "Console · played 2 h ago", chevron. Above them, once a play session was recorded (of a game that is not hidden), a "Statistics" `Row` with its icon opens [Statistics](#statistics); the page still opens on the first game.
+**States:** list; empty (`empty_state`, "Nothing played yet", focus goes to the rail, or to "Statistics" when it is there); focus (`focus_fill`). Hints: Details ("Open" on "Statistics"), Tabs.
+![Recent with the Statistics row on top](img/big-picture/recent.webp)
+
+### Statistics
+**For:** play time this week, month or year: the desktop's [Statistics page](desktop.md#statistics-page) for the couch (issue 1458). **Use when / not when:** opened from Recent, B goes back; it is not a rail tab.
+**Built from:** `StatisticsPage` (`statistics.py`), a `BigPage` reading `win.statistics`: Week / Month / Year `Chip`s, `page_heading()` with the total, the `note()` saying since when it counts, then under `.bp-section-title`s the periods' lines and the consoles as `TimeRow`s, and the games as Recent's rows (`RecentRow`), which open the game's details. `TimeRow` is a `.bp-row` with the name, the time as `.bp-row-value` and a `Gtk.ProgressBar` under them: `accent_bright` on `raised`, `on_focus` on `focus_wash` while focused. The time is always text. A `TimeRow` takes the focus though A does nothing on it: that is how the pad scrolls, and `ROW_INFO` would be drawn as disabled.
+**States:** a period with no play (`empty_state`); a missing game (a `TimeRow` with no bar); hidden games are left out, as on the desktop. Hints: Pick on a chip, Details on a game, Period (LB/RB), Back.
+**Not shown here:** "Clear statistics…", which is the desktop's.
+![Statistics, a row focused](img/big-picture/statistics.webp)
 
 ### Chooser
 **For:** picking one option: a full page instead of a drop-down. **Use when / not when:** every `ROW_CHOICE`; A picks and pops, B keeps the current value.
@@ -305,7 +317,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 
 ### File browser
 **For:** choosing files or a folder to import with the pad (GTK's file chooser cannot be pad-driven). **Built from:** `FileBrowserPage` / `EntryRow` (`file_browser.py`): crumb "Import › Choose files", the folder path as `body()` ellipsized at the start, rows `.bp-row` (folders with a chevron, importable files only), spacing 8.
-**States:** marked file (`.bp-current`, a check); empty folder (`empty_state`); files mode hints Open, Mark (X), Import (Y), Up (B); folder mode hints Open, Import this folder (Y), Up a folder (B).
+**States:** marked file (`.bp-current`, a check); empty folder (`empty_state`); files mode hints Open, Mark (X), Import (Y), Up (B); folder mode hints Open, Import this folder (Y), Up a folder (B). With a `pick_label` (`shell.open_browser`) it chooses one thing that is not imported: the label replaces "Import", A on a file picks it, and there is no marking.
 ![File browser in files mode with one file marked](img/big-picture/file-browser.webp)
 
 ### Import page
@@ -318,6 +330,13 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 **Built from:** `SettingsPage` (`settings.py`): left column (fixed 560 px, `page_heading`, the BIOS card as a `Row` with an icon, then `caps()` group headings: Appearance (Theme, Language), Accounts (Achievements, ScreenScraper), Artwork (providers, Game info), Consoles (one entry per console), Share nearby, General (ROM folder, Controllers, Check for updates (not in the Flatpak), System, About)); right side a `Gtk.Stack` of sections, "Choose a setting on the left" until one is picked. The left entry for the section on screen is `.bp-current`. System holds "Text size" (`ROW_NUMBER`, "100%", Left/Right in steps of 10, applied live), pause trigger, button glyphs and swap confirm/cancel.
 **States:** nothing chosen (empty state); entry chosen (`.bp-current` on the left); focus in the list (hints Open, Back, Tabs) or in the pane (hints Change, Back); irreversible actions ask first (`shell.confirm`).
 ![Settings, Appearance › Theme section, Text size row focused](img/big-picture/settings.webp)
+
+**Library backup (issue 1461):** System's "Library Backup" group has the desktop's rows and runs the desktop's flow (`win.library_backup`): the same dialogs drawn as `.bp-dialog`, the [file browser](#file-browser) in place of the system picker, a toast when the work starts, since the [task banner](#task-banner) is on the Shelf.
+![Settings, System, "Back up library" focused](img/big-picture/settings-library-backup.webp)
+Replace or Merge (issue 1479) is a [chooser](#settings) page, "Restore Library", Replace marked and focused; the dialog that follows has the chosen mode's heading, counts and three responses (the confirm, "Show Games", Cancel). "Show Games" pushes `RestoreGamesPage` (`restore_games.py`): the desktop's `GameList` drawn as `.bp-row .bp-list-row` rows, `bp-caps` group titles that the pad does not stop on, hint Back; B brings the dialog back.
+![Replace or Merge, Replace focused](img/big-picture/library-restore-mode.webp)
+![The merge's counts, before it copies anything](img/big-picture/library-restore-ask.webp)
+![The games of the backup, as a merge treats them](img/big-picture/library-restore-games.webp)
 
 ### Input settings
 **For:** the controller mapping, pad-driven. **Built from:** `InputSection` (`settings_input.py`): rows for console, device, controller type, stick and turbo tuning (`ROW_NUMBER`, steps 0.05 or 5), a `ControllerDrawing` in a desktop `card` (`controller-drawing-card`) with a focusable target per button, one row per action with its binding. Capture: a `.bp-scrim` overlay with a `card .bp-dialog` box, `.bp-dialog-heading` and a `.bp-title` countdown from 8 s (`CAPTURE_TIMEOUT`); Escape, Guide or the timeout cancel without clearing.

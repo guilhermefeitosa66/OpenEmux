@@ -337,6 +337,21 @@ Then proposed and designed playing together over the internet through libretro's
 ([#1210](https://github.com/guilhermefeitosa66/OpenEmux/issues/1210)), and wrote its first part,
 the relay transport and the invite format; the host dialog's "Over the internet" and the invite a
 joiner pastes followed ([#1283](https://github.com/guilhermefeitosa66/OpenEmux/issues/1283)).
+Then proposed and designed merging a game's play time when it travels over Share Nearby
+([#1336](https://github.com/guilhermefeitosa66/OpenEmux/issues/1336)): each computer remembers the
+play time it last agreed on with the other, so the time played on both since is added once and
+never twice, and both end up with the same total.
+Then proposed and designed marking the rare achievements in the achievements list
+([#1480](https://github.com/guilhermefeitosa66/OpenEmux/issues/1480)): under 10% of players the
+line says "Rare", and a badge the user unlocked gets a ring in the accent color, in the list and in
+the badge strip of Game details.
+Then proposed and designed merging a library backup into the library already there
+([#1479](https://github.com/guilhermefeitosa66/OpenEmux/issues/1479)): Merge beside Replace, the
+rules that keep everything here and add the backup's without counting play time twice, and the
+preview that lists every game of the backup before anything is written.
+Then proposed a Trophy Case ([#1476](https://github.com/guilhermefeitosa66/OpenEmux/issues/1476)):
+one page with every game mastered and, below, every game completed, newest first with the date,
+from the play status or the RetroAchievements award, marked when RetroAchievements gave it.
 
 ### laurorual ([@laurorual](https://github.com/laurorual))
 
@@ -356,6 +371,10 @@ the work on playing together over the internet through a relay
 
 Asked for the Nintendo 3DS with the Azahar core, on the desktop and on Android
 ([#1392](https://github.com/guilhermefeitosa66/OpenEmux/issues/1392)).
+
+Then found that a second controller was never announced, and fixed it, and wrote the first version
+of the checklist for adding a console, [`docs/ADDING_A_CONSOLE.md`](docs/ADDING_A_CONSOLE.md)
+([#1433](https://github.com/guilhermefeitosa66/OpenEmux/pull/1433)).
 
 ## How contributions are credited
 

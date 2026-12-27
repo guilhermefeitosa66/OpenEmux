@@ -626,7 +626,7 @@ if __name__ == "__main__":
 
 # Every console a cartridge frame was authored for.
 CARTRIDGE_CONSOLES = (
-    "FC", "SFC", "GBA", "GB", "GBC", "MD", "N64", "NDS", "N3DS", "SMS",
+    "FC", "SFC", "GBA", "GB", "GBC", "MD", "N64", "NDS", "N3DS", "PS2", "SMS",
     "A2600", "A5200", "A7800", "CV", "GG", "INTV", "LYNX", "NGP", "O2",
     "PCE", "S32X", "SG1000", "VB", "VECTREX", "WS",
 )
@@ -832,7 +832,7 @@ def _shipped_colors(console):
 RELIEF_CONSOLES = (
     "FC", "GB", "GBC", "SMS", "GG", "SG1000", "S32X", "PCE", "A2600", "A5200",
     "A7800", "CV", "INTV", "LYNX", "NGP", "O2", "VB", "VECTREX", "WS", "N64",
-    "GBA", "MD", "NDS", "N3DS",
+    "GBA", "MD", "NDS", "N3DS", "PS2",
 )
 
 

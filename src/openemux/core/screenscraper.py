@@ -116,6 +116,7 @@ SYSTEM_ID_MAP = {
     "WS": 45,
     "CV": 48,
     "PS": 57,
+    "PS2": 58,
     "PSP": 61,
     "VECTREX": 102,
     "O2": 104,

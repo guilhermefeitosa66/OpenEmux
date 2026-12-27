@@ -34,6 +34,9 @@ FAVORITES_FILE = "content_favorites.lpl"
 
 _CFG_LINE = re.compile(r'^\s*([A-Za-z0-9_]+)\s*=\s*"?(.*?)"?\s*$')
 _RUNTIME = re.compile(r"^(\d+):(\d{1,2}):(\d{1,2})$")
+# RetroArch's ``archive#member``: the ``#`` right after an archive extension.
+# Any other ``#`` belongs to a file or folder name (issue 1440).
+_ARCHIVE_DELIM = re.compile(r"\.(?:zip|7z|apk)#", re.IGNORECASE)
 
 
 def read_cfg(path):
@@ -132,11 +135,15 @@ def read_runtime_log(path):
 
 def split_content_path(path):
     """``(file, name)`` of a playlist path: ``a.zip#Game.sfc`` is the file
-    ``a.zip`` holding a game named ``Game``."""
+    ``a.zip`` holding a game named ``Game``. A ``#`` that does not follow an
+    archive extension is part of the name: ``Game #2.sfc`` is one file."""
     text = str(path or "")
-    archive, hash_mark, inner = text.partition("#")
-    name_source = inner if hash_mark and inner else archive
-    return archive, Path(name_source.replace("\\", "/")).stem
+    delim = _ARCHIVE_DELIM.search(text)
+    if delim is None:
+        archive, inner = text, ""
+    else:
+        archive, inner = text[: delim.end() - 1], text[delim.end():]
+    return archive, Path((inner or archive).replace("\\", "/")).stem
 
 
 def read_playlist(path):

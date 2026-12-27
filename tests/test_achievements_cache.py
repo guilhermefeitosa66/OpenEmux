@@ -85,6 +85,16 @@ class CacheTests(unittest.TestCase):
         self.cache.save()
         again = AchievementsCache(self.file)
         self.assertEqual(again.award_for("/roms/a.nes"), ("completed", ""))
+        # Issue 1476: the games with a given award, by ROM.
+        self.known(path="/roms/b.nes", value="bb")
+        self.known(path="/roms/c.nes", value="zz")
+        self.cache.set_index(7, {"aa": 10, "bb": 11}, {10: 24, 11: 5}, now=50)
+        self.cache.set_progress(
+            {10: {"total": 24, "awarded": 24, "award": "completed"}, 11: {"total": 5, "awarded": 5, "award": "beaten-softcore"}},
+            now=85,
+        )
+        self.assertEqual(self.cache.awarded_paths(("completed", "mastered")), {"/roms/a.nes": ("completed", "")})
+        self.assertEqual(self.cache.awarded_paths(()), {})
         # An answer that carries no award any more (a reset progress) clears it.
         self.cache.set_details(10, {"total": 24, "awarded": 0, "award": ""}, now=90)
         self.assertIsNone(self.cache.award_for("/roms/a.nes"))

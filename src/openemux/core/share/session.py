@@ -94,6 +94,8 @@ class _Offer:
         self.status = STATUS_COMMITTED
         self.finished = None
         self.items = None
+        #: The receiver's play time of the games it merges (issue 1336).
+        self.games = None
         self.code = None
         #: Uploads in progress: an accepted offer is never dropped under one.
         self.uploads = 0
@@ -312,14 +314,19 @@ class ShareServer:
 
     # -- caller API ------------------------------------------------------
 
-    def answer(self, offer_id, accepted, items=None):
-        """The user's decision on a revealed offer."""
+    def answer(self, offer_id, accepted, items=None, games=None):
+        """The user's decision on a revealed offer.
+
+        ``games`` is this device's play time of the games it merges, told to
+        the sender with ``items`` (issue 1336).
+        """
         with self._lock:
             offer = self._live_offer(offer_id)
             if offer.status != STATUS_PENDING:
                 raise ShareError(ErrorCode.BAD_REQUEST, "offer is not waiting for an answer")
             offer.finish(STATUS_ACCEPTED if accepted else STATUS_DECLINED, self.clock())
             offer.items = list(items or []) if accepted else None
+            offer.games = list(games) if accepted and games else None
 
     def cancel(self, offer_id):
         """Cancel from this side; the sender learns it on its next request."""
@@ -413,6 +420,8 @@ class ShareServer:
             body = {"status": status}
             if offer.status == STATUS_ACCEPTED:
                 body["items"] = offer.items
+                if offer.games:
+                    body["games"] = offer.games
         return 200, body
 
     def _cancelled_by_sender(self, offer_id):

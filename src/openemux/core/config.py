@@ -2,6 +2,7 @@ import copy
 import logging
 import os
 import re
+import shlex
 import shutil
 import threading
 import time
@@ -60,9 +61,12 @@ from openemux.core.retroarch_log import clamp_volume_db
 from openemux.core.session_store import SessionStore
 from openemux.core.shaders import ShaderConfigStore
 from openemux.core import library_layout
+from openemux.core.library_match import WaitingGames
 from openemux.core.systems import LEGACY_ID_MAP, SYSTEM_IDS, resolve_system_id
 from openemux.core.custom_themes import ThemeStore
-from openemux.core.theme import DEFAULT_THEME, THEME_DARK, THEME_LIGHT, normalize_slot, normalize_theme
+from openemux.core.theme import (
+    DEFAULT_THEME, SLOTS, THEME_DARK, THEME_LIGHT, THEME_SYSTEM, normalize_slot, normalize_theme,
+)
 from openemux.core.pause_trigger import normalize_mode as normalize_pause_trigger
 from openemux.core.update_checker import (
     DEFAULT_API_URL as DEFAULT_UPDATE_API_URL,
@@ -456,7 +460,7 @@ DEFAULT_CONFIG = {
         "theme_light": THEME_LIGHT,
         "theme_dark": THEME_DARK,
         # The user's own order for the console rows (issue #386). Empty means
-        # the SYSTEMS order, which is what everyone had before.
+        # the canonical order (systems.CONSOLE_ORDER, issue 1420).
         "console_order": [],
         # The in-game bar drawn over the game, see-through, instead of in a
         # strip of its own below it (issue #477).
@@ -653,6 +657,9 @@ class ConfigManager:
         # Which memory card is each Dreamcast game's (issue 1213), learned
         # by the runtime around each session.
         self.vmu_cards = VmuCardStore(self.store_path("vmu_cards"))
+        # The games of a restored backup whose files are not here yet
+        # (issue 1461): the scan that finds one gives it its data.
+        self.waiting_games = WaitingGames(self.store_path("library_restore") / "waiting.json")
         # Which view the library was left on (issue #383). Its own file: it is
         # rewritten on every navigation, and config.yaml holds the settings.
         self.session = SessionStore(self.store_path("session"))
@@ -675,6 +682,10 @@ class ConfigManager:
         against a throwaway config directory stays in it.
         """
         return self.store_path("play_history")
+
+    def get_play_sessions_file(self):
+        """Where the log of play sessions lives (issue 1457)."""
+        return self.store_path("play_sessions")
 
     def get_game_metadata_file(self):
         """Where each game's metadata lives (issue 1023)."""
@@ -1275,6 +1286,32 @@ class ConfigManager:
         self.save_config_soon()
         return ui[key]
 
+    def theme_on_screen(self, theme_id):
+        """Whether ``theme_id`` is what the app paints: the theme in use, or
+        one of System mode's slots while System is in use."""
+        ui = self.get_ui_settings()
+        if ui["theme"] == theme_id:
+            return True
+        return ui["theme"] == THEME_SYSTEM and theme_id in (ui[f"theme_{slot}"] for slot in SLOTS)
+
+    def delete_theme(self, theme_id):
+        """Delete the user's theme ``theme_id`` and every setting that names it.
+
+        The theme in use goes back to System, and a slot that held it to its
+        own default. Returns whether the screen has to be painted again.
+        Raises ``OSError`` when the theme's folder cannot be removed; nothing
+        in the config has changed then.
+        """
+        repaint = self.theme_on_screen(theme_id)
+        self.themes.delete(theme_id)
+        ui = self.get_ui_settings()
+        for slot in SLOTS:
+            if ui[f"theme_{slot}"] == theme_id:
+                self.set_theme_slot(slot, slot)
+        if ui["theme"] == theme_id:
+            self.set_theme(THEME_SYSTEM)
+        return repaint
+
     def get_update_settings(self):
         updates = self.config.get("updates", {})
         try:
@@ -1690,8 +1727,8 @@ class ConfigManager:
     def get_console_order(self):
         """The user's console order, cleaned (issue #386).
 
-        A list of console ids. Empty means "the SYSTEMS order" -- the arrangement
-        nobody chose, which is still the right default.
+        A list of console ids. Empty means the canonical order (``CONSOLE_ORDER``, grouped by
+        maker), which is still the right default.
         """
         return normalize_console_order(self.config.get("ui", {}).get("console_order"))
 
@@ -1708,7 +1745,7 @@ class ConfigManager:
         return cleaned
 
     def clear_console_order(self):
-        """Back to the SYSTEMS order ("Restore default order")."""
+        """Back to the canonical order ("Restore default order")."""
         ui = self.config.setdefault("ui", {})
         ui["console_order"] = []
         self.save_config()
@@ -1909,7 +1946,36 @@ class ConfigManager:
         return self.config.get("runtime", {}).get("retroarch", {}).get("binary", "retroarch")
 
     def get_retroarch_extra_flags(self):
-        return self.config.get("runtime", {}).get("retroarch", {}).get("extra_flags", [])
+        """The extra RetroArch arguments, always a list of strings (issue #1439).
+
+        The value is only ever set by editing config.yaml by hand, so it may be
+        empty (YAML null), one string of arguments, or a list with stray items.
+        """
+        value = self.config.get("runtime", {}).get("retroarch", {}).get("extra_flags")
+        if isinstance(value, str):
+            try:
+                return shlex.split(value)
+            except ValueError:
+                logger.warning("ignoring runtime.retroarch.extra_flags: %r", value)
+                return []
+        if isinstance(value, list):
+            flags = []
+            for item in value:
+                if isinstance(item, bool):
+                    # YAML reads an unquoted true/false as a bool: give the
+                    # word back the way it was written.
+                    flags.append("true" if item else "false")
+                elif isinstance(item, (str, int, float)):
+                    # An unquoted number is a flag's value (``--max-frames,
+                    # 600``): dropping it would shift the next argument into
+                    # its place.
+                    flags.append(str(item))
+                else:
+                    logger.warning(
+                        "ignoring an item of runtime.retroarch.extra_flags: %r", item
+                    )
+            return flags
+        return []
 
     def get_retroarch_audio_driver(self):
         """The raw ``audio_driver`` setting; see core/audio_driver.py (#176)."""

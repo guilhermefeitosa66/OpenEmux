@@ -26,7 +26,7 @@ if HAVE_DISPLAY:
     from openemux.core import bezels, retroachievements, save_backup
     from openemux.core.bios_importer import console_bios_names
     from openemux.core.bios_manager import get_console_bios_dir
-    from openemux.core.systems import SYSTEM_IDS
+    from openemux.core.systems import SYSTEM_IDS, sort_consoles
     from openemux.ui.bigpicture import settings as settings_module
     from openemux.ui.bigpicture.widgets import ROW_CHOICE, ROW_INFO, ROW_NUMBER, ROW_SWITCH, Row
 
@@ -34,9 +34,11 @@ INPUT_MODULE = "openemux.ui.bigpicture.settings_input"
 
 
 class _Core:
-    def __init__(self, filename, display_name):
+    def __init__(self, filename, display_name, version=""):
         self.filename = filename
         self.display_name = display_name
+        self.version = version
+        self.installed = True
 
 
 class _FakeInputSection:
@@ -365,6 +367,9 @@ class ThePage(SettingsCase):
         self.assertNotIn("updates", page.entries)
         with mock.patch.object(page.win, "visible_consoles", []):
             self.assertEqual(page._consoles(), list(SYSTEM_IDS))
+        # Settings never follow the player's shelf arrangement (issue 1420).
+        with mock.patch.object(page.win, "visible_consoles", ["MD", "PS", "FC"]):
+            self.assertEqual(page._consoles(), ["FC", "MD", "PS"])
 
     def test_the_roms_path_row_follows_the_window(self):
         page = self.open_settings("roms")
@@ -614,8 +619,10 @@ class TheBiosSection(SettingsCase):
     def test_a_console_row_opens_its_files_and_the_status_reloads(self):
         page = self.open_settings("bios")
         bios = page.sections["bios"]
-        keys = [key for key in bios.rows if key.startswith("bios:")]
-        self.assertEqual(keys, sorted(keys))
+        keys = [key[len("bios:"):] for key in bios.rows if key.startswith("bios:")]
+        # The canonical order (issue 1420): Nintendo first, not "A2600".
+        self.assertEqual(keys, sort_consoles(keys))
+        self.assertNotEqual(keys, sorted(keys))
         row = bios.rows["bios:PS"]
         self.assertEqual(row.title_label.get_label(), settings_module.console_title("PS"))
         self.assertTrue(row.subtitle_label.get_label().startswith("0/"))
@@ -739,6 +746,19 @@ class TheBiosSection(SettingsCase):
         self.assertEqual(subtitles[4], t("bios.import.reason_unknown", console=settings_module.get_system_display_name("PS")))
         dialog = settings_module.bios_import_summary(t, {"console": "PS", "imported": [], "rejected": rejected[:1]})
         self.assertEqual(dialog.get_heading(), t("bios.import.heading_none"))
+
+    def test_a_file_that_is_no_bios_says_so(self):
+        # Issue 1415: the PS2 takes any name, so a file is refused for what it is.
+        t = self.win.t
+        rejected = [{"name": "notes.bin", "reason": settings_module.REASON_NOT_BIOS}]
+        dialog = settings_module.bios_import_summary(t, {"console": "PS2", "imported": [], "rejected": rejected})
+        ps2 = settings_module.get_system_display_name("PS2")
+        self.assertEqual(dialog.get_body(), t("bios.import.body_folder", console=ps2))
+        subtitles = [
+            row.get_subtitle() for row in _descendants(dialog.get_extra_child())
+            if isinstance(row, settings_module.Adw.ActionRow)
+        ]
+        self.assertEqual(subtitles, [t("bios.import.reason_not_bios", console=ps2)])
 
 
 @needs_display
@@ -926,6 +946,43 @@ class TheConsoleSection(SettingsCase):
             {"citra_layout_option": "bottom_only"},
         )
         self.assertEqual(row.value_label.get_label(), self.said("core_options.ds_layout.bottom_only"))
+
+    def test_the_core_row_and_its_chooser_carry_the_version(self):
+        # Issue 1405.
+        installed = [_Core("snes9x_libretro.so", "Snes9x", "1.61"), _Core("bsnes_libretro.so", "bsnes")]
+        patcher = mock.patch.object(
+            self.win.core_catalog, "cores_for_console", side_effect=lambda c: list(installed) if c == "SFC" else []
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        page = self.open_settings("console:SFC")
+        row = page.sections["console:SFC"].rows["core:SFC"]
+        self.assertEqual(row.value_label.get_label(), self.said("settings.cores.automatic", core="Snes9x v1.61"))
+        self.assertEqual(row.subtitle_label.get_label(), self.said("settings.cores.auto_resolves", core="Snes9x v1.61"))
+        options = page.sections["console:SFC"]._core_options("SFC")
+        self.assertEqual([option["label"] for option in options][1:], ["Snes9x v1.61", "bsnes"])
+
+    def test_a_rescan_relabels_the_console_on_screen(self):
+        # Code review of PR 1409: "Update cores" ends while the page is open.
+        installed = [_Core("snes9x_libretro.so", "Snes9x", "1.61")]
+        patcher = mock.patch.object(
+            self.win.core_catalog, "cores_for_console", side_effect=lambda c: list(installed) if c == "SFC" else []
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        page = self.open_settings("console:SFC")
+        section = page.sections["console:SFC"]
+        row = section.rows["core:SFC"]
+        installed[0] = _Core("snes9x_libretro.so", "Snes9x", "1.62")
+        self.shell.cores_changed()
+        self.assertEqual(row.value_label.get_label(), self.said("settings.cores.automatic", core="Snes9x v1.62"))
+        self.assertEqual(row.subtitle_label.get_label(), self.said("settings.cores.auto_resolves", core="Snes9x v1.62"))
+        self.assertIn("console:SFC", page._stale)
+        self.assertIn("Snes9x v1.62", page.entries["console:SFC"].subtitle_label.get_label())
+        # Its last core gone: the labels stay until the page is opened again.
+        installed.clear()
+        page.cores_changed()
+        self.assertEqual(row.value_label.get_label(), self.said("settings.cores.automatic", core="Snes9x v1.62"))
 
     def test_a_console_with_cores_gets_a_picker_and_its_core_options(self):
         installed = [_Core("mednafen_psx_hw_libretro.so", "Beetle PSX HW"), _Core("pcsx_rearmed_libretro.so", "PCSX")]

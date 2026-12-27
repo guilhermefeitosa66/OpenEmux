@@ -9,6 +9,7 @@ from openemux.core.config import ConfigManager
 from openemux.core.game_data import GameData, PathStore, library_game_data
 from openemux.core.game_metadata import MetadataStore
 from openemux.core.play_history import PlayHistory
+from openemux.core.play_sessions import PlaySessions
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.rom_patches import PatchBaseStore
 from openemux.core.scanner import RomScanner
@@ -101,6 +102,7 @@ class TheLibraryStoresTests(unittest.TestCase):
         self.config.config.setdefault("library", {})["playlists_dir"] = str(base / "playlists")
         self.playlists = PlaylistManager(self.config, RomScanner(self.roms))
         self.history = PlayHistory(base / "history.json", clock=lambda: 100.0)
+        self.sessions = PlaySessions(base / "sessions.json")
         self.collections = CollectionManager(base / "collections")
         self.metadata = _Metadata(MetadataStore(base / "metadata.json"))
         self.achievements = mock.Mock()
@@ -112,7 +114,7 @@ class TheLibraryStoresTests(unittest.TestCase):
         self.state.write_bytes(b"state")
         self.trashed = []
         self.data = library_game_data(
-            self.playlists, self.history, self.config, self.collections,
+            self.playlists, self.history, self.sessions, self.config, self.collections,
             self.metadata, self.achievements, self.save_history, self.patch_bases,
             self.steam, self.starting_points, self._trash,
         )
@@ -131,6 +133,7 @@ class TheLibraryStoresTests(unittest.TestCase):
     def _fill(self, path):
         self.playlists.toggle_favorite({"path": path})
         self.history.record_launch(path)
+        self.sessions.record(path, "SFC", 100, 60)
         self.config.shaders.set_rom_shader(path, "SFC", "crt-royale")
         self.config.cores.set_rom_core(path, "snes9x_libretro.so")
         self.config.cartridge_colors.set_rom_color(path, "SFC", "black")
@@ -156,6 +159,7 @@ class TheLibraryStoresTests(unittest.TestCase):
         self.assertEqual(self.data.known_paths(), {self.new})
         self.assertEqual(self.config.vmu_cards.card_name(self.new), "T-8101N.A1.bin")
         self.assertEqual(self.steam.art_choice(self.new), {"game": 1})
+        self.assertEqual(self.sessions.sessions(self.new), [(100, 60)])
         self.assertEqual([p.rom_path for p in self.starting_points.list_all()], [self.new])
         self.achievements.repath.assert_called_once_with(self.old, self.new)
         self.save_history.move_rom.assert_called_once_with(self.old, self.new, "SFC")

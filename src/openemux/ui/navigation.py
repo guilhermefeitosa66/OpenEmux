@@ -606,12 +606,20 @@ class NavigationController:
         return False
 
     def on_gamepad_connected(self, name):
+        if not self.gamepad_connected:
+            # Which family's letters the hint bar draws (issue 914). A pad
+            # joining another leaves it to on_gamepad_active.
+            self.gamepad_name = name
         self.gamepad_connected = True
-        # Which family's letters the hint bar draws (issue 914).
-        self.gamepad_name = name
         self.window._toast(self.window.t("toast.gamepad.connected", name=name))
         self.refresh_hints(force=True)
         self._sync_pad_presence()
+        return False
+
+    def on_gamepad_active(self, name):
+        """Another pad is in hand: the hint bar draws its letters."""
+        self.gamepad_name = name
+        self.refresh_hints(force=True)
         return False
 
     def _big_picture_on(self):
@@ -970,6 +978,11 @@ class NavigationController:
         grid = self._current_grid()
         if grid is not None:
             grid.focus_restore()
+            return
+        # Statistics and the capture pages have no grid (issue 1458).
+        page = window.content_stack.get_visible_child()
+        if page is not None:
+            page.child_focus(Gtk.DirectionType.TAB_FORWARD)
 
     def _cmd_open_menu(self):
         button = getattr(self.window, "primary_menu_button", None)

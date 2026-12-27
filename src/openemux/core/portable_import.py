@@ -54,8 +54,9 @@ MANIFEST = "import.json"
 #: Left in the imported config dir; the start after it drops the backups.
 DONE_MARKER = "import.done"
 
-#: Regenerated on every run (per-launch files, download caches), not data.
-SKIPPED_DIRS = ("runtime", "cache")
+#: Regenerated on every run (per-launch files, download caches), not data; and
+#: a library restore's own files, whose paths are the profile's (issue 1461).
+SKIPPED_DIRS = ("runtime", "cache", STORE_FILENAMES["library_restore"])
 
 #: Room left on the disk after the copy, so the app can still write a log.
 SPACE_MARGIN = 64 * 1024 * 1024
@@ -65,7 +66,7 @@ ROM_KEYED_YAML = ("cores", "shaders", "cartridge_colors")
 
 #: The JSON stores keyed by ROM path at the top level.
 ROM_KEYED_JSON = (
-    "game_metadata", "cheats", "cheat_picks", "rom_files",
+    "play_sessions", "game_metadata", "cheats", "cheat_picks", "rom_files",
     # A profile from before issue 1272: moved into rom_files on first start.
     "rom_fingerprints", "rom_identity",
 )

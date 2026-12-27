@@ -171,6 +171,22 @@ class CrcResolutionTests(unittest.TestCase):
 
 
 class DegradationTests(unittest.TestCase):
+    def test_a_folder_named_with_uri_characters_still_opens(self):
+        # "#" and "%41" mean something in a URI; the index is read all the
+        # same, and nothing is created beside its folder (issue 1435).
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "My #1 games" / "a%41b"
+            folder.mkdir(parents=True)
+            db_path = folder / "games.db"
+            _build_db(db_path, [("Sample Game (USA)", SNES)])
+            index = ArtworkNameIndex(db_path=db_path,
+                                     shipped_zip=Path(tmp) / "none.zip")
+            resolved = index.resolve_name(SNES, "Sample Game (USA)")
+            self.assertEqual(resolved[0], "Sample Game (USA)")
+            self.assertTrue(index.available)
+            self.assertEqual(os.listdir(tmp), ["My #1 games"])
+            self.assertEqual(os.listdir(Path(tmp) / "My #1 games"), ["a%41b"])
+
     def test_a_missing_database_is_silent(self):
         index = ArtworkNameIndex(db_path="/nonexistent/dir/games.db",
                                  shipped_zip="/nonexistent/games.db.zip")

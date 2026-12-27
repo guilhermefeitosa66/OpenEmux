@@ -431,6 +431,14 @@ by design (Android's issue 1146 names the desktop's).
 - **Names.** Plain and literal (the product principle "plain, literal naming"): cartridge colors are black,
   white, red, blue, green, yellow, orange, purple, pink, teal, gold and clear on both platforms (the
   file names above).
+- **Core names** (issue 1405). Wherever a core is listed or chosen (Preferences › Cores, game details,
+  the right-click and sidebar "Core" menus, the shared settings of several games, a smart playlist's
+  "Core" rule, Big Picture's Core rows and choosers, the splash and the pause menu), it is named by
+  `CoreCatalog.label` / `label_for` (`src/openemux/core/cores.py`), never by `display_name` alone:
+  the name, one space and the version, "melonDS v1.1". The version is the `.info` `display_version`
+  with a lowercase "v" before a leading digit (never "vv"), cut with "…" past 20 characters; a
+  placeholder such as "Git" or "SVN", or no version at all, leaves the name alone. "Automatic (…)" and
+  "Console default (…)" name their core the same way. Toasts and logs keep the bare name.
 - **Buttons** use verbs ("Import Theme…", "Remove Image", "Reset All"); the primary action carries
   `suggested-action` (31 uses), destroying ones `destructive-action` (3).
 

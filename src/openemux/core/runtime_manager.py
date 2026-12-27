@@ -45,15 +45,19 @@ class RuntimeManager:
 
     def __init__(
         self, project_root, config_manager, sleep=time.sleep, clock=time.monotonic,
-        core_catalog=None, shader_catalog=None,
+        core_catalog=None, shader_catalog=None, wall_clock=time.time,
     ):
         self.config_manager = config_manager
         # Injectable so the stop escalation is assertable without real time.
         self._sleep = sleep
         self._clock = clock
+        self._wall_clock = wall_clock
         # When the running game started, so a poll can tell "the user quit"
         # from "it never came up" (issue #226).
         self._launched_at = None
+        # The same moment as a date, for the log of sessions (issue 1457).
+        # Never used for a length: the user can change this clock.
+        self._started_at = None
         self.retroarch_launcher = RetroArchLauncher(
             project_root, config_manager, core_catalog=core_catalog, shader_catalog=shader_catalog
         )
@@ -165,6 +169,7 @@ class RuntimeManager:
             self._launch_request = request
             self._fuse_retry_done = force_extract
             self._launched_at = self._clock()
+            self._started_at = self._wall_clock()
             self._network_cmd_port = port
             self.active_netplay = netplay_launch
             self.active_entry = entry
@@ -200,12 +205,6 @@ class RuntimeManager:
         proc = self.active_process
         return bool(proc and proc.poll() is None)
 
-    def active_seconds(self):
-        """How long the running game has been up, in seconds (0 with none)."""
-        if self._launched_at is None:
-            return 0.0
-        return max(0.0, self._clock() - self._launched_at)
-
     def stop_active(self, block=False):
         """Quit the running game, escalating until the process is really gone.
 
@@ -226,8 +225,10 @@ class RuntimeManager:
             return False, "No active game process."
 
         if proc.poll() is not None:
+            # It ended by itself: left for poll_active to report, which is
+            # what records its play time; clearing it here lost the session
+            # when it ended just as the app closed (issue 1463).
             self._remember_finished(proc)
-            self._clear_active()
             return False, "No active game process."
 
         # Ours, whatever it ends with: the escalation below can leave a
@@ -459,7 +460,7 @@ class RuntimeManager:
             return []
         return watcher.poll()
 
-    def poll_active(self):
+    def poll_active(self, retry=True):
         """Has the game ended? ``None`` while it runs, a result once it has.
 
         A game that exits within a couple of seconds with a nonzero code never
@@ -468,6 +469,10 @@ class RuntimeManager:
         "finished (exit code 1)", which is what a clean quit looks like too
         (issue #226). When it looks like that, the reason comes back with the
         result so the caller can show it instead.
+
+        ``retry=False`` reports a launch that could not mount itself as
+        failed instead of trying it unpacked: the app is closing, or another
+        game is about to start (issue 1463).
         """
         proc = self.active_process
         if not proc:
@@ -487,6 +492,7 @@ class RuntimeManager:
             "exit_code": exit_code,
             "rom": rom,
             "ran_for": ran_for,
+            "started_at": self._started_at,
             "log_path": log_path,
         }
         if self._died_on_startup(exit_code, ran_for):
@@ -494,7 +500,7 @@ class RuntimeManager:
             # RetroArch, so this is not a game that failed -- it is a launch
             # that has not happened yet. Unpacking needs no FUSE at all, so
             # try that once before telling the user anything (issue #248).
-            if self._retry_unpacked(log_path):
+            if retry and self._retry_unpacked(log_path):
                 return None
             reason = retroarch_log.read_failure_reason(log_path)
             result["failure_reason"] = reason
@@ -597,8 +603,9 @@ class RuntimeManager:
     def _remember_finished(self, proc):
         """Carry what a finished launch's log says to the next launch, once.
 
-        The hw driver a core switched to (issue #471) and the volume the game
-        ended at (issue 939). Called from every path that sees the game gone
+        The hw driver a core switched to (issue #471), the volume the game
+        ended at (issue 939) and the core options the user changed in
+        RetroArch's menu (issue 1434). Called from every path that sees the game gone
         -- the poll, a launch or a stop that finds it already over, the app's
         own blocking stop -- since only the first of them may ever run.
         """
@@ -611,6 +618,9 @@ class RuntimeManager:
             getattr(proc, "_openemux_core_path", None), log_path
         )
         self._remember_volume(log_path)
+        launch_options = getattr(proc, "_openemux_core_options", None)
+        if launch_options is not None:
+            launch_options.write_back()
 
     def _remember_volume(self, log_path):
         """Keep the volume the game ended at for the next launch (issue 939).

@@ -91,6 +91,19 @@ RATED = dict(
 )
 
 
+#: RATED with rare achievements (issue 1480): "First" unlocked by 4% (5% of
+#: hardcore players), "Second" by 9.6%, which shows as "10%" and is not rare
+#: (5% of hardcore players), "Third" locked, by 0.5%.
+RARE = dict(
+    RATED,
+    achievements=[
+        dict(DETAIL["achievements"][0], awarded_by=40, awarded_by_hardcore=5),
+        dict(DETAIL["achievements"][1], awarded_by=96, awarded_by_hardcore=5),
+        dict(DETAIL["achievements"][2], awarded_by=5, awarded_by_hardcore=1),
+    ],
+)
+
+
 class _Case(WindowCase):
     def setUp(self):
         super().setUp()
@@ -830,7 +843,60 @@ class DetailsTests(_Case):
         page = self._list_page(RATED)
         rows = {row.get_title(): row for row in page._rows}
         self.assertIn(self.said("achievements.details.rate", percent="80"), self._facts(rows["First"]))
-        self.assertIn(self.said("achievements.details.rate", percent="0.5"), self._facts(rows["Third"]))
+        self.assertIn(self.said("achievements.details.rate_rare", percent="0.5"), self._facts(rows["Third"]))
+
+    def test_a_rare_unlock_has_the_word_and_the_ring(self):
+        """Under 10% (issue 1480): "Rare" always, the ring only once earned."""
+        page = self._list_page(RARE)
+        rows = {row.get_title(): row for row in page._rows}
+        holders = {row.get_title(): holder for row, holder in zip(page._rows, page.badges)}
+        self.assertIn(self.said("achievements.details.rate_rare", percent="4"), self._facts(rows["First"]))
+        self.assertTrue(holders["First"].has_css_class("achievement-badge-rare"))
+        # Locked: the word, no ring.
+        self.assertIn(self.said("achievements.details.rate_rare", percent="0.5"), self._facts(rows["Third"]))
+        self.assertFalse(holders["Third"].has_css_class("achievement-badge-rare"))
+        # A row that shows 10% is not rare.
+        self.assertIn(self.said("achievements.details.rate", percent="10"), self._facts(rows["Second"]))
+        self.assertFalse(holders["Second"].has_css_class("achievement-badge-rare"))
+
+    def test_in_hardcore_rare_counts_hardcore_players(self):
+        self.store.set_enabled(True)
+        self.store.set_hardcore(True)
+        page = self._list_page(RARE)
+        rows = {row.get_title(): row for row in page._rows}
+        holders = {row.get_title(): holder for row, holder in zip(page._rows, page.badges)}
+        self.assertIn(self.said("achievements.details.rate_rare_hardcore", percent="5"), self._facts(rows["Second"]))
+        self.assertTrue(holders["Second"].has_css_class("achievement-badge-rare"))
+
+    def test_the_strip_marks_rare_badges(self):
+        """The badge strip in Game details: the same ring and word (issue 1480)."""
+        self.client.detail = RARE
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+        self.assertEqual(
+            [holder.get_tooltip_text() for holder in section.badges],
+            [
+                self.said("achievements.details.badge_unlocked", title="Second", date="2026-11-29"),
+                self.said("achievements.details.badge_unlocked_rare", title="First", date="2026-11-28"),
+                self.said("achievements.details.badge_locked_rare", title="Third"),
+            ],
+        )
+        self.assertEqual(
+            [holder.has_css_class("achievement-badge-rare") for holder in section.badges],
+            [False, True, False],
+        )
+
+    def test_in_hardcore_the_strip_counts_hardcore_players(self):
+        self.store.set_enabled(True)
+        self.store.set_hardcore(True)
+        self.client.detail = RARE
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+        self.assertEqual(section.badges[0].get_tooltip_text(), self.said(
+            "achievements.details.badge_unlocked_rare", title="Second", date="2026-11-29"))
+        self.assertTrue(section.badges[0].has_css_class("achievement-badge-rare"))
 
     def test_in_hardcore_the_rate_counts_hardcore_players(self):
         self.store.set_enabled(True)
@@ -843,6 +909,8 @@ class DetailsTests(_Case):
         page = self._list_page(DETAIL)
         for row in page._rows:
             self.assertEqual(len(self._facts(row)), 1)
+        # ...and nothing is marked rare (issue 1480).
+        self.assertFalse(any(holder.has_css_class("achievement-badge-rare") for holder in page.badges))
 
     def test_see_all_before_anything_arrived_opens_nothing(self):
         with mock.patch.object(self.ach, "refresh_game", return_value=True):

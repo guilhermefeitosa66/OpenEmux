@@ -84,6 +84,13 @@ class LibraryHooks:
     def link_save_card(self, rom_path, card_path):
         """A Dreamcast game's memory card arrived beside it (issue 1213)."""
 
+    def set_play_time(self, rom_path, seconds, answered):
+        """The game's merged play time (issue 1336).
+
+        ``answered`` is the play time this device told the sender: whatever
+        was played here since is kept on top of ``seconds``.
+        """
+
 
 class _Cancelled(Exception):
     pass
@@ -404,6 +411,7 @@ class IncomingTransfer:
                 logger.warning("share receive: replaced file kept at %s (%s)", moved, exc)
         self._apply_metadata()
         self._record_sync()
+        self._merge_play_time()
         self._finish(
             STATUS_DONE, placed=committed,
             replaced=[original for _, original in aside],
@@ -471,6 +479,23 @@ class IncomingTransfer:
             and not (d.history_only and self.history is None)
         }
         self.sync.record(self.peer_id, agreed)
+
+    def _merge_play_time(self):
+        """Give every game that merges it the play time both devices now share (issue 1336)."""
+        agreed = {}
+        for game in self.plan.games:
+            if game.play_time is None:
+                continue
+            merged = game.play_time.merged()
+            try:
+                self.hooks.set_play_time(Path(game.rom_path), merged, game.play_time.receiver)
+            except Exception:
+                logger.exception("share receive: play time of %s not merged", game.rom_path)
+                continue
+            if game.play_time.key:
+                agreed[game.play_time.key] = merged
+        if self.sync is not None:
+            self.sync.record_play_time(self.peer_id, agreed)
 
     def _after_commit(self):
         """Tell the caller how the commit went, outside the lock."""

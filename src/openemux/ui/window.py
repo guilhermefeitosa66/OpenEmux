@@ -55,6 +55,7 @@ from openemux.core.library_view import (
 from openemux.core.platform import IS_MACOS, IS_WINDOWS
 from openemux.core import file_trash, save_states
 from openemux.core.play_history import PlayHistory, format_play_time
+from openemux.core.play_sessions import PlaySessions
 from openemux.core import artwork_sources, cartridge_render
 from openemux.core.config import COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.screenscraper import PROBLEM_QUOTA, PROBLEM_REFUSED, PROBLEM_UNREACHABLE
@@ -120,12 +121,14 @@ from openemux.core.gamepad_backend import make_navigator
 from openemux.ui.cartridge_color_dialog import open_cartridge_color_dialog
 from openemux.ui.grid import RomGrid
 from openemux.ui.game_session import GameSession
+from openemux.ui.hidden_games import HiddenGames
 from openemux.ui.steam_flow import SteamFlow
 from openemux.ui.console_folders import ConsoleFolderActions
 from openemux.ui.core_offers_ui import CoreOffers
 from openemux.ui.import_flow import ImportFlow
 from openemux.ui.open_files import OpenFilesFlow
 from openemux.ui.log_panel import BugReportDialog, LogPanel
+from openemux.ui.library_backup import LibraryBackupFlow
 from openemux.ui.library_achievements import LibraryAchievements
 from openemux.ui.library_identity import LibraryIdentity
 from openemux.ui.library_metadata import LibraryMetadata
@@ -140,6 +143,8 @@ from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
 from openemux.ui.captures import SUBTITLE_KEYS as CAPTURE_SUBTITLE_KEYS, CaptureActions, CapturesPage
 from openemux.ui.starting_points import StartingPointActions
+from openemux.ui.statistics_page import StatisticsPage
+from openemux.ui.trophy_case import TrophyCase
 from openemux.ui.console_sidebar import ConsoleSidebar
 from openemux.core.captures import KIND_SCREENSHOTS, KIND_STATES, any_present as captures_present
 from openemux.core.game_metadata import display_title
@@ -151,14 +156,18 @@ from openemux.ui.scopes import (  # noqa: F401
     ALL_CONSOLES_ID,
     COLLECTION_ID_PREFIX,
     FAVORITES_ID,
+    HIDDEN_ID,
     LIBRARY_EMPTY_ID,
     RECENT_ID,
     SAVE_STATES_ID,
     SCREENSHOTS_ID,
+    STATISTICS_ID,
+    TROPHIES_ID,
     collection_scope,
     collection_slug,
     is_capture_scope,
     is_collection_scope,
+    is_games_scope,
     landing_view,
     sidebar_row_ids,
 )
@@ -260,6 +269,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         }
         self.connect("notify::is-active", self._on_active_changed)
         self.play_history = PlayHistory(self.config_manager.get_play_history_file())
+        # The start and length of every session (issue 1457).
+        self.play_sessions = PlaySessions(self.config_manager.get_play_sessions_file())
+        # The page that sums them by week, month and year (issue 1458).
+        self.statistics = StatisticsPage(self)
         # Copies of each game's save after every session (issue 1168).
         self.save_history = SaveHistory(
             self.config_manager.get_save_history_dir(),
@@ -282,6 +295,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.identity = LibraryIdentity(self)
         # Games moved in the file manager keep their data (issue 1209).
         self.relink = LibraryRelink(self)
+        # What the user hid from the library (issue 1459).
+        self.hidden_games = HiddenGames(self)
+        # The games mastered or completed (issue 1476).
+        self.trophy_case = TrophyCase(self)
+        #: Every console with games, and those with a game to list: a console
+        #: whose games are all hidden is only in the first.
+        self.library_consoles = []
         self.visible_consoles = []
         # The queued "remember this view" idle, so a sweep through the sidebar
         # is one write and not one per row (issue #383).
@@ -305,6 +325,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.imports = ImportFlow(self)
         # Renaming, merging and assigning console folders (issue 1147).
         self.folder_actions = ConsoleFolderActions(self)
+        # The whole library in one file, and back (issue 1461).
+        self.library_backup = LibraryBackupFlow(self)
         # A ROM double-clicked in the file manager (OpenEmuxApplication.do_open).
         self.open_files = OpenFilesFlow(self)
         # Callbacks that re-apply translated text, registered where each
@@ -331,6 +353,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             cache_file=self.config_manager.config_dir / "cores_catalog.json",
         )
         self.core_catalog.downloadable_label = lambda name: self.t("core.extra.pending", name=name)
+        self.core_catalog.version_label = lambda name, version: self.t(
+            "core.label_with_version", name=name, version=version
+        )
         self.core_catalog.offer_downloads = self._extra_core_installer().available()
         # The latest choice asked for per console or game: a download that
         # ends after the user picked something else must not overwrite it.
@@ -451,6 +476,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             on_action=lambda action: GLib.idle_add(self.navigation.on_gamepad_action, action),
             on_connected=lambda name: GLib.idle_add(self.navigation.on_gamepad_connected, name),
             on_disconnected=lambda: GLib.idle_add(self.navigation.on_gamepad_disconnected),
+            on_active=lambda name: GLib.idle_add(self.navigation.on_gamepad_active, name),
             # A running game owns the pad; so does the remapping dialog. The
             # preferences switch pauses the reader without tearing the thread
             # down.
@@ -543,7 +569,31 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _warm_core_catalog(self):
         """Scan the core directories on a worker, so the first menu finds them scanned."""
-        Thread(target=self.core_catalog.warm_up, daemon=True, name="openemux-core-catalog").start()
+        Thread(
+            target=self._warm_core_catalog_worker, daemon=True, name="openemux-core-catalog"
+        ).start()
+
+    def _warm_core_catalog_worker(self):
+        self.core_catalog.warm_up()
+        GLib.idle_add(self._on_core_catalog_warm)
+
+    def _on_core_catalog_warm(self):
+        """The rescan is done: what is on screen names the cores again.
+
+        Menus and choosers are built each time they open, so they read the new
+        scan by themselves. The rows already built do not: Preferences › Cores,
+        an open game details dialog, Big Picture's console settings and game
+        details would go on naming the old versions after "Update cores"
+        (issue 1405).
+        """
+        dialog = self._open_preferences_dialog()
+        if dialog is not None:
+            dialog.relabel_core_rows()
+        if self.game_details is not None:
+            self.game_details.sync_core_row()
+        if self.big_picture_shell is not None:
+            self.big_picture_shell.cores_changed()
+        return GLib.SOURCE_REMOVE
 
     def _on_assets_banner_clicked(self, _banner):
         self.assets_banner.set_revealed(False)
@@ -1102,7 +1152,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         In between, the banner shows what the last check found, if that is
         still newer than this version. Never waits: the request runs on its
-        own thread and a failure only means no banner.
+        own thread. A failed check (offline, rate limited) keeps showing what
+        the last good one found (issue 1442).
         """
         settings = self.config_manager.get_update_settings()
         self._update_download_url = settings["download_url"]
@@ -1115,6 +1166,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return
 
         def _on_done(release):
+            # The run is already recorded: after a failure the schedule still
+            # holds the last good release, after a success the one just read.
+            if not release:
+                release = cached_update(schedule, __version__)
             GLib.idle_add(self._on_update_check_done, release)
 
         check_for_update_async(
@@ -1210,11 +1265,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return  # called before the header exists
         narrow = getattr(self, "_header_narrow", False)
         button.set_visible(self._console_scope_id() is not None and not narrow)
-        # The layout menu is about game cards: the capture pages have none
-        # (issue 1133).
+        # The layout menu is about game cards: the capture pages (issue 1133)
+        # and Statistics (issue 1458) have none.
         view_mode = getattr(self, "view_mode_button", None)
         if view_mode is not None:
-            view_mode.set_visible(not is_capture_scope(self.current_console))
+            view_mode.set_visible(is_games_scope(self.current_console))
 
     def _set_header_narrow(self, narrow):
         """The narrow breakpoint drops the controller button (issue 1044)."""
@@ -1950,6 +2005,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             order,
             file_stat=self._file_stat_from_index(roms) if needs_stat else None,
             last_played=self.play_history.last_played if needs_history else None,
+            play_seconds=self.play_history.play_seconds if needs_history else None,
             metadata=self._sort_value,
             achievements=self.achievements.progress_for,
         )
@@ -2940,7 +2996,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             title = self.t("sidebar.favorites")
         elif console_id == RECENT_ID:
             title = self.t("sidebar.recent")
-        elif is_collection_scope(console_id) or is_capture_scope(console_id):
+        elif console_id in (HIDDEN_ID, TROPHIES_ID) or is_collection_scope(console_id) or not is_games_scope(console_id):
             title = self.sidebar.label_for(console_id)
         elif console_id:
             # The name alone (issue 912): the id is the folder, and the
@@ -3287,10 +3343,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # snapshots it just took are thrown away and every page re-reads its
         # playlist on the first visit.
         self._initial_roms = {}
+        had_games = bool(self.library_consoles)
         discovered = self._discover_visible_consoles()
         if (
             not force
             and self.pages.any_page()
+            # No console to list is an empty library or one with every game
+            # hidden (issue 1459), and those are different pages.
+            and had_games == bool(self.library_consoles)
             and discovered == getattr(self, "visible_consoles", None)
         ):
             self.visible_consoles = discovered
@@ -3300,10 +3360,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.sidebar.sync_recent_row()
             self.sidebar.sync_favorites_row()
             self.sidebar.sync_capture_rows()
+            self.sidebar.sync_hidden_row()
+            self.sidebar.sync_trophies_row()
             # A capture page on screen matches its files to the library: an
             # import or a rename can turn "Not in your library" into a game.
             if is_capture_scope(previous_visible):
                 self.capture_pages[previous_visible].refresh()
+            self._refresh_statistics()
             target = preferred_view or previous_visible or self.current_console
             if self.pages.has(target):
                 self.current_console = target
@@ -3326,17 +3389,20 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self._welcome_pending = False
             GLib.idle_add(self._open_welcome)
 
-        if self.visible_consoles:
+        if self.library_consoles:
             self.pages.add(ALL_CONSOLES_ID, self.t("sidebar.all"))
 
         # The page exists whether or not its row does, like Favorites: the
         # row comes with the first launch (issue 910).
         self.pages.add(RECENT_ID, self.t("sidebar.recent"))
         self.pages.add(FAVORITES_ID, self.t("sidebar.favorites"))
+        self.pages.add(HIDDEN_ID, self.t("sidebar.hidden"))
+        self.pages.add(TROPHIES_ID, self.t("sidebar.trophies"))
         # The capture pages live outside LibraryPages (they hold files, not
         # games), so they are put back in the stack here (issue 1133).
         for scope, page in self.capture_pages.items():
             self.content_stack.add_named(page.widget, scope)
+        self.content_stack.add_named(self.statistics.widget, STATISTICS_ID)
 
         for collection in self.collection_manager.list_collections():
             self.pages.ensure_collection_page(collection["slug"])
@@ -3349,7 +3415,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 placeholder.set_margin_top(32)
                 page.scroll.set_child(placeholder)
 
-        if not self.visible_consoles:
+        if not self.library_consoles:
             # Drag-and-drop is the fastest way in and used to go unmentioned
             # here: the page only offered "choose a folder", so the one thing
             # someone with a folder of ROMs open would try was undocumented.
@@ -3387,10 +3453,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.visible_consoles,
             target_view,
             [c["slug"] for c in self.collection_manager.list_collections()],
-            has_favorites=self.playlist_manager.has_favorites(),
-            has_recent=self.play_history.has_history(),
+            has_favorites=self.hidden_games.has_favorites(),
+            has_recent=self.hidden_games.has_recent(),
             has_states=self.has_captures(SAVE_STATES_ID),
             has_screenshots=self.has_captures(SCREENSHOTS_ID),
+            has_hidden=self.hidden_games.wants_row(),
+            has_statistics=self.statistics.wants_row(),
+            has_trophies=self.trophy_case.has_trophies(),
         )
         if desired != LIBRARY_EMPTY_ID:
             if not self.sidebar.select(desired):
@@ -3412,14 +3481,18 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.big_picture_shell.on_library_changed()
 
     def _discover_visible_consoles(self):
-        """The consoles that have games, in the order the user put them in.
+        """The consoles with a game to list, in the order the user put them in.
+
+        ``library_consoles`` is set along the way: every console with games,
+        the ones whose games are all hidden included (issue 1459). Scans,
+        cover sync and lookups go by it; the pages and the sidebar do not.
 
         The walk is over SYSTEM_IDS because that is where the ROMs are looked
         up; the *order* is the user's (issue #386), applied at the end so the
         sidebar, the console groups on the mixed pages and the console cycling
         all read the same list.
         """
-        visible = []
+        found, visible = [], []
         for console in SYSTEM_IDS:
             if self.playlist_manager.playlist_exists(console):
                 roms = self.playlist_manager.load_playlist(console)
@@ -3427,9 +3500,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 roms = []
 
             if roms:
-                visible.append(console)
+                found.append(console)
                 self._initial_roms[console] = roms
-        return apply_console_order(visible, self.config_manager.get_console_order())
+                if self.hidden_games.listed(roms):
+                    visible.append(console)
+        order = self.config_manager.get_console_order()
+        self.library_consoles = apply_console_order(found, order)
+        return apply_console_order(visible, order)
 
     def reorder_consoles(self, order):
         """Store a new console order and show it, without a rescan.
@@ -3439,6 +3516,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """
         stored = self.config_manager.set_console_order(order)
         self.visible_consoles = apply_console_order(self.visible_consoles, stored)
+        self.library_consoles = apply_console_order(self.library_consoles, stored)
         self.sidebar.rebuild(self.visible_consoles)
         self.sidebar.reselect_current()
         # The groups on "All", "Favorites" and the collections follow the same
@@ -3488,10 +3566,16 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.pages.ensure_favorites_loaded()
         elif self.current_console == RECENT_ID:
             self.pages.ensure_recent_loaded()
+        elif self.current_console == HIDDEN_ID:
+            self.pages.ensure_hidden_loaded()
+        elif self.current_console == TROPHIES_ID:
+            self.pages.ensure_trophies_loaded()
         elif is_collection_scope(self.current_console):
             self.pages.ensure_collection_loaded(collection_slug(self.current_console))
         elif is_capture_scope(self.current_console):
             self.capture_pages[self.current_console].show()
+        elif self.current_console == STATISTICS_ID:
+            self.statistics.refresh()
         else:
             self.pages.ensure_loaded(self.current_console)
         self.content_stack.set_visible_child_name(self.current_console)
@@ -3553,6 +3637,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # user leaves it (issue 910), and the capture rows (issue 1133).
         self.sidebar.sync_recent_row()
         self.sidebar.sync_capture_rows()
+        self.sidebar.sync_hidden_row()
+        self.sidebar.sync_statistics_row()
+        self.sidebar.sync_trophies_row()
         self._notify_big_picture_library()
         return GLib.SOURCE_REMOVE
 
@@ -3832,7 +3919,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._warn_missing_bios_for_core(rom["console"], core_filename)
 
     def _warn_missing_bios_for_core(self, console, core_filename):
-        missing = find_missing_required_for_core(self.config_manager, console, core_filename)
+        missing = find_missing_required_for_core(self.config_manager, console, core_filename, t=self.t)
         if missing:
             self._toast(
                 self.t("toast.core.bios_warning", core=core_filename, bios=", ".join(missing)),
@@ -3855,7 +3942,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return []
         # A look, not a launch: no BIOS folder is created for it.
         return find_missing_required_for_core(
-            self.config_manager, console, Path(core_path).name, ensure_dir=False
+            self.config_manager, console, Path(core_path).name, ensure_dir=False, t=self.t
         )
 
     def sync_bios_warnings(self, consoles=None):
@@ -4111,6 +4198,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             grid.refresh_rom_play_state(rom)
         # The session may have left save states and screenshots (issue 1133).
         self._refresh_captures()
+        self._refresh_statistics()
         # What the session unlocked (issue 1026).
         self.achievements.on_game_ended(rom)
         # Restore is possible again now that nothing runs (issue 1168).
@@ -4131,7 +4219,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def has_captures(self, scope):
         """Whether anything for the ``scope`` capture page is on disk."""
         page = self.capture_pages[scope]
-        return captures_present(page.kind, page.root(), include_auto=self.config_manager.get_auto_resume())
+        # Those of a hidden game are listed nowhere (issue 1459): they do not count.
+        return captures_present(
+            page.kind,
+            page.root(),
+            include_auto=self.config_manager.get_auto_resume(),
+            roms_for=self.roms_for_console,
+            hidden=self.hidden_games.paths(),
+        )
 
     def _refresh_captures(self):
         """Bring the capture rows and the capture page on screen up to date."""
@@ -4139,6 +4234,26 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if is_capture_scope(self.current_console):
             self.capture_pages[self.current_console].refresh()
             self._update_window_title(self.current_console)
+
+    def _refresh_statistics(self):
+        """Bring the "Statistics" row, and its page when on screen, up to date."""
+        self.sidebar.sync_statistics_row()
+        if self.current_console == STATISTICS_ID:
+            self.statistics.refresh()
+
+    def refresh_trophies(self):
+        """A status or an award changed (issue 1476): the "Trophy Case" row,
+        and its page when it was built, follow."""
+        self.sidebar.sync_trophies_row()
+        if self.pages.grid_for(TROPHIES_ID) is not None or self.current_console == TROPHIES_ID:
+            self.pages.ensure_trophies_loaded()
+        # Big Picture's shelf card and count follow too.
+        self._notify_big_picture_library()
+
+    def on_statistics_changed(self):
+        """The session log was cleared: every view of it follows (issue 1458)."""
+        self._refresh_statistics()
+        self._notify_big_picture_library()
 
     def on_captures_changed(self, rom=None):
         """A save state or screenshot was deleted: every view of it follows."""
@@ -4160,9 +4275,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             shell.refresh_starting_points(rom)
 
     def _on_active_changed(self, *_args):
-        """Back in the window: a capture page shows what was saved meanwhile."""
+        """Back in the window: a capture page shows what was saved meanwhile,
+        and Statistics knows when a new day has begun."""
         if self.is_active():
             self._refresh_captures()
+            self._refresh_statistics()
 
     def launch_rom_at_state(self, rom, slot, hardcore_off=None):
         """Launch ``rom`` and load the state parked on ``slot`` (issue #180)."""
@@ -4232,9 +4349,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         return [rom for each in grids for rom in each.roms()]
 
     def _library_roms(self):
-        """Every game of every visible console, from the playlists."""
+        """Every game of the library, the hidden ones too, from the playlists."""
         roms = []
-        for console in self.visible_consoles:
+        for console in self.library_consoles:
             roms.extend(self.playlist_manager.load_playlist(console))
         return roms
 
@@ -4382,6 +4499,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         data = library_game_data(
             self.playlist_manager,
             self.play_history,
+            self.play_sessions,
             self.config_manager,
             self.collection_manager,
             self.metadata,
@@ -4483,6 +4601,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # forget_rom drops the ROM from FAVORITES.list too, so the last
         # favorite can go this way as well as through the star.
         self.sidebar.sync_favorites_row()
+        self.sidebar.sync_hidden_row()
+        # forget drops the game's sessions too (issue 1458): the last game
+        # played can take the "Statistics" row with it.
+        if deleted:
+            self.on_statistics_changed()
         # Big Picture: a details page showing a game that just went has nothing
         # left to show (issues 957, 975).
         if deleted and self._big_picture:
@@ -4507,6 +4630,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.pages.ensure_favorites_loaded()
         elif console == RECENT_ID:
             self.pages.ensure_recent_loaded()
+        elif console == TROPHIES_ID:
+            self.pages.ensure_trophies_loaded()
         elif is_collection_scope(console):
             self.pages.ensure_collection_loaded(collection_slug(console))
         else:
@@ -4751,12 +4876,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._rescan_all_consoles(show_toast=False, only_changed=True)
 
     def _show_sync_covers_dialog(self):
-        if not self.visible_consoles:
+        if not self.library_consoles:
             self._toast(self.t("toast.sync_no_consoles"))
             return
 
         combo = self._build_console_dropdown(
-            self.visible_consoles,
+            self.library_consoles,
             default_id=None,
             include_all=True,
         )
@@ -4765,8 +4890,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             default_scope = self.current_console
         elif self.current_console == ALL_CONSOLES_ID:
             default_scope = ALL_CONSOLES_ID
-        elif self.visible_consoles:
-            default_scope = self.visible_consoles[0]
+        elif self.library_consoles:
+            default_scope = self.library_consoles[0]
         if default_scope == "all":
             # Unreachable: the guard at the top of this method returns when
             # there are no visible consoles, so the branch above always fires.
@@ -4784,7 +4909,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         def _on_response(_dlg, response):
             if response != "start":
                 return
-            selected = self._get_console_dropdown_active_id(combo) or self.current_console or self.visible_consoles[0]
+            selected = self._get_console_dropdown_active_id(combo) or self.current_console or self.library_consoles[0]
             if selected == ALL_CONSOLES_ID:
                 self._start_cover_sync(scope="all", selected_console=None)
             else:
@@ -4840,7 +4965,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _sync_covers_for_current_scope(self):
         """Sync covers for the selected console, or all of them when 'All' is on."""
-        if not self.visible_consoles:
+        if not self.library_consoles:
             self._toast(self.t("toast.sync_no_consoles"))
             return
         selected = self.current_console
@@ -4862,16 +4987,16 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # the scope decides how much of the library is read.
         if library is None:
             library = {}
-            if scope == "console" and selected_console in self.visible_consoles:
+            if scope == "console" and selected_console in self.library_consoles:
                 library[selected_console] = self.playlist_manager.load_playlist(selected_console)
             else:
-                for console in self.visible_consoles:
+                for console in self.library_consoles:
                     library[console] = self.playlist_manager.load_playlist(console)
 
         # Every sync is multi-kind now (issue #76): box art everywhere, labels
         # where a frame exists -- each pass skips per kind, and passes no
         # enabled provider serves are dropped inside the sync itself.
-        passes = build_artwork_passes(library, cartridge_render.consoles_with_frames())
+        passes = build_artwork_passes(library, cartridge_render.label_consoles())
         if not passes:
             self._toast(self.t("toast.sync_no_consoles"))
             return
@@ -4893,7 +5018,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         library = {}
         for entry in self.playlist_manager.entries_for_paths(imported_paths):
             library.setdefault(entry["console"], []).append(entry)
-        passes = build_artwork_passes(library, cartridge_render.consoles_with_frames())
+        passes = build_artwork_passes(library, cartridge_render.label_consoles())
         if not passes:
             return
 
@@ -5012,7 +5137,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # Only the scope on screen updates mid-run: targeted card
             # refreshes, never a full grid reload. Everything else waits for
             # the end-of-run reload, which stays as the consistency backstop.
-            if self.current_console in (ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID) or (
+            if self.current_console in (ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, HIDDEN_ID, TROPHIES_ID) or (
                 self.current_console == rom["console"]
             ):
                 self.refresh_rom_artwork(rom, fade=True)
@@ -5045,6 +5170,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.pages.ensure_favorites_loaded()
         elif self.current_console == RECENT_ID:
             self.pages.ensure_recent_loaded()
+        elif self.current_console == TROPHIES_ID:
+            self.pages.ensure_trophies_loaded()
         elif self.pages.grid_for(self.current_console) is not None:
             self.pages.ensure_loaded(self.current_console)
         if on_finished:
@@ -5085,6 +5212,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return
         if selected_console == RECENT_ID:
             self.pages.ensure_recent_loaded()
+            return
+        if selected_console == HIDDEN_ID:
+            self.pages.ensure_hidden_loaded()
+            return
+        if selected_console == TROPHIES_ID:
+            self.pages.ensure_trophies_loaded()
             return
         if selected_console in SYSTEM_IDS:
             self._rescan_single_console(selected_console, show_toast=False)
@@ -5170,12 +5303,15 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """Say in the placeholder what the box searches, and offer the whole library."""
         if scope in SYSTEM_IDS:
             placeholder = self.t("search.placeholder.console", console=get_system_display_name(scope))
-        elif scope in (FAVORITES_ID, RECENT_ID) or is_collection_scope(scope) or is_capture_scope(scope):
+        elif scope in (FAVORITES_ID, RECENT_ID, HIDDEN_ID, TROPHIES_ID) or is_collection_scope(scope) or is_capture_scope(scope):
             placeholder = self.t("search.placeholder.scope", scope=self.sidebar.label_for(scope))
         else:
             placeholder = self.t("search.placeholder.library")
         self.search_entry.set_placeholder_text(placeholder)
-        offer = bool(scope) and scope != ALL_CONSOLES_ID and self.pages.has(ALL_CONSOLES_ID)
+        # Typing on Statistics goes to the whole library by itself.
+        offer = (
+            bool(scope) and scope not in (ALL_CONSOLES_ID, STATISTICS_ID) and self.pages.has(ALL_CONSOLES_ID)
+        )
         self.search_everywhere_button.set_visible(offer)
         self.search_empty_everywhere.set_visible(offer)
 
@@ -5191,6 +5327,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.search_entry.set_text(query)
         self.search_button.set_active(True)
         self.search_entry.grab_focus()
+        # Setting the text moved the cursor before it, where typing goes on.
+        self.search_entry.set_position(-1)
         self.apply_library_filters()
 
     def _on_grid_count_changed(self, grid):
@@ -5233,6 +5371,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if is_capture_scope(visible):
             self.capture_pages[visible].set_filter(self.search_entry.get_text())
             self._update_window_title(visible)
+            return
+        if visible == STATISTICS_ID and self.search_entry.get_text().strip():
+            # Nothing to search here: the whole library answers (issue 1458).
+            self._on_search_everywhere()
             return
         grid = self.pages.grid_for(visible) if visible else None
         if grid is None:

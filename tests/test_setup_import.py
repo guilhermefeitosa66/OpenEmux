@@ -103,6 +103,24 @@ class RetroArchReaderTests(TempCase):
         self.assertEqual(retroarch.split_content_path("/r/snes/b.sfc"), ("/r/snes/b.sfc", "b"))
         self.assertEqual(retroarch.split_content_path("C:\\roms\\c.gb"), ("C:\\roms\\c.gb", "c"))
 
+    def test_a_hash_outside_an_archive_delimiter_is_part_of_the_name(self):
+        # Issue 1440: only the "#" right after an archive extension splits.
+        self.assertEqual(
+            retroarch.split_content_path("/r/snes/Game #2 (USA).sfc"),
+            ("/r/snes/Game #2 (USA).sfc", "Game #2 (USA)"),
+        )
+        self.assertEqual(
+            retroarch.split_content_path("/r/My #1 games/a.zip#Game.sfc"),
+            ("/r/My #1 games/a.zip", "Game"),
+        )
+        self.assertEqual(
+            retroarch.split_content_path("/r/x/B.ZIP#Inner #3.sfc"),
+            ("/r/x/B.ZIP", "Inner #3"),
+        )
+        self.assertEqual(retroarch.split_content_path("/r/x/c.7z#d.gb"), ("/r/x/c.7z", "d"))
+        self.assertEqual(retroarch.split_content_path("/r/x/e.zip#"), ("/r/x/e.zip", "e"))
+        self.assertEqual(retroarch.split_content_path("/r/x/f.zip.sfc"), ("/r/x/f.zip.sfc", "f.zip"))
+
     def test_a_playlist_gives_paths_crcs_and_consoles(self):
         lpl = playlist(
             self.tmp / "Nintendo - Game Boy.lpl",
@@ -127,7 +145,7 @@ class RetroArchReaderTests(TempCase):
         self.assertEqual(retroarch.read_playlist(write(self.tmp / "x.lpl", '{"items": 3}')), [])
         odd = write(
             self.tmp / "y.lpl",
-            json.dumps({"items": [1, {"label": "no path"}, {"path": "/r/a.zip#"}, {"path": "#"}]}),
+            json.dumps({"items": [1, {"label": "no path"}, {"path": "/r/a.zip#"}, {"path": "/"}]}),
         )
         self.assertEqual([item["name"] for item in retroarch.read_playlist(odd)], ["a"])
 
@@ -165,6 +183,19 @@ class RetroArchCollectTests(TempCase):
         self.assertEqual(game.label, "Game.sfc")
         favorite = [e for e in entries if e.favorite]
         self.assertEqual([e.path for e in favorite], ["/r/snes/Game.sfc"])
+
+    def test_a_hash_in_a_path_keeps_the_log_and_the_favorite_tied_to_it(self):
+        # Issue 1440: "Game #2.sfc" was read as the file "Game " named "2".
+        lists = self.tmp / "playlists"
+        path = "/r/My #1 games/Game #2 (USA).sfc"
+        playlist(lists / SNES_DB, [{"path": path, "crc32": "12345678|crc"}])
+        fav = playlist(lists / "builtin" / "content_favorites.lpl", [{"path": path, "db_name": SNES_DB}])
+        setup = sources.RetroArchSetup(self.tmp, lists, lists / "logs", fav)
+        runtime_log(setup.logs / "Game #2 (USA).lrtl", "0:20:00")
+        played, favorite = setup.collect()
+        self.assertEqual((played.path, played.consoles, played.crc32), (path, ("SFC",), "12345678"))
+        self.assertEqual(played.label, "Game #2 (USA).sfc")
+        self.assertEqual((favorite.path, favorite.name, favorite.favorite), (path, "Game #2 (USA)", True))
 
     def test_the_aggregate_log_counts_the_same_sessions_so_the_larger_wins(self):
         setup = self._setup(favorites=False)

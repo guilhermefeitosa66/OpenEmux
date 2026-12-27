@@ -320,6 +320,19 @@ class OfferTests(SessionTestCase):
         server.answer(second, False)
         self.assertEqual(client.poll(second), {"status": "declined"})
 
+    def test_an_accept_tells_the_play_time_of_the_games_it_merges(self):
+        """Issue 1336: the receiver's own play time goes back to the sender."""
+        server = self.serve()
+        client = self.client(server)
+        offer_id = self.revealed(server)
+        items = [{"id": "i1", "action": "send"}]
+        games = [{"id": "g1", "playtime_seconds": 60, "playtime_base_seconds": 30}]
+        server.answer(offer_id, True, items, games)
+        self.assertEqual(client.poll(offer_id), {"status": "accepted", "items": items, "games": games})
+        declined = self.revealed(server)
+        server.answer(declined, False, None, games)
+        self.assertEqual(client.poll(declined), {"status": "declined"})
+
     def test_cancel_from_the_sender(self):
         server = self.serve()
         client = self.client(server)

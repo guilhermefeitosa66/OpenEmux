@@ -238,6 +238,8 @@ class ApplyAndUndoTests(_ImportCase):
         self.assertEqual([c.args[0]["path"] for c in artwork.call_args_list], [self.metroid])
         self.assertEqual(self.win.play_history.play_seconds(self.chrono), 36000)
         self.assertEqual(self.win.play_history.play_count(self.chrono), 5)
+        # An imported total has no session dates (issue 1457).
+        self.assertEqual(self.win.play_sessions.paths(), [])
         self.assertTrue(self.win.playlist_manager.is_favorite(self.metroid))
         self.assertEqual(self.win.game_metadata.value(self.metroid, "rating"), "5")
         self.assertEqual(self.win.game_metadata.value(self.metroid, "developer"), "Nintendo")

@@ -26,6 +26,9 @@ SOURCE_ROOTS = ("src/openemux", "tools", "scripts", "tests")
 #: -- the console list, the action list, the theme names -- so a key under one
 #: of these prefixes is reachable even though no literal spells it out.
 DYNAMIC_PREFIXES = (
+    # Weekday and month names, by number (issue 1458).
+    "date.weekday.",
+    "date.month.",
     # Each game info source's subtitle in Settings (issue 1217), built from
     # its id.
     "prefs.game_info.",
@@ -38,6 +41,13 @@ DYNAMIC_PREFIXES = (
     # Why an old setup's game was not imported (issue 1173), built from the
     # matching's reason.
     "setup_import.reason.",
+    # The rows of the library backup, what a restore counts and why one is
+    # refused (issue 1461), built from the row's name and the reason.
+    "settings.system.library_backup.",
+    "library_backup.count.",
+    "library_backup.reason.",
+    # Replace or Merge (issue 1479), built from the mode's name.
+    "library_backup.mode.",
     # Smart playlists (issue 1170): the editor walks every field, operator,
     # unit, limit order, match and template of core.smart_collections.
     "smart.field.",

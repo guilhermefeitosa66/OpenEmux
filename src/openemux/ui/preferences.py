@@ -16,7 +16,7 @@ gi.require_version("Adw", "1")
 import logging
 from threading import Thread
 
-from gi.repository import Adw, Gio, Gtk, Gdk, GLib, Pango
+from gi.repository import Adw, Gio, Gtk, Gdk, GLib, Graphene, Pango
 
 from openemux.ui import steam_flow
 from openemux.core import (
@@ -80,14 +80,16 @@ from openemux.core.systems import (
     get_system_display_name,
     opt_in_core_name,
     resolve_system_id,
+    sort_consoles,
 )
 from openemux.core.bios_importer import (
     REASON_ERROR,
+    REASON_NOT_BIOS,
     REASON_OTHER_CONSOLE,
-    console_bios_names,
+    bios_import_body,
     import_bios_files_async,
 )
-from openemux.core.bios_manager import scan_all_bios_status
+from openemux.core.bios_manager import describe_entry, scan_all_bios_status
 from openemux.i18n import LANGUAGE_META, SUPPORTED_LOCALES, normalize_locale
 
 
@@ -877,7 +879,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             self._bios_rows.append(empty)
             return
 
-        for console_id in sorted(status_by_console.keys()):
+        for console_id in sort_consoles(status_by_console):
             status = status_by_console[console_id]
             present = sum(
                 1 for e in status["required"] + status["optional"] if e["present"]
@@ -909,8 +911,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 ("bios.section.optional", status["optional"]),
             ):
                 for entry in entries:
-                    label_text = entry["label"]
-                    if entry.get("kind") == "any_of" and label_text:
+                    label_text = describe_entry(entry, self.t)
+                    if entry.get("kind") in ("any_of", "folder") and label_text:
                         label_text = self.t("bios.one_of", names=label_text)
                     row = Adw.ActionRow(title=label_text, subtitle=self.t(section_key))
                     icon = Gtk.Image.new_from_icon_name(
@@ -939,7 +941,22 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         for row in getattr(self, "_bios_rows", []):
             if getattr(row, "_bios_console", None) == console_id:
                 row.set_expanded(True)
+                # Scrolled to, once laid out: a console low in the list (the
+                # PS2, issue 1415) was opened out of sight.
+                GLib.idle_add(self._scroll_to_bios_row, row)
                 return True
+        return False
+
+    @staticmethod
+    def _scroll_to_bios_row(row):
+        """Bring an opened BIOS row to the top of its page, its files under it."""
+        row.grab_focus()
+        scroller = row.get_ancestor(Gtk.ScrolledWindow)
+        if scroller is not None:
+            ok, point = row.compute_point(scroller, Graphene.Point())
+            if ok:
+                adjustment = scroller.get_vadjustment()
+                adjustment.set_value(adjustment.get_value() + point.y - 12)
         return False
 
     def _open_bios_import_picker(self, console_id):
@@ -1007,6 +1024,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         if entry["reason"] == REASON_OTHER_CONSOLE:
             owners = ", ".join(get_system_display_name(c) for c in entry["consoles"])
             return self.t("bios.import.reason_other_console", owners=owners, console=console)
+        if entry["reason"] == REASON_NOT_BIOS:
+            return self.t("bios.import.reason_not_bios", console=console)
         return self.t("bios.import.reason_unknown", console=console)
 
     def _build_bios_import_summary(self, summary):
@@ -1015,11 +1034,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         rejected = summary["rejected"]
         body = ""
         if rejected:
-            body = self.t(
-                "bios.import.body",
-                console=get_system_display_name(console_id),
-                names=", ".join(console_bios_names(console_id)),
-            )
+            body = bios_import_body(self.t, console_id)
         dialog = Adw.AlertDialog(
             heading=self._bios_import_heading(len(imported), len(imported) + len(rejected)),
             body=body,
@@ -2537,41 +2552,27 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         )
         page.add(group)
 
+        self._core_rows = {}
+        self._no_core_rows = {}
         for console_id in SYSTEM_IDS:
-            cores = self.win.core_catalog.cores_for_console(console_id)
-            downloadable = self.win.core_catalog.downloadable_for_console(console_id)
             title = f"{console_id} — {get_system_display_name(console_id)}"
-            if not cores and not downloadable:
-                # Nothing installed: say so rather than offer an empty picker.
-                row = Adw.ActionRow(title=title, subtitle=self.t("settings.cores.none"))
-                row.add_prefix(console_icon(console_id))
-                row.set_sensitive(False)
-                group.add(row)
-                continue
+            # Nothing installed: say so rather than offer an empty picker.
+            # Both rows exist from the start and the catalog decides which
+            # one shows, so cores that arrive while the dialog is open turn
+            # the first into the second (issue 1405).
+            empty = Adw.ActionRow(title=title, subtitle=self.t("settings.cores.none"))
+            empty.add_prefix(console_icon(console_id))
+            empty.set_sensitive(False)
+            group.add(empty)
+            self._no_core_rows[console_id] = empty
 
-            # Optional cores not downloaded yet go last (issue 1025).
-            choices = cores + downloadable
-            filenames = [None] + [core.filename for core in choices]
-            if cores:
-                auto_label = cores[0].display_name
-                labels = [self.t("settings.cores.automatic", core=auto_label)]
-                subtitle = self.t("settings.cores.auto_resolves", core=auto_label)
-            else:
-                # Only a core the user fetches on purpose runs it (issue
-                # 1142): nothing to resolve yet, and its license said.
-                labels = [self.t("settings.cores.none")]
-                opt_in = opt_in_core_name(downloadable[0].filename)
-                subtitle = self.t("settings.cores.opt_in", core=opt_in) if opt_in else labels[0]
-            labels += [core.display_name for core in choices]
-
-            row = Adw.ComboRow(title=title, subtitle=subtitle)
+            row = Adw.ComboRow(title=title)
             row.add_prefix(console_icon(console_id))
-            row.set_model(Gtk.StringList.new(labels))
-            override = self.config.get_console_core_override(console_id)
-            row.set_selected(filenames.index(override) if override in filenames else 0)
-            row._core_filenames = filenames
-            row.connect("notify::selected", self._on_core_changed, console_id)
+            row._core_filenames = None
+            row._core_handler = row.connect("notify::selected", self._on_core_changed, console_id)
             group.add(row)
+            self._core_rows[console_id] = row
+            self._sync_core_row(console_id, self.config.get_console_core_override(console_id))
 
         # The deferred sweep after the first boot fetches only the cores some
         # picker above would list; the ~200 others the buildbot builds are an
@@ -2603,6 +2604,66 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._core_options_rows = []
         self._refresh_core_options()
         return page
+
+    def _core_row_choices(self, console_id):
+        """``(filenames, labels, subtitle)`` of a console's core row, or None with no core.
+
+        Each core is named by the catalog's :meth:`~CoreCatalog.label`, its
+        version included (issue 1405).
+        """
+        catalog = self.win.core_catalog
+        cores = catalog.cores_for_console(console_id)
+        downloadable = catalog.downloadable_for_console(console_id)
+        if not cores and not downloadable:
+            return None
+        # Optional cores not downloaded yet go last (issue 1025).
+        choices = cores + downloadable
+        filenames = [None] + [core.filename for core in choices]
+        if cores:
+            auto_label = catalog.label(cores[0])
+            labels = [self.t("settings.cores.automatic", core=auto_label)]
+            subtitle = self.t("settings.cores.auto_resolves", core=auto_label)
+        else:
+            # Only a core the user fetches on purpose runs it (issue
+            # 1142): nothing to resolve yet, and its license said.
+            labels = [self.t("settings.cores.none")]
+            opt_in = opt_in_core_name(downloadable[0].filename)
+            subtitle = self.t("settings.cores.opt_in", core=opt_in) if opt_in else labels[0]
+        labels += [catalog.label(core) for core in choices]
+        return filenames, labels, subtitle
+
+    def relabel_core_rows(self):
+        """Name the cores again after a rescan, keeping each row's choice.
+
+        After "Update cores" the versions change while the dialog is open
+        (issue 1405), and a console may gain its first core or lose its last.
+        """
+        for console_id, row in getattr(self, "_core_rows", {}).items():
+            filenames = row._core_filenames or []
+            index = row.get_selected()
+            selected = filenames[index] if 0 <= index < len(filenames) else None
+            self._sync_core_row(console_id, selected)
+
+    def _sync_core_row(self, console_id, selected):
+        """Fill a console's core row from the catalog, ``selected`` chosen.
+
+        The model is replaced with the row's handler blocked: a rebuild must
+        never run through ``notify::selected``, which would save the echo as a
+        choice (and looped on GTK 4.22).
+        """
+        row = self._core_rows[console_id]
+        choice = self._core_row_choices(console_id)
+        self._no_core_rows[console_id].set_visible(choice is None)
+        row.set_visible(choice is not None)
+        filenames, labels, subtitle = choice or ([None], [""], "")
+        row.handler_block(row._core_handler)
+        try:
+            row.set_subtitle(subtitle)
+            row.set_model(Gtk.StringList.new(labels))
+            row._core_filenames = filenames if choice is not None else None
+            row.set_selected(filenames.index(selected) if selected in filenames else 0)
+        finally:
+            row.handler_unblock(row._core_handler)
 
     def _resolved_core_for(self, console_id):
         """The core this console would launch with right now."""
@@ -2660,7 +2721,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         )
 
     def _on_core_changed(self, row, _param, console_id):
-        filenames = getattr(row, "_core_filenames", [])
+        filenames = row._core_filenames or []
         idx = row.get_selected()
         if not (0 <= idx < len(filenames)):
             return
@@ -2689,13 +2750,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             return
         if chosen:
             self.win._warn_missing_bios_for_core(console_id, chosen)
-            label = self.win.core_catalog.display_name_for(chosen)
-            model = row.get_model()
-            index = filenames.index(chosen)
-            if model.get_string(index) != label:
-                # Downloaded just now: drop the "download" from its label.
-                model.splice(index, 1, [label])
-                row.set_selected(index)
+            label = self.win.core_catalog.label_for(chosen)
+            if row.get_model().get_string(filenames.index(chosen)) != label:
+                # Downloaded just now: the row names it installed, and
+                # "Automatic (…)" and the subtitle follow the catalog too.
+                self._sync_core_row(console_id, chosen)
         # The new core has its own options, or none at all.
         self._refresh_core_options()
 
@@ -2916,6 +2975,32 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         import_row.connect("activated", self._on_import_saves)
         saves_group.add(import_row)
         page.add(saves_group)
+
+        self._library_backup_group = Adw.PreferencesGroup(
+            title=self.t("prefs.group.library_backup"), description=self.t("prefs.library_backup.description")
+        )
+        self._library_backup_rows = {}
+        flow = self.win.library_backup
+        for name, icon, action in (
+            ("backup", "media-floppy-symbolic", flow.back_up),
+            ("restore", "folder-download-symbolic", flow.restore),
+            ("undo", "edit-undo-symbolic", flow.undo),
+            ("cancel", "window-close-symbolic", flow.cancel_pending),
+        ):
+            row = Adw.ActionRow(
+                title=self.t(f"settings.system.library_backup.{name}.title"),
+                subtitle=self.t(f"settings.system.library_backup.{name}.subtitle"),
+            )
+            row.set_activatable(True)
+            row.add_prefix(Gtk.Image.new_from_icon_name(icon))
+            row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+            row.connect("activated", lambda _row, action=action: action())
+            self._library_backup_group.add(row)
+            self._library_backup_rows[name] = row
+        # Again each time it shows: the restore may have ended meanwhile.
+        self._library_backup_group.connect("map", self._sync_library_backup_rows)
+        self._sync_library_backup_rows()
+        page.add(self._library_backup_group)
 
         # Only a portable Windows install has a profile to import (issue #768).
         portable_group = PortableImportGroup.build(self.win.locale, self._toast)
@@ -3386,6 +3471,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._refresh_achievements()
         self.win.achievements.account_changed()
         self._toast(self.t("toast.achievements.signed_out"))
+
+    def _sync_library_backup_rows(self, *_args):
+        """One of the last two rows, or neither: what waits, else what was done."""
+        flow = self.win.library_backup
+        flow.on_change = self._sync_library_backup_rows
+        pending = flow.has_pending()
+        self._library_backup_rows["cancel"].set_visible(pending)
+        self._library_backup_rows["undo"].set_visible(not pending and flow.can_undo())
 
     # ----- saves backup (issue #293) --------------------------------------
     def _saves_filter(self):

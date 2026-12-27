@@ -55,9 +55,11 @@ def idle(_target, *_args):
 
 
 class _Core:
-    def __init__(self, filename, display_name):
+    def __init__(self, filename, display_name, version=""):
         self.filename = filename
         self.display_name = display_name
+        self.version = version
+        self.installed = True
 
 
 def _descendants(widget):
@@ -468,6 +470,21 @@ class ThePerGameSettingsTests(_DetailsCase):
         self.assertEqual(dialog.core_row.get_model().get_string(0), self.said("details.console_default", value="Snes9x"))
         self.assertEqual(dialog.core_row.get_model().get_string(2), "bsnes")
 
+    def test_each_core_and_the_default_carry_the_version(self):
+        # Issue 1405: "Snes9x v1.61"; "Git" is no version.
+        self.cores[:] = [_Core("snes9x_libretro.so", "Snes9x", "1.61"), _Core("bsnes_libretro.so", "bsnes", "Git")]
+        model = self.dialog().core_row.get_model()
+        self.assertEqual(model.get_string(0), self.said("details.console_default", value="Snes9x v1.61"))
+        self.assertEqual([model.get_string(1), model.get_string(2)], ["Snes9x v1.61", "bsnes"])
+
+    def test_a_rescan_relabels_the_core_row(self):
+        # Code review of PR 1409: "Update cores" ends with the dialog open.
+        self.cores[:] = [_Core("snes9x_libretro.so", "Snes9x", "1.61")]
+        dialog = self.dialog()
+        self.cores[:] = [_Core("snes9x_libretro.so", "Snes9x", "1.62")]
+        dialog.sync_core_row()
+        self.assertEqual(dialog.core_row.get_model().get_string(1), "Snes9x v1.62")
+
     def test_a_console_override_is_the_default_the_row_names(self):
         self.config.set_console_core_override("SFC", "bsnes_libretro.so")
         dialog = self.dialog()
@@ -491,7 +508,7 @@ class ThePerGameSettingsTests(_DetailsCase):
     def test_an_optional_core_is_offered_and_the_row_rebuilt_once_it_is_settled(self):
         # Issue 1025: PokeDaisy is listed before it is downloaded; picking it
         # waits for the download, and the row then shows what was kept.
-        offered = [mock.Mock(filename="pokedaisy_libretro.so", display_name="PokeDaisy · download")]
+        offered = [mock.Mock(filename="pokedaisy_libretro.so", display_name="PokeDaisy · download", installed=False)]
         with mock.patch.object(self.win.core_catalog, "downloadable_for_console", return_value=offered):
             dialog = self.dialog()
             last = dialog.core_row.get_model().get_n_items() - 1
@@ -1837,6 +1854,15 @@ class TheArtworkTabTests(_DetailsCase):
         self.assertIsNone(dialog.color_row)
         self.assertNotIn("label", dialog.previews)
         dialog._schedule_preview()  # nothing to preview: no error
+
+    def test_a_game_case_shows_the_cover_and_has_no_label_slot(self):
+        # Issue 1415: the PS2's case shows the box art; there is no label to choose.
+        dialog = self.dialog(rom={**self.rom, "console": "PS2"})
+        self.assertIsNotNone(dialog.color_row)
+        self.assertNotIn("label", dialog.previews)
+        self.assertNotIn("label", dialog.slot_rows)
+        self.assertEqual(dialog.cartridge_preview.get_halign(), Gtk.Align.CENTER)
+        dialog._sync_artwork()  # no label slot to sync: no error
 
     def test_the_label_rows_go_through_the_window(self):
         with self.shells():

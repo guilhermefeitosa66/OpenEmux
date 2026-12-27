@@ -35,10 +35,14 @@ from openemux.ui.context_menu import (
 )
 from openemux.ui.scopes import (
     ALL_CONSOLES_ID,
+    BUILT_IN_ORDER,
     FAVORITES_ID,
+    HIDDEN_ID,
     RECENT_ID,
     SAVE_STATES_ID,
     SCREENSHOTS_ID,
+    STATISTICS_ID,
+    TROPHIES_ID,
     collection_slug,
     is_capture_scope,
     is_collection_scope,
@@ -49,8 +53,8 @@ logger = logging.getLogger(__name__)
 
 
 #: The views over the library that are not a console (issue 910 added the
-#: third): no folder, no per-console actions, no drag.
-VIRTUAL_VIEWS = (ALL_CONSOLES_ID, RECENT_ID, FAVORITES_ID)
+#: third, issue 1458 Statistics): no folder, no per-console actions, no drag.
+VIRTUAL_VIEWS = (ALL_CONSOLES_ID, RECENT_ID, STATISTICS_ID, FAVORITES_ID, TROPHIES_ID, HIDDEN_ID)
 
 
 class ConsoleSidebar:
@@ -194,6 +198,12 @@ class ConsoleSidebar:
             return t("sidebar.states")
         if console_id == SCREENSHOTS_ID:
             return t("sidebar.screenshots")
+        if console_id == HIDDEN_ID:
+            return t("sidebar.hidden")
+        if console_id == STATISTICS_ID:
+            return t("sidebar.statistics")
+        if console_id == TROPHIES_ID:
+            return t("sidebar.trophies")
         if is_collection_scope(console_id):
             slug = collection_slug(console_id)
             return self.win.collection_manager.get_name(slug) or slug
@@ -227,6 +237,9 @@ class ConsoleSidebar:
             self._wants_recent_row(),
             has_states=self._wants_capture_row(SAVE_STATES_ID),
             has_screenshots=self._wants_capture_row(SCREENSHOTS_ID),
+            has_hidden=self.win.hidden_games.wants_row(),
+            has_statistics=self.win.statistics.wants_row(),
+            has_trophies=self._wants_trophies_row(),
         ):
             self._append_row(row_id)
 
@@ -238,7 +251,7 @@ class ConsoleSidebar:
         row out from under them -- the empty state is what explains what just
         happened. The row goes on the next navigation away.
         """
-        if self.win.playlist_manager.has_favorites():
+        if self.win.hidden_games.has_favorites():
             return True
         return self.win.current_console == FAVORITES_ID
 
@@ -248,9 +261,23 @@ class ConsoleSidebar:
         Once anything was launched; and while the user stands on the page,
         as with Favorites.
         """
-        if self.win.play_history.has_history():
+        if self.win.hidden_games.has_recent():
             return True
         return self.win.current_console == RECENT_ID
+
+    def _wants_trophies_row(self):
+        """Whether the "Trophy Case" row belongs in the list (issue 1476).
+
+        While a game is mastered or completed; and while the user stands on
+        the page, as with Favorites.
+        """
+        if self.win.current_console == TROPHIES_ID:
+            return True
+        return self.win.trophy_case.has_trophies()
+
+    def sync_trophies_row(self):
+        """Insert or remove just the "Trophy Case" row, keeping the selection."""
+        self._sync_row(TROPHIES_ID, self._wants_trophies_row())
 
     def _wants_capture_row(self, scope):
         """Whether a capture row belongs in the list (issue 1133).
@@ -262,43 +289,37 @@ class ConsoleSidebar:
             return True
         return self.win.has_captures(scope)
 
-    def sync_capture_rows(self):
-        """Insert or remove the "Save States" and "Screenshots" rows (issue 1133).
+    def sync_hidden_row(self):
+        """Insert or remove just the "Hidden" row (issue 1459)."""
+        self._sync_row(HIDDEN_ID, self.win.hidden_games.wants_row())
 
-        They sit after All, Recently played and Favorites, in that order.
-        """
-        if self.find_row(ALL_CONSOLES_ID) is None:
-            # An empty library has no rows at all.
-            return
-        for scope in (SAVE_STATES_ID, SCREENSHOTS_ID):
-            wanted = self._wants_capture_row(scope)
-            row = self.find_row(scope)
-            if wanted == (row is not None):
-                continue
-            if not wanted:
-                self.list_box.remove(row)
-                continue
-            before = (ALL_CONSOLES_ID, RECENT_ID, FAVORITES_ID, SAVE_STATES_ID)
-            position = 0
-            while True:
-                child = self.list_box.get_row_at_index(position)
-                if child is None or getattr(child, "id", None) not in before:
-                    break
-                position += 1
-            self._append_row(scope, position=position)
-
-    def sync_recent_row(self):
-        """Insert or remove just the "Recently played" row, keeping the selection."""
-        wanted = self._wants_recent_row()
-        row = self.find_row(RECENT_ID)
+    def _sync_row(self, scope, wanted):
+        """Insert or remove one built-in row at its place, keeping the selection."""
+        row = self.find_row(scope)
         if wanted == (row is not None):
             return
         if not wanted:
             self.list_box.remove(row)
             return
         if self.find_row(ALL_CONSOLES_ID) is None:
+            # No "All" row means an empty library, which has no rows at all.
             return
-        self._append_row(RECENT_ID, position=1)
+        before = BUILT_IN_ORDER[:BUILT_IN_ORDER.index(scope)]
+        position = sum(self.find_row(other) is not None for other in before)
+        self._append_row(scope, position=position)
+
+    def sync_capture_rows(self):
+        """Insert or remove the "Save States" and "Screenshots" rows (issue 1133)."""
+        for scope in (SAVE_STATES_ID, SCREENSHOTS_ID):
+            self._sync_row(scope, self._wants_capture_row(scope))
+
+    def sync_recent_row(self):
+        """Insert or remove just the "Recently played" row, keeping the selection."""
+        self._sync_row(RECENT_ID, self._wants_recent_row())
+
+    def sync_statistics_row(self):
+        """Insert or remove just the "Statistics" row, keeping the selection."""
+        self._sync_row(STATISTICS_ID, self.win.statistics.wants_row())
 
     def sync_favorites_row(self):
         """Insert or remove just the "Favorites" row, keeping the selection.
@@ -308,19 +329,7 @@ class ConsoleSidebar:
         pruning the page does on every visit. A full :meth:`rebuild` per
         toggle would cost the whole list and lose the highlight.
         """
-        wanted = self._wants_favorites_row()
-        row = self.find_row(FAVORITES_ID)
-        if wanted == (row is not None):
-            return
-        if not wanted:
-            self.list_box.remove(row)
-            return
-        if self.find_row(ALL_CONSOLES_ID) is None:
-            # No "All" row means an empty library, which has no rows at all.
-            return
-        # After "Recently played" when that row is there (issue 910).
-        position = 2 if self.find_row(RECENT_ID) is not None else 1
-        self._append_row(FAVORITES_ID, position=position)
+        self._sync_row(FAVORITES_ID, self._wants_favorites_row())
 
     def _append_row(self, console_id, position=None):
         row = Gtk.ListBoxRow()
@@ -613,7 +622,7 @@ class ConsoleSidebar:
             (t("header.import"), "sidebar.import", "document-open-symbolic"),
             (t("header.sync_covers"), "sidebar.sync-covers", "image-x-generic-symbolic"),
         ]
-        console_roms = roms_for_console(self.win.playlist_manager, console_id)
+        console_roms = self._listed_roms(console_id)
         if console_roms:
             entries.append((t("share.menu.console"), "sidebar.share", SHARE_ICON))
             entries.append((t("share.menu.saves_console"), "sidebar.share-saves", SHARE_ICON))
@@ -645,6 +654,11 @@ class ConsoleSidebar:
             entries.append(SEPARATOR)
             entries.extend(move_entries)
         self._present(build_context_popover(entries), row, x, y)
+
+    def _listed_roms(self, console_id):
+        """The console's games its page lists: what acting on the whole
+        console acts on. A hidden game is not one (issue 1459)."""
+        return self.win.hidden_games.listed(roms_for_console(self.win.playlist_manager, console_id))
 
     def _move_entries(self, console_id):
         """"Move up" / "Move down", when there is anywhere to move to.
@@ -726,7 +740,9 @@ class ConsoleSidebar:
                 (lambda s=slug: self.win.smart_playlists.confirm_convert(s)),
                 "view-list-symbolic",
             ))
-        steam_entry = self._steam_entry(self.win.collection_manager.load_entries(slug))
+        steam_entry = self._steam_entry(
+            self.win.hidden_games.listed(self.win.collection_manager.load_entries(slug))
+        )
         if steam_entry is not None:
             entries.append(steam_entry)
         entries += [
@@ -774,7 +790,7 @@ class ConsoleSidebar:
             return None
 
         override = self.win.config_manager.get_console_core_override(console)
-        automatic = cores[0].display_name
+        automatic = self.win.core_catalog.label(cores[0])
         entries = [
             (
                 t("context.core.automatic", core=automatic),
@@ -787,7 +803,7 @@ class ConsoleSidebar:
         for core in cores + self.win.core_catalog.downloadable_for_console(console):
             entries.append(
                 (
-                    core.display_name,
+                    self.win.core_catalog.label(core),
                     (lambda c=console, f=core.filename: self.set_console_core(c, f)),
                     "emblem-ok-symbolic" if override == core.filename else None,
                 )
@@ -948,12 +964,12 @@ class ConsoleSidebar:
     def _act_share(self, _action, _param):
         console = self._menu_console
         logger.info("sidebar context action: share console=%s", console)
-        self.win.share_roms(roms_for_console(self.win.playlist_manager, console))
+        self.win.share_roms(self._listed_roms(console))
 
     def _act_share_saves(self, _action, _param):
         console = self._menu_console
         logger.info("sidebar context action: share saves console=%s", console)
-        self.win.share_roms(roms_for_console(self.win.playlist_manager, console), saves_only=True)
+        self.win.share_roms(self._listed_roms(console), saves_only=True)
 
     def _act_controller(self, _action, _param):
         console = self._menu_console

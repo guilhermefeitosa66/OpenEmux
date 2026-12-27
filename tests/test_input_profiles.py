@@ -14,12 +14,14 @@ from openemux.core.input_profiles import (
     EXTRA_PORT_DEVICE_IDS,
     PROFILE_VERSION,
     InputProfileManager,
+    apply_v7_turbo_mode,
     clear_unreachable_gamepad_buttons,
     controller_types_for,
     normalize_controller_type,
     default_analog_dpad_mode,
     normalize_analog_dpad_mode,
     normalize_turbo_settings,
+    TURBO_MODES,
     player_for_device,
 )
 
@@ -153,6 +155,13 @@ class TurboSettingsTests(unittest.TestCase):
     def test_duty_cycle_never_reaches_the_period(self):
         settings = normalize_turbo_settings({"period": 4, "duty_cycle": 10})
         self.assertEqual(settings["duty_cycle"], 3)
+
+    def test_every_retroarch_mode_is_offered(self):
+        # Issue 1437: RetroArch numbers Classic, Classic Toggle, Single Button
+        # Toggle and Single Button Hold 0-3; the last could not be picked.
+        self.assertEqual(TURBO_MODES, (0, 1, 2, 3))
+        self.assertEqual(normalize_turbo_settings({"mode": 3})["mode"], 3)
+        self.assertEqual(normalize_turbo_settings({"mode": 9})["mode"], 3)
 
     def test_round_trip_through_the_profile(self):
         with TemporaryDirectory() as tmp_dir:
@@ -520,6 +529,56 @@ class V5KeyboardDefaultsMigrationTests(unittest.TestCase):
                 self.assertEqual(pad.get(action, ""), "", action)
 
 
+class V7TurboModeMigrationTests(unittest.TestCase):
+    """Issue 1437: saved turbo modes move to RetroArch's numbering."""
+
+    def _load(self, tmp_dir, mode, version=6, console="FC"):
+        path = Path(tmp_dir) / f"{console}.config"
+        profile = {"version": version, "console": console,
+                   "turbo": {"period": 8, "duty_cycle": 4, "mode": mode}}
+        path.write_text(json.dumps(profile), encoding="utf-8")
+        loaded = InputProfileManager(tmp_dir).load_profile(console)
+        return loaded, json.loads(path.read_text(encoding="utf-8"))
+
+    def test_old_single_button_toggle_becomes_2(self):
+        with TemporaryDirectory() as tmp_dir:
+            loaded, stored = self._load(tmp_dir, 1)
+            self.assertEqual(loaded["turbo"], {"period": 8, "duty_cycle": 4, "mode": 2})
+            self.assertEqual(stored["turbo"]["mode"], 2)
+            self.assertEqual(stored["version"], PROFILE_VERSION)
+
+    def test_old_single_button_hold_becomes_3(self):
+        with TemporaryDirectory() as tmp_dir:
+            loaded, _stored = self._load(tmp_dir, 2)
+            self.assertEqual(loaded["turbo"]["mode"], 3)
+
+    def test_classic_stays_classic(self):
+        with TemporaryDirectory() as tmp_dir:
+            loaded, _stored = self._load(tmp_dir, 0)
+            self.assertEqual(loaded["turbo"]["mode"], 0)
+
+    def test_it_runs_once(self):
+        # Loaded again at version 7, a 2 is the user's Single Button Toggle.
+        with TemporaryDirectory() as tmp_dir:
+            self._load(tmp_dir, 1)
+            again = InputProfileManager(tmp_dir).load_profile("FC")
+            self.assertEqual(again["turbo"]["mode"], 2)
+
+    def test_a_current_profile_is_left_alone(self):
+        with TemporaryDirectory() as tmp_dir:
+            loaded, _stored = self._load(tmp_dir, 1, version=PROFILE_VERSION)
+            self.assertEqual(loaded["turbo"]["mode"], 1)
+
+    def test_garbage_is_left_to_the_normalizer(self):
+        self.assertIsNone(apply_v7_turbo_mode(None))
+        self.assertEqual(apply_v7_turbo_mode({"mode": "x"}), {"mode": "x"})
+        self.assertEqual(apply_v7_turbo_mode({}), {})
+        self.assertEqual(apply_v7_turbo_mode({"mode": 5}), {"mode": 5})
+        with TemporaryDirectory() as tmp_dir:
+            loaded, _stored = self._load(tmp_dir, "x")
+            self.assertEqual(loaded["turbo"]["mode"], 0)
+
+
 class V6KeyboardDefaultsMigrationTests(unittest.TestCase):
     """Issue 1106: reset moves from `r` to `f10` on existing profiles."""
 
@@ -561,12 +620,11 @@ class V6KeyboardDefaultsMigrationTests(unittest.TestCase):
             profile, _path = self._load(tmp_dir, self._v5_profile({"reset_game": " R "}))
             self.assertEqual(self._keyboard(profile)["reset_game"], "f10")
 
-    def test_it_is_persisted_at_version_6(self):
+    def test_it_is_persisted_at_the_current_version(self):
         with TemporaryDirectory() as tmp_dir:
             _profile, path = self._load(tmp_dir, self._v5_profile({"reset_game": "r"}))
             stored = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(stored["version"], 6)
-            self.assertEqual(PROFILE_VERSION, 6)
+            self.assertEqual(stored["version"], PROFILE_VERSION)
             self.assertEqual(
                 stored["devices"]["keyboard"]["bindings"]["reset_game"], "f10"
             )

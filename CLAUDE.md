@@ -39,6 +39,8 @@ The maintainer (`guilhermefeitosa66`) and the autonomous pipeline, and, more and
 
 Process for people (branch model, what a complete PR contains, credit) is in [`CONTRIBUTING.md`](CONTRIBUTING.md); what the product is and is not, in [`docs/PRODUCT.md`](docs/PRODUCT.md). Read both before a first PR.
 
+Adding a console has its own checklist: [`docs/ADDING_A_CONSOLE.md`](docs/ADDING_A_CONSOLE.md).
+
 ## Never in the repository: legal and licensing rules
 
 OpenEmux exists only as long as it is clean. One ROM in the history, one proprietary file, one piece of code under an incompatible licence is enough for a takedown of the repository, the releases or the Flatpak/AUR packages, and git history keeps it forever (removing it takes a history rewrite on a protected branch). **These rules have no exceptions, no "only for testing" and no "only in a fixture".**

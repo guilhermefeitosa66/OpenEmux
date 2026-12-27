@@ -2,6 +2,7 @@ import functools
 import os
 import shutil
 from pathlib import Path
+from urllib.parse import quote
 
 from openemux.core.atomic_write import atomic_write_lines, atomic_write_text
 from openemux.core.platform import IS_WINDOWS
@@ -76,6 +77,8 @@ STORE_FILENAMES = {
     # Achievement badge images, downloaded on demand (issue 1026).
     "achievement_badges": "cache/achievement-badges",
     "play_history": "play_history.json",
+    # When each session started and how long it lasted (issue 1457).
+    "play_sessions": "play_sessions.json",
     # What the user knows about each game (issue 1023): the user's own
     # local game database, documented in docs/game-metadata.md.
     "game_metadata": "game_metadata.json",
@@ -124,6 +127,9 @@ STORE_FILENAMES = {
     # AI agents' access to the running app (issue 1031): the token that
     # proves an ``openemux-mcp`` process is this user's.
     "agents": "agents",
+    # A restored library backup (issue 1461): what the next start swaps in,
+    # what "Undo the last restore" brings back, and the games still waited for.
+    "library_restore": "library-restore",
 }
 
 
@@ -334,6 +340,31 @@ def store_path(name, config_dir=None):
     """
     base = Path(config_dir) if config_dir is not None else default_config_dir()
     return base / STORE_FILENAMES[name]
+
+
+def sqlite_readonly_uri(path):
+    """The ``uri=True`` name that opens the SQLite file at ``path`` read-only.
+
+    The path is percent-escaped. Pasted in raw, a ``#`` or ``?`` in a folder
+    name ends the path early, ``mode=ro`` is lost with the rest, and SQLite
+    creates the shortened path read-write beside the real one (issue 1435).
+    """
+    return _sqlite_readonly_uri(Path(path).absolute())
+
+
+def _sqlite_readonly_uri(absolute_path):
+    """The URI of an absolute path, always with an empty authority.
+
+    ``Path.as_uri()`` turns a Windows share (``\\\\nas\\home\\x.db``) into
+    ``file://nas/home/x.db``, and SQLite refuses any authority but an empty
+    one or ``localhost`` ("invalid uri authority"). Written after ``file://``
+    with a leading ``/``, a share keeps its server in the path
+    (``file:////nas/home/x.db``) and a drive reads ``file:///C:/x.db``.
+    """
+    posix = absolute_path.as_posix()
+    if not posix.startswith("/"):
+        posix = "/" + posix
+    return f"file://{quote(posix, safe='/:')}?mode=ro"
 
 
 def bytecode_cache_dir():

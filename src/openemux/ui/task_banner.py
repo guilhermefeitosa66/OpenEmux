@@ -51,13 +51,14 @@ class TaskBanner:
             return None
         return next(iter(self._tasks.values()))
 
-    def begin(self, kind, label, total=0, on_cancel=None, cancel_label=None):
+    def begin(self, kind, label, total=0, on_cancel=None, cancel_label=None, counted=True):
         """Register a background task. ``on_cancel`` makes it interruptible.
 
         A cancellable task gets a Cancel button on the progress banner; the
         callback is expected to signal the worker, not to block waiting for it.
         ``cancel_label`` names the button when "Cancel" is the wrong word --
-        the running game's is "Stop" (issue 904).
+        the running game's is "Stop" (issue 904). ``counted=False`` is for a
+        task counted in bytes: its label says how far it is, in readable units.
         """
         self._seq += 1
         task_id = f"{kind}-{self._seq}"
@@ -70,6 +71,7 @@ class TaskBanner:
             "pending": True,
             "on_cancel": on_cancel,
             "cancel_label": cancel_label,
+            "counted": counted,
             "cancelling": False,
         }
         self.refresh()
@@ -127,7 +129,7 @@ class TaskBanner:
         if task.get("cancelling"):
             label = self._t("banner.stopping")
         else:
-            if total > 0:
+            if total > 0 and task.get("counted", True):
                 label = f"{label} ({current}/{total})"
             if pending:
                 label = f"{label} (+{pending})"

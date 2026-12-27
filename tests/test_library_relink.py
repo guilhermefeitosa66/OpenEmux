@@ -49,6 +49,7 @@ class AGameMovedOnDiskTests(WindowCase):
         rom = self.rom("SFC", 0)
         old = Path(rom["path"])
         self.win.play_history.record_play_time(old, 3600)
+        self.win.play_sessions.record(old, "SFC", 1798000000, 3600)
         self.win.playlist_manager.toggle_favorite(rom)
         self.scan()  # the fingerprint is taken
         self.assertIsNotNone(self.win.relink.store.get(old))
@@ -62,6 +63,8 @@ class AGameMovedOnDiskTests(WindowCase):
 
         self.assertEqual(self.win.play_history.play_seconds(new), 3600)
         self.assertEqual(self.win.play_history.play_seconds(old), 0)
+        self.assertEqual(self.win.play_sessions.sessions(new), [(1798000000, 3600)])
+        self.assertEqual(self.win.play_sessions.sessions(old), [])
         self.assertTrue(self.win.playlist_manager.is_favorite(str(new)))
         self.assertIn(self.said("toast.relinked.one", count=1), self.toasts)
         self.assertEqual((sorted_dir / "Chrono Trigger (USA).srm").read_bytes(), b"save")

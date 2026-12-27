@@ -23,7 +23,7 @@ from openemux.core.rom_importer import (
     import_roms_async,
 )
 from openemux.core.systems import SYSTEM_IDS, get_system_display_name
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID
 
 logger = logging.getLogger(__name__)
 
@@ -97,9 +97,9 @@ class ImportFlow:
             return
         self._finish_hook = on_done
 
-        # In "All" or "Favorites" there is no console context to import into, so
+        # In "All", "Favorites" or "Hidden" there is no console context to import into, so
         # ask outright instead of silently guessing from the file extension.
-        if not detect and self.win.current_console in (None, ALL_CONSOLES_ID, FAVORITES_ID):
+        if not detect and self.win.current_console in (None, ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID):
             self._ask_target_console(paths)
             return
 

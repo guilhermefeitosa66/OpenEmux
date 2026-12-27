@@ -16,6 +16,7 @@ import unittest
 from openemux.core.platform import CORE_SUFFIX, normalize_core_filename
 from openemux.core.systems import (
     ALIAS_TO_ID,
+    CONSOLE_ORDER,
     LEGACY_ID_MAP,
     SYSTEM_IDS,
     SYSTEMS,
@@ -34,6 +35,8 @@ from openemux.core.systems import (
     opt_in_core_filenames,
     opt_in_core_name,
     resolve_system_id,
+    console_sort_key,
+    sort_consoles,
 )
 
 DEFAULT_ICON = "applications-games-symbolic"
@@ -352,3 +355,57 @@ class DreamcastTests(unittest.TestCase):
         # A track listed as an extension would show as a game of its own and
         # make every .bin a Dreamcast candidate on import.
         self.assertFalse(set(get_track_extensions("DC")) & set(get_supported_extensions("DC")))
+
+
+class CanonicalOrderTests(unittest.TestCase):
+    """One console order for every list (issue 1420).
+
+    Pinned literally: a console added at the end of ``SYSTEMS``, or left out
+    of ``CONSOLE_ORDER``, fails here until it is put in its maker's group at
+    its release position.
+    """
+
+    EXPECTED = (
+        "FC", "FDS", "SFC", "N64", "GC", "GB", "VB", "GBC", "GBA", "NDS", "N3DS",
+        "SG1000", "SMS", "MD", "MCD", "S32X", "SATURN", "DC", "GG",
+        "PS", "PS2", "PSP",
+        "ARCADE",
+        "PCE", "PCECD",
+        "NGP",
+        "WS",
+        "A2600", "A5200", "A7800", "LYNX",
+        "O2", "INTV", "CV", "VECTREX",
+    )
+
+    def test_the_order_is_pinned(self):
+        self.assertEqual(CONSOLE_ORDER, self.EXPECTED)
+
+    def test_no_console_is_listed_twice(self):
+        self.assertEqual(len(CONSOLE_ORDER), len(set(CONSOLE_ORDER)))
+
+    def test_every_console_has_a_place_in_the_order(self):
+        missing = [console for console in SYSTEM_IDS if console not in CONSOLE_ORDER]
+        self.assertEqual(missing, [], "put new consoles in their maker's group in CONSOLE_ORDER")
+
+    def test_the_systems_follow_the_order(self):
+        self.assertEqual(SYSTEM_IDS, [c for c in CONSOLE_ORDER if c in SYSTEMS_BY_ID])
+        self.assertEqual([system["id"] for system in SYSTEMS], SYSTEM_IDS)
+        self.assertEqual(list(SYSTEMS_BY_ID), SYSTEM_IDS)
+
+    def test_arcade_comes_right_after_sony(self):
+        self.assertEqual(SYSTEM_IDS[SYSTEM_IDS.index("PSP") + 1], "ARCADE")
+
+    def test_the_other_makers_close_the_list(self):
+        self.assertEqual(SYSTEM_IDS[-4:], ["O2", "INTV", "CV", "VECTREX"])
+
+    def test_sort_consoles_uses_the_order(self):
+        self.assertEqual(
+            sort_consoles({"CV", "A2600", "ARCADE", "PS", "MD", "FC"}),
+            ["FC", "MD", "PS", "ARCADE", "A2600", "CV"],
+        )
+        self.assertEqual(sort_consoles(()), [])
+
+    def test_an_unknown_console_goes_last_and_keeps_its_place(self):
+        self.assertEqual(console_sort_key("NOPE"), len(CONSOLE_ORDER))
+        self.assertEqual(console_sort_key(None), len(CONSOLE_ORDER))
+        self.assertEqual(sort_consoles(["ZZ", "MD", "YY", "FC"]), ["FC", "MD", "ZZ", "YY"])

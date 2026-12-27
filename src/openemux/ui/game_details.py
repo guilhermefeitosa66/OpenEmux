@@ -747,6 +747,10 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         """
         row.reset_button.set_visible(overridden)
 
+    def sync_core_row(self):
+        """Name the cores again after a rescan (issue 1405)."""
+        self._sync_settings()
+
     def _sync_settings(self):
         rom = self.rom
         console, path = rom["console"], rom["path"]
@@ -754,16 +758,16 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         cores = catalog.cores_for_console(console)
         console_core = self.config.get_console_core_override(console)
         if console_core:
-            auto_label = catalog.display_name_for(console_core)
+            auto_label = catalog.label_for(console_core)
         elif cores:
-            auto_label = cores[0].display_name
+            auto_label = catalog.label(cores[0])
         else:
             auto_label = self.t("context.core.none")
         self._fill_row(
             self.core_row,
             auto_label,
             [
-                (core.filename, core.display_name)
+                (core.filename, catalog.label(core))
                 for core in cores + (catalog.downloadable_for_console(console) if cores else [])
             ],
             self.config.get_rom_core_override(path),

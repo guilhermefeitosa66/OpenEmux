@@ -18,17 +18,17 @@ from openemux.ui.bigpicture import theme
 
 #: ``stylesheet(scale)`` before issue 1012, frozen: a sheet with no theme
 #: must stay byte for byte what it was. Re-frozen since only for the rules
-#: issues 1141, 1142 and 1392 added (the Dreamcast's, the Arcade's and the
-#: Nintendo 3DS's shelf card colours) and for the icon sizes of issue 1259 (one block of rules added,
+#: issues 1141, 1142, 1392 and 1415 added (the Dreamcast's, the Arcade's,
+#: the Nintendo 3DS's and the PlayStation 2's shelf card colours) and for the icon sizes of issue 1259 (one block of rules added,
 #: and the pause tiles sharing one icon size) and for the two netplay page
 #: rules of issue 1258 (``.bp-netplay-field``, ``.bp-netplay-notice``) and
-#: the Play pair's radius of issue 1274 (``.bp-play-line .bp-plain-button``),
-#: and nothing else.
+#: the Play pair's radius of issue 1274 (``.bp-play-line .bp-plain-button``)
+#: and the bar in a row of issue 1458 (``.bp-row progressbar``), and nothing else.
 FROZEN = {
-    0.6: "26036c4a17d0789d710f12d02bd8dcbed02daf780efb83008339cb8399c22639",
-    1.0: "1513d5c0a7e3e2997b4ae42513148a81f82eab33b7a8344028ef2a0d02880556",
-    1.333: "64563d212f70692f209e8450913c3a07c063c4438bc739b3c61a4b03a6af013a",
-    2.2: "55aca2a86a53795998faa190b153795db2acde6e167bdafff748b51084e3e50c",
+    0.6: "4ec036b789ae5c931efd4d9432df90004b765a014cde5d515652785ffa819e8b",
+    1.0: "514140dbef690ca9d14f204083cdab69f702446e82580bfb92cfbd187d3de06a",
+    1.333: "f4aedec5050895d565930a03a3706a1bc465a8bd76179565a3cac23139eac243",
+    2.2: "e6d947d3f8e5718678ead93760bdd14f747e58a42f7a8d4542f8426889e74738",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST

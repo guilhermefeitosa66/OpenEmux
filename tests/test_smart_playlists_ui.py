@@ -101,9 +101,13 @@ class TheControllerTests(_SmartCase):
         self.assertEqual(self.smart.collection_choices(), [(hand_made, "Mine")])
         rom = self.rom()
         self.win.config_manager.set_rom_core(rom["path"], "/cores/snes9x_libretro.so")
+        # The core as every other picker names it, its version included (issue 1405).
+        with mock.patch.object(self.win.core_catalog, "label_for", return_value="Snes9x 1.61") as label:
+            choices = self.smart.core_choices(self.smart.library_roms())
+        label.assert_called_once_with("snes9x_libretro.so")
         self.assertEqual(
-            self.smart.core_choices(self.smart.library_roms()),
-            [("", self.said("smart.core.default")), ("/cores/snes9x_libretro.so", "snes9x_libretro")],
+            choices,
+            [("", self.said("smart.core.default")), ("/cores/snes9x_libretro.so", "Snes9x 1.61")],
         )
         self.win.game_metadata.set_fields(rom["path"], {"genre": "RPG"})
         self.assertEqual(self.smart.genres(self.smart.library_roms()), [("RPG", 1)])
