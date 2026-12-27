@@ -32566,7 +32566,10 @@ control OpenEmux" on and an MCP client connected.
   3. In the window, rename the second file's game to "Other"; call `set_favorite` with the same id.
 - **Expected:** 1: both games are listed, with the same id. 2: refused, saying the id fits 2 games and
   to ask the user to rename one; both files are still there. 3: the first game becomes a favorite.
-- **Check:** suite file `tests/test_agent_non_utf8_names.py` (`TwoFilesWithOneIdTests`).
+  With a file `Caf/udce9 Run.sfc` in a subfolder instead, the id with the backslash doubled or with
+  Windows separators is refused, and each game's exact id finds that game.
+- **Check:** suite files `tests/test_agent_non_utf8_names.py` (`TwoFilesWithOneIdTests`) and
+  `tests/test_agent_actions.py` (`test_another_spelling_never_picks_a_subfolder_game`).
 
 ### RT-2973 — Such a game starts, and keeps its save history
 - **Area:** Launch
