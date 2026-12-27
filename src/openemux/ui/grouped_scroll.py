@@ -115,6 +115,11 @@ class GroupedScroll(Gtk.Widget, Gtk.Scrollable):
         grid.set_parent(self)
         # The grid's own adjustment: this widget sets it to the slice on screen.
         grid.set_vadjustment(Gtk.Adjustment())
+        # A far group kept awake for the focus sleeps once the focus leaves
+        # it (issue 1494): nothing else lays the page out again just then.
+        focus = Gtk.EventControllerFocus()
+        focus.connect("leave", _relayout_parent)
+        grid.add_controller(focus)
         self._sections.append((header, grid))
 
     def grids(self):
@@ -279,6 +284,17 @@ def _holds_focus(widget):
     root = widget.get_root()
     focus = root.get_focus() if root is not None else None
     return focus is not None and (focus is widget or focus.is_ancestor(widget))
+
+
+def _relayout_parent(controller):
+    """Lay the page out again: the grid that lost the focus may sleep now.
+
+    Reached through the controller, not the page, so a grid left behind by a
+    destroyed page asks nothing of it.
+    """
+    parent = controller.get_widget().get_parent()
+    if parent is not None:
+        parent.queue_allocate()
 
 
 def _item_count(grid):
