@@ -20,6 +20,11 @@ or label of the backup takes the place of the one here, which is kept for the
 undo. :func:`stage_undo` brings back the data and the covers, through the same
 second half, and leaves the added games where they are.
 
+**Share Nearby adds what each device played since the two last agreed**
+(issue 1485). Play time from a backup may already hold what the other device
+played, so the swap forgets the agreed time of every game whose play time it
+changes, for an undo as well. The next share then takes the larger total.
+
 **An archive is untrusted input**, whoever it came from. :func:`open_backup`
 refuses one with a path that leaves its folder, a link, a compressed member or
 sizes larger than the file itself, and a format this version does not know.
@@ -69,6 +74,7 @@ from openemux.core.library_backup import (
 )
 from openemux.core.library_match import BY_PATH, DiskNames, WantedGame, match_games
 from openemux.core.platform import IS_MACOS, IS_WINDOWS
+from openemux.core.share import save_sync
 from openemux.core.systems import SYSTEM_IDS
 
 logger = logging.getLogger(__name__)
@@ -769,14 +775,43 @@ class _Swap:
             # halfway through does not change: the retry merges the same.
             stores = library_merge.merge_stores(before["stores"], stores)
             waiting = {**waiting, **before["waiting"]}
-        library_stores.write_stores(self.config, stores)
         not_moved_in = {
             entry["target"]: entry["game"]
             for entry in self.pending["files"] if entry.get("game") and Path(entry["staged"]).exists()
         }
+        waiting = {**waiting, **not_moved_in}
+        # Before the data: an error in between then leaves no restored time
+        # beside an agreed value that would count it again.
+        self._forget_agreed_play_time(before["stores"], stores, waiting)
+        library_stores.write_stores(self.config, stores)
         # The next scan looks whether the file there is the game after all.
-        self.config.waiting_games.replace({**waiting, **not_moved_in})
+        self.config.waiting_games.replace(waiting)
         self._finish()
+
+    def _forget_agreed_play_time(self, before, stores, waiting):
+        """Forget the play time agreed with other devices for the games whose
+        play time ``stores`` changes.
+
+        The sync record names a game by its ROM's contents. When one of the
+        changed games has no file here to read, every agreed play time is
+        forgotten: the record cannot tell which one is that game's.
+        """
+        sync = save_sync.SyncStore(self.config.store_path("share") / save_sync.FILE_NAME)
+        agreed = sync.play_time_roms()
+        if not agreed:
+            return
+        seconds = _play_seconds(before)
+        changed = {game for game, played in _play_seconds(stores).items() if played != seconds.get(game, 0)}
+        roms = None
+        if changed.isdisjoint(waiting):
+            try:
+                roms = {save_sync.rom_identity(game, os.stat(game).st_size) for game in changed}
+            except OSError as exc:
+                logger.info("library restore: a game with a new play time cannot be read: %s", exc)
+        if roms is None:
+            logger.info("library restore: every agreed play time is forgotten")
+            roms = agreed
+        sync.forget_play_time(roms)
 
     def _check_staged(self):
         if self.pending["roms_dir"] != str(self.config.get_roms_path()):
@@ -863,6 +898,15 @@ class _Swap:
             self.before_file.unlink()
             shutil.rmtree(self.art_folder, ignore_errors=True)
         discard_pending(self.config)
+
+
+def _play_seconds(stores):
+    """``{game: its play time}`` of the games in ``stores`` that have any."""
+    return {
+        game: entry["play_seconds"]
+        for game, entry in stores.get("play_history", {}).items()
+        if isinstance(entry, dict) and entry.get("play_seconds")
+    }
 
 
 def _move(source, target):

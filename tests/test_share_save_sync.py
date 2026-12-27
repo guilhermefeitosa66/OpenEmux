@@ -189,6 +189,32 @@ class PlayTimeStoreTests(unittest.TestCase):
         store.record_play_time("peer", {"g": 60})
         self.assertEqual(SyncStore(self.path).base("peer", "k"), A)
 
+    def test_forgetting_a_rom_forgets_it_for_every_peer_and_keeps_the_rest(self):
+        store = SyncStore(self.path, clock=lambda: 99.9)
+        for peer in ("one", "two"):
+            store.record(peer, {record_key("SFC", "sha256:x", ".srm"): A})
+            store.record_play_time(peer, {play_key("SFC", "sha256:x"): 60, play_key("PS", "name:a|b:9"): 70})
+        self.assertEqual(store.play_time_roms(), {"sha256:x", "name:a|b:9"})
+        store.forget_play_time({"sha256:x", "sha256:never shared"})
+        for read in (store, SyncStore(self.path)):
+            self.assertEqual(read.play_time_roms(), {"name:a|b:9"})
+            for peer in ("one", "two"):
+                self.assertIsNone(read.play_base(peer, play_key("SFC", "sha256:x")))
+                self.assertEqual(read.play_base(peer, play_key("PS", "name:a|b:9")), 70)
+                self.assertEqual(read.base(peer, record_key("SFC", "sha256:x", ".srm")), A)
+
+    def test_forgetting_what_was_never_agreed_writes_nothing(self):
+        SyncStore(self.path).forget_play_time({"sha256:x"})
+        self.assertFalse(self.path.exists())
+
+    def test_forgetting_that_cannot_be_written_is_an_error(self):
+        store = SyncStore(self.path)
+        store.record_play_time("peer", {play_key("SFC", "sha256:x"): 60})
+        with mock.patch.object(save_sync, "atomic_write_text", side_effect=OSError("full")):
+            with self.assertRaises(OSError):
+                store.forget_play_time({"sha256:x"})
+        self.assertEqual(store.play_base("peer", play_key("SFC", "sha256:x")), 60)
+
 
 if __name__ == "__main__":
     unittest.main()
