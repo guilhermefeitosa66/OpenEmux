@@ -493,6 +493,7 @@ class TheSelectedGameTests(WindowCase):
     """Scrolling away from the game with the focus moves nothing back (issue 1494)."""
 
     page = ALL_CONSOLES_ID if HAVE_DISPLAY else None
+    width = 1100
 
     library = {
         "GB": [f"Game {index:02d}.gb" for index in range(5)],
@@ -503,7 +504,7 @@ class TheSelectedGameTests(WindowCase):
 
     def setUp(self):
         super().setUp()
-        self.win.set_default_size(1100, 500)
+        self.win.set_default_size(self.width, 500)
         self.prepare()
         self.win.sidebar.select(self.page)
         self.show()
@@ -562,14 +563,33 @@ class TheSelectedGameTests(WindowCase):
         self.win.console_list.get_row_at_index(0).grab_focus()
         self.assertTrue(self.pump_until(self.first.is_dormant))
 
+    def is_on_screen(self, entry):
+        card = self.first.card_for(entry)
+        if card is None or not card.get_mapped():
+            return False
+        page = self.first.get_parent()
+        placed, bounds = card.compute_bounds(page)
+        top = bounds.get_y()
+        return placed and top >= 0 and top + bounds.get_height() <= page.get_height()
+
     def test_the_arrow_keys_and_a_gamepad_go_on_from_it(self):
         # Both move the focus through the same command.
         self.scroll_to_the_end()
+        following = self.first.entries()[2]
+        self.assertFalse(self.is_on_screen(following))
         self.win.navigation._cmd_move("right")
+        self.assertTrue(self.pump_until(lambda: self.focused_entry() is following))
         self.assertTrue(
-            self.pump_until(lambda: self.focused_entry() is self.first.entries()[2])
+            self.pump_until(lambda: self.is_on_screen(following)),
+            f"the page is at {self.vadj.get_value()}",
         )
-        self.assertTrue(self.pump_until(lambda: self.vadj.get_value() < 200))
+
+
+@needs_display
+class TheSelectedGameInANarrowWindowTests(TheSelectedGameTests):
+    """With two columns, the game after the selected one is a row further down."""
+
+    width = 900
 
 
 @needs_display

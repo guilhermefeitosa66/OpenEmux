@@ -21816,7 +21816,8 @@ has no Android device, so these are `MANUAL`.
   3: the first console lets go of its cards too.
 - **Check:** `tests/test_grouped_scroll.py` (`TheSelectedGameTests.test_the_same_game_stays_selected`,
   `test_the_other_far_groups_are_unloaded`, `test_the_arrow_keys_and_a_gamepad_go_on_from_it`,
-  `test_its_group_is_unloaded_once_the_focus_leaves`).
+  `test_its_group_is_unloaded_once_the_focus_leaves`), also with two
+  columns (`TheSelectedGameInANarrowWindowTests`).
 
 ### RT-1031 — A cartridge is rendered once per size at the display's scale, and never uploaded twice
 - **Area:** Desktop — Library performance
