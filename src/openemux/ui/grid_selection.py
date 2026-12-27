@@ -250,10 +250,9 @@ class GridSelection:
     def attach(self, *_args):
         """Put the rubber band on the whole page, not just the cards.
 
-        The grid packs to the top and left and its own margins hold the slack
-        the column maths leaves over, so a good deal of a page's empty space is
-        outside it -- and a band naturally starts from there. The scroller is
-        what covers all of it.
+        The grid ends below its last row and has margins around it, so a good
+        deal of a page's empty space is outside it -- and a band naturally
+        starts from there. The scroller is what covers all of it.
 
         Pages keep their ScrolledWindow across re-renders while the grid is
         rebuilt, so the previous grid's gestures are dropped before these
