@@ -32,11 +32,19 @@ LOG_ERRORS = "backslashreplace"
 LOG_MAX_BYTES = 2 * 1024 * 1024
 LOG_BACKUP_COUNT = 3
 
-#: The file faulthandler was pointed at, kept reachable for the lifetime of the
-#: process. faulthandler writes to it from a signal handler, so it can never be
-#: reopened -- and holding the reference here is also what lets a test hand the
-#: descriptor back before its temp directory goes away.
+#: The file faulthandler was pointed at. faulthandler writes to its descriptor
+#: from a signal handler, so it has to be kept open -- and holding the reference
+#: here is also what lets a rollover, :func:`close_startup_log` and a test hand
+#: the descriptor back.
 _crash_log_handle = None
+
+#: Where crash traces belong, also while no handle is open; ``None`` when they
+#: go to the terminal.
+_crash_log_path = None
+
+#: Held while the crash log changes hands: the log handler does that on
+#: whichever thread logs, and must not undo a :func:`close_startup_log`.
+_crash_log_lock = threading.RLock()
 
 
 def _reconfigure_stream(stream):
@@ -91,6 +99,86 @@ def _release_crash_log():
         pass
 
 
+def _send_traces_to_terminal():
+    """Point faulthandler at the terminal and let go of the crash log."""
+    # pythonw.exe -- how the Windows bundle runs -- has no stderr at all, and a
+    # closed one is refused: crash traces then go nowhere until the log is open
+    # again.
+    try:
+        if sys.__stderr__ is None:
+            faulthandler.disable()
+        else:
+            faulthandler.enable(file=sys.__stderr__, all_threads=True)
+    except (OSError, ValueError):
+        faulthandler.disable()
+    _release_crash_log()
+
+
+def _send_traces_to_log(log_path):
+    """Point faulthandler at the log, or at the terminal if it cannot be opened."""
+    global _crash_log_handle
+
+    try:
+        handle = open(log_path, "a", encoding="utf-8", errors=LOG_ERRORS)
+    except OSError:
+        _send_traces_to_terminal()
+        return
+    faulthandler.enable(file=handle, all_threads=True)
+    _release_crash_log()
+    _crash_log_handle = handle
+
+
+class _StartupLogHandler(logging.handlers.RotatingFileHandler):
+    """The start-up log on disk, which rolls over on Windows too (issue 1488).
+
+    Windows refuses to rename a file that is open, and faulthandler keeps this
+    one open. Nothing in here may log: it runs inside a handler.
+    """
+
+    def emit(self, record):
+        """Write the line, then open the crash log if a rollover closed it.
+
+        One that cannot be opened is tried again with the next line.
+        """
+        super().emit(record)
+        with _crash_log_lock:
+            if _crash_log_path is not None and _crash_log_handle is None:
+                _send_traces_to_log(_crash_log_path)
+
+    def doRollover(self):
+        """Roll over, or leave the log as it is when a file is in use.
+
+        Something else can hold a file as well: a virus scanner, or a second
+        copy of the app. The line that asked for the rollover is then written
+        to the full log, and the next line tries again.
+        """
+        with _crash_log_lock:
+            if _crash_log_handle is not None:
+                _send_traces_to_terminal()
+        # Without a stream, the base class opens the file for the next line.
+        stream, self.stream = self.stream, None
+        try:
+            stream.close()
+            self._shift_files()
+        except OSError:
+            pass
+
+    def _shift_files(self):
+        """Rename the log to ``.1``, and the older files one number up.
+
+        Only as far as the first free number, which a refused rename leaves
+        behind. Moving all of them on each attempt, as the base class does,
+        would push the older files out one by one.
+        """
+        names = [self.baseFilename]
+        for number in range(1, self.backupCount + 1):
+            names.append(f"{self.baseFilename}.{number}")
+            if not os.path.exists(names[-1]):
+                break
+        for index in range(len(names) - 1, 0, -1):
+            os.replace(names[index - 1], names[index])
+
+
 def close_startup_log():
     """Let go of every handle on the start-up log until it is configured again.
 
@@ -99,19 +187,16 @@ def close_startup_log():
     the first-start portable import does to the config dir (issue #768).
     Crash traces go to the terminal meanwhile.
     """
+    global _crash_log_path
+
     root = logging.getLogger()
     for handler in list(root.handlers):
         if isinstance(handler, logging.FileHandler):
             root.removeHandler(handler)
             handler.close()
-    # pythonw.exe -- how the Windows bundle runs -- has no stderr at all, and
-    # faulthandler refuses ``None``: crash traces then go nowhere until the
-    # log is configured again.
-    if sys.__stderr__ is None:
-        faulthandler.disable()
-    else:
-        faulthandler.enable(file=sys.__stderr__, all_threads=True)
-    _release_crash_log()
+    with _crash_log_lock:
+        _crash_log_path = None
+        _send_traces_to_terminal()
 
 
 def install_crash_handlers(log_path=None):
@@ -124,26 +209,14 @@ def install_crash_handlers(log_path=None):
     way down, which is the difference between a bare "segmentation fault" in
     the terminal and knowing where it happened.
     """
-    global _crash_log_handle
+    global _crash_log_path
 
-    if log_path is not None:
-        try:
-            # Kept open for the lifetime of the process: faulthandler writes to
-            # this descriptor from a signal handler, so it cannot be reopened.
-            # A rollover renames the file this descriptor points at, so a crash
-            # trace written after one lands in openemux_startup.log.1 rather
-            # than in the live file -- still on disk, and the process is dead
-            # by then, so nothing this run logs can push it any further out.
-            handle = open(log_path, "a", encoding="utf-8", errors=LOG_ERRORS)
-            faulthandler.enable(file=handle, all_threads=True)
-            _release_crash_log()
-            _crash_log_handle = handle
-        except OSError:
-            faulthandler.enable(all_threads=True)
-            _release_crash_log()
-    else:
-        faulthandler.enable(all_threads=True)
-        _release_crash_log()
+    with _crash_log_lock:
+        _crash_log_path = log_path
+        if log_path is None:
+            _send_traces_to_terminal()
+        else:
+            _send_traces_to_log(log_path)
 
     def _log_exception(exc_type, exc_value, exc_tb):
         if issubclass(exc_type, KeyboardInterrupt):
@@ -235,7 +308,7 @@ def configure_startup_logging(runtime_dir=None):
     handlers = [logging.StreamHandler()]
     try:
         handlers.append(
-            logging.handlers.RotatingFileHandler(
+            _StartupLogHandler(
                 log_path,
                 maxBytes=LOG_MAX_BYTES,
                 backupCount=LOG_BACKUP_COUNT,
