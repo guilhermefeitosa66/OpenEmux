@@ -193,6 +193,13 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Sun Dec 27 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.30.0-1
+- PlayStation 2 support with the pcsx2 core
+- Play sessions, a Statistics page and a Trophy Case
+- Hide games; sort by most played and highest rated
+- Back up the library to one file and restore it, replacing or merging
+- Consoles grouped by maker in every list; core versions shown
+
 * Mon Dec 21 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.29.3-1
 - Automatic online checks run at most once a week and never hold the app back
 - A server asking to wait (Retry-After) is honoured
