@@ -577,12 +577,6 @@ class RefreshingOneCardTests(_GridCase):
 
 @needs_display
 class TheColumnLatticeTests(_GridCase):
-    def test_the_width_it_lays_out_in_is_its_own_when_none_is_given(self):
-        # The retune is also called from the size-allocate, which has one.
-        self.assertEqual(
-            self.grid._available_width(), self.grid._available_width(self.grid.get_width())
-        )
-
     """GtkGridView spreads its width between its columns; this takes it back."""
 
     def test_a_degenerate_allocation_is_not_passed_on(self):
@@ -593,10 +587,12 @@ class TheColumnLatticeTests(_GridCase):
         allocate.assert_not_called()
 
     def test_a_real_allocation_retunes_the_columns_first(self):
-        with mock.patch.object(Gtk.GridView, "do_size_allocate"):
-            with mock.patch.object(self.grid, "_retune_columns") as retune:
+        with mock.patch.object(Gtk.GridView, "do_size_allocate") as allocate:
+            with mock.patch.object(self.grid, "_retune_columns", return_value=130) as retune:
                 self.grid.do_size_allocate(1200, 800, -1)
         retune.assert_called_once_with(1200)
+        # What the columns do not use is kept from GtkGridView.
+        allocate.assert_called_once_with(self.grid, 1070, 800, -1)
 
     def test_a_width_no_card_fits_in_is_answered_honestly(self):
         # A zero here becomes a screenful of "needs at least 216" warnings.
@@ -645,12 +641,16 @@ class TheColumnLatticeTests(_GridCase):
             self.grid._retune_columns(1200)
         self.assertIsNone(self.grid._column_state)
 
-    def test_the_available_width_adds_back_the_slack_parked_on_the_margin(self):
-        self.grid.set_margin_end(self.grid._margin + 40)
-        self.assertEqual(self.grid._available_width(1000), 1040)
-
-    def test_a_page_with_no_allocation_has_no_width_to_offer(self):
-        self.assertEqual(self.grid._available_width(0), 0)
+    def test_only_a_new_column_count_lays_the_page_out_again(self):
+        with mock.patch.object(grid_module.GLib, "idle_add") as later:
+            self.grid._retune_columns(1200)
+            later.reset_mock()
+            columns, slack = self.grid._column_state
+            self.assertEqual(self.grid._retune_columns(1201), slack + 1)
+            self.assertEqual(self.grid._column_state, (columns, slack + 1))
+            later.assert_not_called()
+            self.grid._retune_columns(400)
+            later.assert_called_once_with(self.grid.queue_resize)
 
     def test_the_card_width_is_measured_once_and_kept(self):
         self.grid._measured_card_width = None
@@ -694,21 +694,16 @@ class SleepingAndWakingTests(_GridCase):
     def _settled_scroller_width(self):
         """The width the scroller hands the grid, once the layout rests there.
 
-        The column retune parks its slack on the end margin from an idle, so
-        for a turn or two after the window takes its size the grid's own
-        allocation is stale against that margin. The app never measures with
-        that number -- the scroller asks at its own width -- but a test that
-        did saw the dormant path count from a width the awake layout had not
-        reached yet: 1208 against 620 on Windows, whose window settles its
-        size late (issue 1092).
+        A test that did not wait saw the dormant path count from a width the
+        awake layout had not reached yet: 1208 against 620 on Windows, whose
+        window settles its size late (issue 1092).
         """
         scroller = self.grid.get_parent()
         seen = []
 
         def _resting():
             seen.append(
-                (scroller.get_width(), self.grid.get_width(), self.grid.get_margin_end(),
-                 self.grid._column_state)
+                (scroller.get_width(), self.grid.get_width(), self.grid._column_state)
             )
             return len(seen) > 2 and seen[-1] == seen[-2] == seen[-3] and seen[-1][1] > 0
 
@@ -747,7 +742,7 @@ class SleepingAndWakingTests(_GridCase):
         self.grid.set_dormant(True)
         width = 4000
         expected, _ = columns_and_slack(
-            self.grid._available_width(width),
+            width,
             self.grid._card_allocation_width(),
             len(self.grid._entries),
             spacing=self.grid._spacing,

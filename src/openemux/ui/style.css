@@ -81,9 +81,8 @@
 }
 
 /* GtkGridView paints the theme's view background, which GtkFlowBox did not.
-   The library page already has one, and the grid is only as wide as the columns
-   its cards fill -- so the theme's panel showed up as a white box ending in the
-   middle of the page. */
+   The library page already has one, and the theme's panel showed up as a white
+   box around the cards, ending in the middle of the page. */
 .rom-grid {
     background: none;
 }

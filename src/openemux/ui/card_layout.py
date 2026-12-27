@@ -170,7 +170,7 @@ def columns_and_slack(available, card_width, item_count, spacing=GRID_SPACING):
     splits its own width evenly between its columns, so the way to get an even
     lattice is to hand it a width that divides evenly: one **cell** is a card
     plus one gap, and a card centred in a cell sits exactly ``spacing`` from
-    its neighbour. The leftover is what the caller gives to the end margin --
+    its neighbour. The leftover is what the caller keeps from the grid --
     see RomGrid._retune_columns.
 
     A page with fewer cards than fit on a line is sized for the cards it

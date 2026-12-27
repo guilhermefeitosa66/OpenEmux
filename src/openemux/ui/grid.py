@@ -636,14 +636,11 @@ class RomGrid(Gtk.GridView):
                 columns = self._growth_for(RomGrid._fit_viewport - 2 * self._margin)[0]
                 return max(1, min(columns, len(self._entries) or 1))
             return 1
-        available = self._available_width(for_size)
-        if available <= 0:
-            return 1
         if self._fit_width:
-            columns = self._growth_for(available)[0]
+            columns = self._growth_for(for_size)[0]
         else:
             columns, _slack = columns_and_slack(
-                available, self._card_allocation_width(), len(self._entries), spacing=self._spacing
+                for_size, self._card_allocation_width(), len(self._entries), spacing=self._spacing
             )
         return max(1, min(columns, len(self._entries) or 1))
 
@@ -1209,8 +1206,8 @@ class RomGrid(Gtk.GridView):
         # this width actually calls for. Deciding afterwards means GtkGridView
         # lays the page out twice, and the cards it built for the first shape
         # are allocated an empty cell on the way to the second.
-        self._retune_columns(width)
-        Gtk.GridView.do_size_allocate(self, width, height, baseline)
+        slack = self._retune_columns(width)
+        Gtk.GridView.do_size_allocate(self, width - slack, height, baseline)
         self._queue_fetch_promotion()
 
     def _queue_fetch_promotion(self):
@@ -1256,39 +1253,38 @@ class RomGrid(Gtk.GridView):
                 visible.append(card)
         return visible
 
-    def _retune_columns(self, width=None):
+    def _retune_columns(self, width):
         """Pack the cards left-to-right with fixed gaps, like an icon view.
 
         GtkGridView splits its width evenly between its columns, so cards
         drift apart as the window widens unless the width divides evenly. The
         fix is to leave it nothing to spread: the number of columns that fit is
-        computed here and the leftover handed to the end margin, so the grid is
-        allocated exactly ``columns`` cells of one card plus one gap.
+        computed here and the leftover returned, for the size-allocate to keep
+        from GtkGridView, so the cards are laid out in exactly ``columns``
+        cells of one card plus one gap.
 
-        The width fed in is the viewport's, never the reduced one: the end
-        margin changes our own allocation, so feeding that back in would make
-        the two oscillate. What the margin took is added back below.
+        The leftover is worked out from every width anew and never becomes
+        part of the grid's size request. As an end margin it outlived the
+        width it was made for: in a window that got narrower than the margin
+        the grid's own width was negative, and nothing worked it out again
+        (issue 1495).
         """
-        if self.compact:
-            # One row per line, and the row itself absorbs the width: there is
-            # no slack to hand to the margin.
-            return
-        available = self._available_width(width)
-        if available <= 0:
-            return
+        if self.compact or width <= 0:
+            # One row per line, and the row itself absorbs the width.
+            return 0
         if self._fit_width:
-            columns, slack = self._fit_columns(available)
+            columns, slack = self._fit_columns(width)
         else:
             columns, slack = columns_and_slack(
-                available,
+                width,
                 self._card_allocation_width(),
                 len(self._entries),
                 spacing=self._spacing,
             )
         filled = max(1, min(columns, len(self._entries) or 1))
-        if self._column_state == (filled, slack):
-            return
         self._column_state = (filled, slack)
+        if filled == self.get_max_columns():
+            return slack
         # Order matters: max_columns must never be asked to sit below
         # min_columns, which GTK refuses.
         if filled >= self.get_min_columns():
@@ -1297,26 +1293,10 @@ class RomGrid(Gtk.GridView):
         else:
             self.set_min_columns(filled)
             self.set_max_columns(filled)
-        # Deferred: this runs from size-allocate, and changing a margin there
-        # re-enters allocation.
-        GLib.idle_add(self.set_margin_end, self._margin + slack)
-
-    def _available_width(self, width=None):
-        """The width the cells may use: the viewport, less the base margins.
-
-        Never our own reduced allocation fed back in -- the end margin changes
-        it, so the two would oscillate. What the allocation is missing is
-        exactly the slack parked on that margin, so it is added back.
-        """
-        if width is None:
-            width = self.get_width()
-        if width <= 0:
-            return 0
-        # ``width`` is what is left after our own margins, so the viewport's
-        # inner width is that plus both of them -- and the space the cells may
-        # use is the viewport's minus the base margin on each side. Only the
-        # slack we parked on the end margin has to be added back.
-        return width + max(0, self.get_margin_end() - self._margin)
+        # The page measured this grid with the columns it had. Deferred: this
+        # runs from size-allocate, and a resize queued there is lost.
+        GLib.idle_add(self.queue_resize)
+        return slack
 
     def _card_allocation_width(self):
         """How wide a card really is, CSS padding included.
@@ -1395,12 +1375,12 @@ class RomGrid(Gtk.GridView):
     def _fit_columns(self, available):
         """Big Picture's ``(columns, slack)``, and the cards resized to match.
 
-        A full row parks nothing on the end margin: GtkGridView splits the
-        width evenly between its columns, so the few pixels the growth's
-        step leaves over go to the gaps, and the last column ends a margin
-        away from the edge, like the first starts. A page with fewer games
-        than columns keeps its cards at the size a full one would have and
-        parks the rest, as the desktop does.
+        A full row leaves no slack: GtkGridView splits the width evenly
+        between its columns, so the few pixels the growth's step leaves over
+        go to the gaps, and the last column ends a margin away from the edge,
+        like the first starts. A page with fewer games than columns keeps its
+        cards at the size a full one would have and leaves the rest empty, as
+        the desktop does.
         """
         columns, growth = self._growth_for(available)
         viewport = available + 2 * self._margin
