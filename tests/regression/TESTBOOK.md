@@ -7741,6 +7741,45 @@ data are fingerprinted, and only a certain match moves anything.
 - **Check:** `tests/test_library_restore_merge.py` (`test_the_undo_brings_back_the_library_from_before`,
   `test_a_crash_after_writing_is_finished_with_the_same_merge`, `test_what_is_done_after_the_copy_is_kept`)
 
+### RT-2950 — A restored backup and Share nearby count the same hours once
+- **Area:** Library backup, Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Two instances (RT-2191), A and B, with the same SFC game, shared once so that both show 10 h. Then 5 h
+  more played on B (15 h).
+- **Steps:**
+  1. On B, "Back up library". On A, "Restore library", choose that file, press "Merge" and restart A.
+  2. Share the game from A to B and accept on B.
+  3. Play 2 h on A and 1 h on B, and share the game again.
+  4. Do it all again with "Replace", and with the shares sent from B to A.
+- **Expected:** 1: A shows 15 h. 2: both show 15 h, not 20 h. 3: both show 18 h. 4: the same each time.
+- **Check:** `tests/test_share_transfer.py` (`ShareAfterMergeTests`, `ShareAfterReplaceTests`:
+  `test_sent_from_where_it_was_restored`, `test_sent_to_where_it_was_restored`)
+
+### RT-2951 — An undone restore and Share nearby count the same hours once
+- **Area:** Library backup, Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2950 up to step 1: A shows 15 h, 10 h of them its own from before the restore.
+- **Steps:**
+  1. On A, press "Undo the last restore", then "Undo", and restart.
+  2. Share the game, in either direction.
+  3. Do it again with a share between the restore and the undo.
+- **Expected:** 1: A shows 10 h. 2 and 3: both show 15 h.
+- **Check:** `tests/test_share_transfer.py` (`ShareAfterMergeTests`, `ShareAfterReplaceTests`: `test_after_an_undo`,
+  `test_after_a_share_and_an_undo`, `test_time_that_undos_bring_back_on_both`)
+
+### RT-2952 — A restore brings no new save conflict, and other games keep their agreed play time
+- **Area:** Library backup, Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A and B shared two games with their saves. One was played on B since, and its save changed there. B's
+  backup is restored on A.
+- **Steps:**
+  1. Share the played game from B to A and accept on A.
+  2. Play the other game on both, and share it.
+- **Expected:** 1: A takes B's save without asking which one to keep. 2: the hours of both are added, since the restore did not
+  change that game's play time.
+- **Check:** `tests/test_share_transfer.py` (`test_the_agreed_saves_bring_no_conflict`),
+  `tests/test_library_restore.py` (`AgreedPlayTimeTests`, a crash, a full disk and a game with no file here included)
+
 ## Disk housekeeping
 
 ### RT-170 — Per-launch runtime files are pruned at startup
@@ -23295,14 +23334,42 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 ### RT-1191 — Recent lists the games played last
 - **Area:** Navigation
 - **Mode:** AUTO-SUITE
-- **Preconditions:** two games played; then a fresh library.
+- **Preconditions:** three games played, in an order that is not alphabetical; then a fresh library.
 - **Steps:**
-  1. Open the "Recent" tab; press A on the first row.
-  2. With nothing played, open "Recent".
-- **Expected:** 1: the games played, newest first (at most 12), each with its last save state's
-  screenshot (or its art) and "Console · played ..."; A opens the game's page. 2: "Nothing played
-  yet".
+  1. On the desktop, open "Recently played" and note the order. In Big Picture, open the "Recent"
+     tab; press A on the first row.
+  2. Hide the second game of the list ("Hide") and open "Recent" again.
+  3. With nothing played, open "Recent".
+- **Expected:** 1: the same games in the same order as on the desktop, the last one played first (at
+  most 12), each with its last save state's screenshot (or its art) and "Console · played ..."; A
+  opens the game's page. They were listed A to Z (issue 1487). 2: the hidden game is gone, the others
+  keep their order. 3: "Nothing played yet".
 - **Check:** `tests/test_bigpicture_games.py` (`TheRecentTab`).
+
+### RT-2960 — Recent in Big Picture fills up with older games when files are gone
+- **Area:** Navigation
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a throwaway library with 15 games, all of them played.
+- **Steps:**
+  1. In the file manager, delete the file of the last game played. Open "Recent" in Big Picture.
+  2. Delete the files of the 12 latest games and open "Recent" again.
+- **Expected:** 1: 12 games, newest first, without the deleted one. 2: the games that are left, newest
+  first; it said "Nothing played yet" (issue 1487). The desktop's "Recently played" lists the same.
+- **Check:** `tests/test_bigpicture_games.py` (`TheRecentTabOfALongHistory`,
+  `TheRecentTab.test_older_games_take_the_places_of_the_ones_whose_file_is_gone`).
+
+### RT-2961 — Big Picture's heading over "Recently played": its label and its count
+- **Area:** Navigation
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a throwaway library with two consoles, one of them with a single game; games of
+  the other were played, and the files of some of those were deleted since.
+- **Steps:**
+  1. In Big Picture, open the console with a single game and hide that game ("Hide").
+- **Expected:** The page moves to "Recently played", with "LIBRARY" over the name, and the number of
+  games in its heading is the number of games under it. It said "__RECENT__" and counted the deleted
+  games too (issue 1487).
+- **Check:** `tests/test_bigpicture_games.py`
+  (`TheRecentTab.test_the_heading_over_recently_played`).
 
 ### RT-1192 — Import: choose files or a folder with the pad
 - **Area:** Library
