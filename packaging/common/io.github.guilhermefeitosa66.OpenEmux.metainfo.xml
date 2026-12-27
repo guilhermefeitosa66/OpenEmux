@@ -120,6 +120,18 @@
   </keywords>
 
   <releases>
+    <release version="1.30.0" date="2026-12-27">
+      <description>
+        <p>PlayStation 2, play statistics and a library backup.</p>
+        <ul>
+          <li>PlayStation 2 games, played with the pcsx2 core</li>
+          <li>A Statistics page with play time by week, month and year, and a Trophy Case</li>
+          <li>Hide games, and sort by most played or highest rated</li>
+          <li>Back up the library to one file and restore it, replacing or merging</li>
+          <li>Consoles grouped by maker in every list</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.29.3" date="2026-12-21">
       <description>
         <p>Online checks no longer run at every start.</p>

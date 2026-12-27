@@ -33,7 +33,9 @@ its allocation, so fourteen groups of a few hundred games each were close to
 two thousand live cards for a screen showing nine. A sleeping grid holds no
 model, so it has no cards, and it still measures as tall as its rows, so the
 page keeps its height and the scrollbar its place. The page wakes a group as
-it comes within a page of the viewport.
+it comes within a page of the viewport. The group with the keyboard focus never
+sleeps (issue 1494): the focus stays on the game the user picked, however far
+the page is scrolled from it.
 """
 
 #: How far beyond the viewport, in viewport heights, a group is kept awake.
@@ -198,8 +200,11 @@ class GroupedScroll(Gtk.Widget, Gtk.Scrollable):
             if sleeper is not None:
                 # Before the allocation, so a grid that is far away builds
                 # nothing for it, and one that came near builds its cards in
-                # this very pass.
-                sleeper(not _near_viewport(top, content_height, scroll, height))
+                # this very pass. The group holding the keyboard focus stays
+                # awake: GTK would hand the focus of a card torn down to the
+                # next group, and the page would be scrolled to it.
+                near = _near_viewport(top, content_height, scroll, height)
+                sleeper(not near and not _holds_focus(grid))
             adjustment = grid.get_vadjustment()
             if visible is None:
                 # Off screen: one pixel just past the edge it is beyond, kept
@@ -267,6 +272,13 @@ def _near_viewport(top, height, scroll, viewport):
     """Whether a child at ``top`` is within WAKE_MARGIN_PAGES of the viewport."""
     margin = viewport * WAKE_MARGIN_PAGES
     return top + height > scroll - margin and top < scroll + viewport + margin
+
+
+def _holds_focus(widget):
+    """Whether the window's keyboard focus is on ``widget`` or inside it."""
+    root = widget.get_root()
+    focus = root.get_focus() if root is not None else None
+    return focus is not None and (focus is widget or focus.is_ancestor(widget))
 
 
 def _item_count(grid):
