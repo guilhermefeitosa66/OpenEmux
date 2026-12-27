@@ -24,7 +24,12 @@ if HAVE_DISPLAY:
     from gi.repository import GLib, Gtk
 
     from openemux.ui import grid as grid_module
-    from openemux.ui.grouped_scroll import GroupedScroll, _item_count, _near_viewport
+    from openemux.ui.grouped_scroll import (
+        GroupedScroll,
+        _item_count,
+        _near_viewport,
+        _relayout_parent,
+    )
     from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, collection_scope
 
 
@@ -290,6 +295,26 @@ class WithNoScrollerTests(unittest.TestCase):
         first.set_value(10)  # no longer connected: must not reach the widget
         self.assertIs(body.get_vadjustment(), second)
         self.assertFalse(body.get_border()[0])
+
+    def test_a_grid_losing_the_focus_lays_the_page_out_again(self):
+        # Issue 1494: a far group kept awake for the focus sleeps once it leaves.
+        body = GroupedScroll()
+        grid = Gtk.GridView()
+        body.add_section(Gtk.Label(label="h"), grid)
+        controllers = [
+            controller for controller in grid.observe_controllers()
+            if isinstance(controller, Gtk.EventControllerFocus)
+        ]
+        self.assertEqual(len(controllers), 1)
+        with mock.patch.object(GroupedScroll, "queue_allocate") as queue:
+            _relayout_parent(controllers[0])
+        queue.assert_called_once_with()
+
+    def test_a_grid_with_no_page_asks_nothing(self):
+        grid = Gtk.GridView()
+        controller = Gtk.EventControllerFocus()
+        grid.add_controller(controller)
+        _relayout_parent(controller)  # no parent: nothing to lay out, no error
 
 
 @needs_display
