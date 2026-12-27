@@ -67,6 +67,11 @@ UTF-8, accents and Japanese included, are never escaped.
 If another file's name really is `Caf\udce9 Run.sfc`, letter for letter, both
 games are listed with the same id. A call with that id is then refused and
 changes nothing, until the user renames one of the two in OpenEmux.
+With the backslash turned into `/`, that id is also the path of a file in a
+subfolder (`snes/Caf/udce9 Run.sfc`). When such a file exists, that spelling
+names it, and the other spellings (the backslash doubled, Windows separators)
+are refused, since they fit both games; the id exactly as it was read still
+finds each of them.
 
 A ROM patch in a console folder (`.ips`, `.bps`, `.ups`, `.xdelta`) is a game
 of its own, with the patch file's id: `snes/Chrono Trigger (Translation).bps`.

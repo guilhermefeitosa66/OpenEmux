@@ -81,6 +81,24 @@ class GameIdTests(_AgentCase):
         with self.assertRaises(AgentError):
             self.actions.resolve("SFC/Nope.sfc")
 
+    def test_another_spelling_never_picks_a_subfolder_game(self):
+        # Review of issue 1489: "\udce9" with its backslash turned into "/" is
+        # also the path of a file in a subfolder called "Caf".
+        bad, nested = {"path": "/roms/SFC/Caf\udce9 Run.sfc"}, {"path": "/roms/SFC/Caf/udce9 Run.sfc"}
+        names = {"SFC/Caf/udce9 Run.sfc": [("SFC/Caf\\udce9 Run.sfc", bad), ("SFC/Caf/udce9 Run.sfc", nested)]}
+        self.assertIs(self.actions._find("SFC/Caf\\udce9 Run.sfc", names), bad)
+        self.assertIs(self.actions._find("SFC/Caf\udce9 Run.sfc", names), bad)
+        self.assertIs(self.actions._find("SFC/Caf/udce9 Run.sfc", names), nested)
+        for spelling in ("SFC/Caf\\\\udce9 Run.sfc", "SFC\\Caf\\udce9 Run.sfc"):
+            with self.subTest(spelling), self.assertRaisesRegex(AgentError, "fits 2 games"):
+                self.actions._find(spelling, names)
+
+    def test_another_spelling_finds_the_only_game_it_fits(self):
+        rom = {"path": "/roms/SFC/Caf\udce9 Run.sfc"}
+        names = {"SFC/Caf/udce9 Run.sfc": [("SFC/Caf\\udce9 Run.sfc", rom)]}
+        self.assertIs(self.actions._find("SFC/Caf\\\\udce9 Run.sfc", names), rom)
+        self.assertIsNone(self.actions._find("SFC/Other.sfc", names))
+
     def test_an_id_from_before_a_folder_rename_still_resolves(self):
         # Issue 1147: the folder is called "snes" now; ids an agent kept
         # name the console id.
