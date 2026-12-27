@@ -27,7 +27,9 @@ from openemux.core.save_history import (
     REASON_BEFORE_RESTORE,
     SaveHistory,
     SaveSet,
+    game_save_set,
 )
+from tests.platform_marks import posix_only
 
 
 class _Clock:
@@ -132,6 +134,20 @@ class SaveSetTests(unittest.TestCase):
             self.assertEqual(save_history.save_set_for_file(fx.srm, "SFC").stem, "Game")
             self.assertIsNone(save_history.save_set_for_file(fx.roms / "Orphan.srm", "SFC"))
             self.assertIsNone(save_history.save_set_for_file(Path(tmp) / "no" / "x.srm", "SFC"))
+
+
+class NonUtf8NameTests(unittest.TestCase):
+    """Issue 1489: the history of a game whose file name is not valid UTF-8."""
+
+    def test_such_a_name_has_a_folder_of_its_own(self):
+        bad, plain = (game_save_set(f"/roms/SFC/{name}.sfc", "SFC").key for name in ("Caf\udce9", "Caf_"))
+        self.assertTrue(bad.startswith("SFC/Caf_-"), ascii(bad))
+        self.assertNotEqual(bad, plain)
+
+    @posix_only("the path the pinned folder name was made from")
+    def test_every_other_folder_keeps_the_name_it_had(self):
+        # Taken before the change: a different one would lose the copies.
+        self.assertEqual(game_save_set("/roms/SFC/Pokémon.sfc", "SFC").key, "SFC/Pok_mon-8a6b667662")
 
 
 class SnapshotTests(unittest.TestCase):
