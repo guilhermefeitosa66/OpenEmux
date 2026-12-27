@@ -13,6 +13,7 @@ from openemux.core import game_relink, library_layout, library_stores, rom_files
 from openemux.core import library_backup as lb
 from openemux.core import library_restore as lr
 from openemux.core.game_metadata import MetadataStore
+from openemux.core.share import save_sync
 from openemux.core.state_recovery import reset_quarantine_log
 from tests.library_backup_case import BIG, LibraryCase, relocated, stop_after
 from tests.platform_marks import posix_only
@@ -691,6 +692,128 @@ class SwapTests(LibraryCase):
         lb.Leftovers(new.config).expect([staging])
         self.assertIsNone(new.restart())
         self.assertFalse(staging.exists())
+
+
+class AgreedPlayTimeTests(LibraryCase):
+    """Issue 1485: what Share Nearby last agreed on, after a restore changed
+    play time. ``ShareAfterMergeTests`` has the transfers themselves."""
+
+    PEERS = ("one", "two")
+
+    def setUp(self):
+        super().setUp()
+        old = self.computer("old")
+        self.new = self.computer("new")
+        for pc, seconds in ((old, 90), (self.new, 60)):
+            changed, same = pc.add("SFC/Changed.sfc", b"changed"), pc.add("SFC/Same.sfc", b"same")
+            pc.set_stores(play_history={
+                changed: {"last_played": 1.0, "play_count": 1, "play_seconds": seconds},
+                same: {"last_played": 1.0, "play_count": 1, "play_seconds": 30},
+            })
+        self.old, self.changed, self.same = old, changed, same
+        self.archive = old.back_up()
+        self.agree()
+
+    @staticmethod
+    def key(path):
+        return save_sync.play_key("SFC", save_sync.rom_identity(path, os.stat(path).st_size))
+
+    def record(self):
+        return save_sync.SyncStore(self.new.config.store_path("share") / save_sync.FILE_NAME)
+
+    def agree(self):
+        """Both games shared with both peers, a save included."""
+        for peer in self.PEERS:
+            self.record().record_play_time(peer, {self.key(self.changed): 60, self.key(self.same): 30})
+            self.record().record(peer, {f"{self.key(self.changed)}|.srm": "a" * 64})
+
+    def agreed(self):
+        """The games with an agreed play time; it is the same for every peer."""
+        record = self.record()
+        found = [
+            {game for game in (self.changed, self.same) if record.play_base(peer, self.key(game)) is not None}
+            for peer in self.PEERS
+        ]
+        self.assertEqual(found[0], found[1])
+        for peer in self.PEERS:
+            self.assertEqual(record.base(peer, f"{self.key(self.changed)}|.srm"), "a" * 64)
+        return found[0]
+
+    def seconds(self):
+        return self.new.stores()["play_history"][self.changed]["play_seconds"]
+
+    def test_only_the_games_whose_play_time_changes_are_forgotten(self):
+        for mode in lr.MODES:
+            with self.subTest(mode):
+                self.agree()
+                self.new.stage(self.archive, mode=mode)
+                self.assertIsNone(self.new.restart()["error"])
+                self.assertEqual((self.seconds(), self.agreed()), (90, {self.same}))
+                self.agree()
+                lr.stage_undo(self.new.config)
+                self.assertIsNone(self.new.restart()["error"])
+                self.assertEqual((self.seconds(), self.agreed()), (60, {self.same}))
+
+    def test_a_restore_that_changes_no_play_time_forgets_none(self):
+        self.new.restore(self.new.back_up())
+        self.assertEqual(self.agreed(), {self.changed, self.same})
+
+    def test_a_game_with_no_file_here_yet_forgets_them_all(self):
+        # A backup whose third game had no file: the record cannot name it.
+        gone = self.old.add("SFC/Gone.sfc", b"gone")
+        history = self.old.stores()["play_history"]
+        self.old.set_stores(play_history={gone: {"last_played": 1.0, "play_count": 1, "play_seconds": 5}, **history})
+        Path(gone).unlink()
+        self.new.restore(self.old.back_up())
+        self.assertEqual(len(self.new.config.waiting_games.paths()), 1)
+        self.assertEqual(self.agreed(), set())
+
+    def test_a_game_that_cannot_be_read_forgets_them_all(self):
+        self.new.stage(self.archive)
+        with mock.patch.object(save_sync, "file_sha256", side_effect=PermissionError("not yours")):
+            self.assertIsNone(self.new.restart()["error"])
+        self.assertEqual((self.seconds(), self.agreed()), (90, set()))
+
+    def test_no_game_is_read_when_no_play_time_was_ever_shared(self):
+        (self.new.config.store_path("share") / save_sync.FILE_NAME).unlink()
+        self.new.stage(self.archive)
+        with mock.patch.object(save_sync, "file_sha256") as read:
+            self.assertIsNone(self.new.restart()["error"])
+        read.assert_not_called()
+
+    def test_a_record_that_cannot_be_written_puts_the_library_back(self):
+        self.new.scan()
+        before = self.new.snapshot()
+        self.new.stage(self.archive)
+        with mock.patch.object(save_sync, "atomic_write_text", side_effect=OSError("full")):
+            self.assertIn("full", self.new.restart()["error"])
+        self.assertEqual(self.new.snapshot(), before)
+        self.assertEqual(self.agreed(), {self.changed, self.same})
+
+    def test_a_crash_on_either_side_of_forgetting_is_finished_by_the_next_start(self):
+        write_stores = library_stores.write_stores
+
+        def write_then_die(*args):
+            write_stores(*args)
+            raise KeyboardInterrupt
+
+        for owner, name, dies in (
+            (save_sync.SyncStore, "forget_play_time", KeyboardInterrupt),
+            (library_stores, "write_stores", KeyboardInterrupt),
+            (library_stores, "write_stores", write_then_die),
+        ):
+            for mode in lr.MODES:
+                with self.subTest(name, mode=mode):
+                    self.agree()
+                    self.new.stage(self.archive, mode=mode)
+                    with mock.patch.object(owner, name, side_effect=dies), self.assertRaises(KeyboardInterrupt):
+                        self.new.restart()
+                    self.new.reload()
+                    self.assertIsNone(self.new.restart()["error"])
+                    self.assertEqual((self.seconds(), self.agreed()), (90, {self.same}))
+                    lr.stage_undo(self.new.config)
+                    self.new.restart()
+                    self.assertEqual(self.seconds(), 60)
 
 
 class MoveTests(LibraryCase):

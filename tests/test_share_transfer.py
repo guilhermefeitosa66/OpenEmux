@@ -3,6 +3,7 @@
 import hashlib
 import io
 import ipaddress
+import json
 import os
 import threading
 import time
@@ -11,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from openemux.core import library_restore
 from openemux.core.config import ConfigManager
 from openemux.core.cores import CoreCatalog
 from openemux.core.share import send as send_module
@@ -18,8 +20,10 @@ from openemux.core.play_history import PlayHistory
 from openemux.core.share.library_hooks import ManagerLibraryHooks, merge_into_history
 from openemux.core.share.manifest import BuiltManifest, build_manifest, save_sync_keys
 from openemux.core.share.protocol import ErrorCode, ShareError
+from openemux.core.share.save_sync import SyncStore
 from openemux.core.share.service import ShareService
 from openemux.core.share.session import IncomingOffer, ShareServer
+from tests.library_backup_case import Computer
 from tests.share_fixtures import (
     PNG_BYTES,
     FakeConfig,
@@ -190,9 +194,12 @@ class LoopbackTestCase(unittest.TestCase):
         self.sender = self.side("alice")
         self.receiver = self.side("bob")
 
+    def config_of(self, root):
+        return ConfigManager(config_file=root / "home" / "config.yaml")
+
     def side(self, name):
         root = self.lib.root / name
-        config = ConfigManager(config_file=root / "home" / "config.yaml")
+        config = self.config_of(root)
         catalog = make_catalog(root / "cores", self.CORES)
         offers = []
 
@@ -313,8 +320,8 @@ class LoopbackTransferTests(LoopbackTestCase):
         self.assertEqual([p.name for p in landed], ["Quest.state3"])  # the first free slot
 
 
-class LoopbackPlayTimeTests(LoopbackTestCase):
-    """Issue 1336: both desktops end with the time played on both, counted once."""
+class PlayTimeCase(LoopbackTestCase):
+    """The same game on both sides, each with a play history."""
 
     HOUR = 3600
 
@@ -333,7 +340,7 @@ class LoopbackPlayTimeTests(LoopbackTestCase):
         peer = SimpleNamespace(id=b.service.identity.id, addresses=("127.0.0.1",), port=b.service.server.port,
                                fp=b.service.identity.fingerprint)
         save_sync_keys(built, a.service.sync, peer.id)
-        received, sent = [], []
+        received, sent, plans = [], [], []
         handled = len(b.offers)
 
         def accept_when_offered():
@@ -341,6 +348,7 @@ class LoopbackPlayTimeTests(LoopbackTestCase):
             offer = b.offers[-1]
             plan = b.service.prepare_receive(offer, roms_dir=b.roms, states_dir=b.states,
                                              play_seconds=b.history.play_seconds)
+            plans.append(plan)
             hooks = ManagerLibraryHooks(None, None, on_play_time=lambda *args: merge_into_history(b.history, *args))
             b.service.accept(offer.offer_id, plan, hooks, on_done=received.append)
 
@@ -349,12 +357,20 @@ class LoopbackPlayTimeTests(LoopbackTestCase):
                        on_play_time=lambda *args: merge_into_history(a.history, *args))
         wait_for(lambda: sent and received, timeout=30)
         self.assertEqual((sent[0]["status"], received[0]["status"]), ("done", "done"))
+        return plans[0]
 
     def hours(self, side):
         return side.history.play_seconds(side.rom["path"]) / self.HOUR
 
     def played(self, side, hours):
         side.history.record_play_time(side.rom["path"], hours * self.HOUR)
+
+    def assert_hours(self, hours):
+        self.assertEqual((self.hours(self.sender), self.hours(self.receiver)), (hours, hours))
+
+
+class LoopbackPlayTimeTests(PlayTimeCase):
+    """Issue 1336: both desktops end with the time played on both, counted once."""
 
     def test_first_share_then_both_played_then_back(self):
         a, b = self.sender, self.receiver
@@ -375,6 +391,112 @@ class LoopbackPlayTimeTests(LoopbackTestCase):
         self.played(a, 2)
         self.send(a, b)
         self.assertEqual((self.hours(a), self.hours(b)), (2, 2))
+
+
+class ShareAfterMergeTests(PlayTimeCase):
+    """Issue 1485: a restored backup already holds the time the other device
+    played, and the next share does not add it again."""
+
+    MODE = library_restore.MODE_MERGE
+
+    def setUp(self):
+        self.computers = {}
+        super().setUp()
+        for side in (self.sender, self.receiver):
+            side.pc = self.computers[side.root]
+            self.reopen(side)
+
+    def config_of(self, root):
+        self.computers[root] = Computer(root)
+        return self.computers[root].config
+
+    def reopen(self, side):
+        """The app starting again: play time and sync record read from their files."""
+        side.history = PlayHistory(side.pc.config.get_play_history_file())
+        side.service.sync = SyncStore(side.service.sync.path)
+
+    def restore(self, side, archive):
+        side.pc.stage(archive, mode=self.MODE)
+        self.assertIsNone(side.pc.restart()["error"])
+        self.reopen(side)
+
+    def undo(self, side):
+        self.assertTrue(library_restore.stage_undo(side.pc.config))
+        self.assertIsNone(side.pc.restart()["error"])
+        self.reopen(side)
+
+    def restore_what_the_other_played(self):
+        """Both share at 10 h, 5 h are played on B, and A restores B's backup."""
+        a, b = self.sender, self.receiver
+        self.played(a, 10)
+        self.send(a, b)
+        self.played(b, 5)
+        self.restore(a, b.pc.back_up())
+        self.assert_hours(15)
+        return a, b
+
+    def share_play_and_share(self, a, b):
+        self.send(a, b)
+        self.assert_hours(15)
+        # The two agree again: what each plays from here on is added.
+        self.played(a, 2)
+        self.played(b, 1)
+        self.send(a, b)
+        self.assert_hours(18)
+
+    def test_sent_from_where_it_was_restored(self):
+        a, b = self.restore_what_the_other_played()
+        self.share_play_and_share(a, b)
+
+    def test_sent_to_where_it_was_restored(self):
+        a, b = self.restore_what_the_other_played()
+        self.share_play_and_share(b, a)
+
+    def test_after_an_undo(self):
+        a, b = self.restore_what_the_other_played()
+        self.undo(a)
+        self.assertEqual(self.hours(a), 10)
+        self.share_play_and_share(a, b)
+
+    def test_after_a_share_and_an_undo(self):
+        a, b = self.restore_what_the_other_played()
+        self.send(a, b)
+        self.undo(a)
+        self.assertEqual(self.hours(a), 10)
+        self.share_play_and_share(b, a)
+
+    def test_the_agreed_saves_bring_no_conflict(self):
+        a, b = self.sender, self.receiver
+        self.played(a, 10)
+        self.write(a, "roms/SFC/Plain.srm", b"first save")
+        self.send(a, b)
+        self.played(b, 5)
+        self.write(b, "roms/SFC/Plain.srm", b"played on")
+        agreed = json.loads(a.service.sync.path.read_text(encoding="utf-8"))["saves"]
+        self.assertTrue(agreed)
+        self.restore(a, b.pc.back_up())
+        self.assertEqual(json.loads(a.service.sync.path.read_text(encoding="utf-8"))["saves"], agreed)
+        self.assertEqual(self.send(b, a).conflicts(), [])
+        self.assertEqual((a.roms / "SFC/Plain.srm").read_bytes(), b"played on")
+
+
+class ShareAfterReplaceTests(ShareAfterMergeTests):
+    MODE = library_restore.MODE_REPLACE
+
+    def test_time_that_undos_bring_back_on_both(self):
+        a, b = self.sender, self.receiver
+        self.played(a, 10)
+        self.send(a, b)
+        older = [(side, side.pc.back_up()) for side in (a, b)]
+        self.played(b, 5)
+        self.send(a, b)
+        for side, archive in older:
+            self.restore(side, archive)
+        self.send(a, b)
+        self.assert_hours(10)
+        self.undo(a)
+        self.undo(b)
+        self.share_play_and_share(a, b)
 
 
 if __name__ == "__main__":
