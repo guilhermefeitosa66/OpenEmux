@@ -815,6 +815,35 @@ class AgreedPlayTimeTests(LibraryCase):
                     self.new.restart()
                     self.assertEqual(self.seconds(), 60)
 
+    def test_a_play_time_the_restore_clears_is_forgotten(self):
+        # A backup with no time for the changed game: Replace clears it here.
+        history = self.old.stores()["play_history"]
+        self.old.set_stores(play_history={game: entry for game, entry in history.items() if game.endswith("Same.sfc")})
+        self.new.restore(self.old.back_up())
+        self.assertNotIn(self.changed, self.new.stores().get("play_history", {}))
+        self.assertEqual(self.agreed(), {self.same})
+
+    def test_a_rom_too_large_to_hash_forgets_every_agreed_one_of_its_size(self):
+        # Received and kept under another name: the record has the sender's.
+        (self.new.config.store_path("share") / save_sync.FILE_NAME).unlink()
+        with mock.patch.object(save_sync, "IDENTITY_HASH_LIMIT", 5):
+            for peer in self.PEERS:
+                self.record().record_play_time(peer, {
+                    save_sync.play_key("SFC", "name:sender's name:7"): 60,
+                    save_sync.play_key("SFC", "name:other size:8"): 60,
+                    self.key(self.same): 30,
+                })
+            self.new.stage(self.archive)
+            self.assertIsNone(self.new.restart()["error"])
+            self.assertEqual(self.record().play_time_roms(), {"name:other size:8", save_sync.rom_identity(self.same, 4)})
+
+    def test_past_the_budget_every_agreed_play_time_is_forgotten_unread(self):
+        self.new.stage(self.archive)
+        with mock.patch.object(lr, "FORGET_HASH_BUDGET", 0), mock.patch.object(save_sync, "file_sha256") as read:
+            self.assertIsNone(self.new.restart()["error"])
+        read.assert_not_called()
+        self.assertEqual((self.seconds(), self.agreed()), (90, set()))
+
 
 class MoveTests(LibraryCase):
     def test_across_disks_the_file_is_copied_whole(self):

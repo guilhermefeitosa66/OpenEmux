@@ -800,12 +800,13 @@ class _Swap:
         agreed = sync.play_time_roms()
         if not agreed:
             return
-        seconds = _play_seconds(before)
-        changed = {game for game, played in _play_seconds(stores).items() if played != seconds.get(game, 0)}
+        seconds, after = _play_seconds(before), _play_seconds(stores)
+        # A game whose time the swap clears changes too.
+        changed = {game for game in seconds.keys() | after.keys() if after.get(game, 0) != seconds.get(game, 0)}
         roms = None
         if changed.isdisjoint(waiting):
             try:
-                roms = {save_sync.rom_identity(game, os.stat(game).st_size) for game in changed}
+                roms = _agreed_roms_of(changed, agreed)
             except OSError as exc:
                 logger.info("library restore: a game with a new play time cannot be read: %s", exc)
         if roms is None:
@@ -898,6 +899,30 @@ class _Swap:
             self.before_file.unlink()
             shutil.rmtree(self.art_folder, ignore_errors=True)
         discard_pending(self.config)
+
+
+#: The most bytes of ROMs a swap hashes to tell which agreed play times to
+#: forget. It runs at start-up, before the window shows: past this, every
+#: agreed play time is forgotten instead (issue 1485).
+FORGET_HASH_BUDGET = 512 * 1024 * 1024
+
+
+def _agreed_roms_of(games, agreed):
+    """The ROMs (:func:`save_sync.rom_identity`) in ``agreed`` that may be ``games``.
+
+    ``None`` when telling them would read more than :data:`FORGET_HASH_BUDGET`.
+    A ROM too large to hash is known by its name and size, and the name may
+    be the sender's (a game received and kept under another name): every
+    agreed one of that size counts. ``OSError`` when a game cannot be read.
+    """
+    sizes = {game: os.stat(game).st_size for game in games}
+    small = [game for game, size in sizes.items() if size <= save_sync.IDENTITY_HASH_LIMIT]
+    if sum(sizes[game] for game in small) > FORGET_HASH_BUDGET:
+        return None
+    roms = {save_sync.rom_identity(game, sizes[game]) for game in small}
+    large = {str(size) for size in sizes.values() if size > save_sync.IDENTITY_HASH_LIMIT}
+    roms |= {rom for rom in agreed if rom.startswith("name:") and rom.rpartition(":")[2] in large}
+    return roms
 
 
 def _play_seconds(stores):
