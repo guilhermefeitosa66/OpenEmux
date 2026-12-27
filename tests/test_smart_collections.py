@@ -281,6 +281,7 @@ class ParsingAndValidating(unittest.TestCase):
         self.assertEqual(smart.players_number("1-4 (alternating)"), 4.0)
         self.assertIsNone(smart.players_number(""))
         self.assertIsNone(smart.players_number("9" * 400))
+        self.assertIsNone(smart.players_number("1-" + "9" * 5000))
         self.assertEqual(smart.release_year("c. 1994"), 1994.0)
         self.assertIsNone(smart.release_year("unknown"))
         self.assertIsNone(smart._number(True))

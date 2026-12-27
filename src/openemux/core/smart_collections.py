@@ -185,7 +185,11 @@ def parse_date(text):
 
 def players_number(text):
     """The most players a ``players`` text allows: ``"1-4"`` -> 4; None for none."""
-    numbers = [int(part) for part in _INT_RE.findall(str(text or ""))]
+    try:
+        numbers = [int(part) for part in _INT_RE.findall(str(text or ""))]
+    except ValueError:
+        # More digits than Python turns into a number (issue 1490).
+        return None
     return _number(max(numbers)) if numbers else None
 
 
