@@ -108,7 +108,9 @@ An undo does the same. The next share gives both devices the larger total, once,
 adds what each plays again. The cost: if both devices were played since they last agreed, only the
 larger total is kept. The agreed saves are kept, so no save has to be chosen again. The record knows a
 game by the contents of its ROM; when one of the changed games has no file here to read, the agreed
-play time of every game is forgotten.
+play time of every game is forgotten. The same happens when the changed games would take more than
+512 MB to read, since this runs before the window shows. A ROM too large to read (over 64 MB) is known
+by its name and size, and the name may be the other device's: every agreed game of that size is forgotten.
 
 A game whose file is neither in the backup nor here keeps its data under the path it would have. The
 scan that finds the file, there or by the rules above, gives the data to it. If another game's file
