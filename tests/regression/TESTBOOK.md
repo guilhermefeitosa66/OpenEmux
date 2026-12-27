@@ -32229,6 +32229,72 @@ is painted again when the theme was on it.
 - **Check:** `tests/test_agent_actions.py` (`test_editing_a_slot_theme_under_system_repaints_it`,
   `test_a_theme_not_in_use_is_left_alone`).
 
+## AI agents — File names that are not valid UTF-8 (issue 1489)
+
+A file name is bytes. One that is not valid UTF-8 (a Latin-1 "é", byte `E9`) used to cost an agent
+the whole library: the app closed the connection instead of answering. The bad byte is now written
+`\udce9`, as the window shows it, in every answer (`bridge.encode`), and the id with it finds the
+game again (`AgentActions.resolve`). `docs/MCP.md` › "Game ids" has the rules. Common precondition:
+`touch "$(printf 'Caf\351 Run.sfc')"` in the Super Nintendo folder of a throwaway library, next to a
+plainly named game and one with an accent or Japanese characters; "Rescan"; "Allow AI agents to
+control OpenEmux" on and an MCP client connected.
+
+### RT-2970 — An agent lists a library that has such a game
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The section's.
+- **Steps:**
+  1. Call `list_games`, then `list_games` with `query: "Caf\udce9"`.
+  2. Read the resources `openemux://library`, `openemux://settings` and `openemux://themes`.
+- **Expected:** 1: every game, the odd one as `SFC/Caf\udce9 Run.sfc` with the name `Caf\udce9 Run`;
+  the search finds it alone. 2: all three answer, the library with the same id. The accented and
+  Japanese names read as they are, with no escapes.
+- **Check:** suite files `tests/test_agent_non_utf8_names.py` (`ReadingTests`) and
+  `tests/test_mcp_bridge.py` (`EncodeTests`).
+
+### RT-2971 — The id of such a game works in every tool, and errors about it arrive
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The section's.
+- **Steps:**
+  1. Send the id from RT-2970 to each tool that takes a game: `get_game`, `set_favorite`,
+     `set_metadata`, `add_to_collection`, `list_save_history`, `launch_game`, `rename_game`...
+  2. Send it again with the backslash doubled, and with it turned into `/`.
+  3. Call `delete_save_state` with the id, a slot that has no state and `confirm: true`.
+- **Expected:** 1: each acts on that game; `rename_game` with `name: "Café Run"` gives
+  `SFC/Café Run.sfc`, and its save history follows. 2: the same game. 3: the agent reads "Caf\udce9 Run
+  has no save state in slot N.", not that the connection dropped.
+- **Check:** suite file `tests/test_agent_non_utf8_names.py` (`SendingTheIdBackTests`, `ErrorTests`).
+  A new tool that takes a game fails `test_every_tool_that_takes_a_game_finds_it` until it is added.
+
+### RT-2972 — An id that fits two files changes neither
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The section's, plus a second file whose name is the escape itself:
+  `touch 'Caf\udce9 Run.sfc'`; "Rescan".
+- **Steps:**
+  1. Call `list_games`.
+  2. Call `delete_game` with `SFC/Caf\udce9 Run.sfc` and `confirm: true`.
+  3. In the window, rename the second file's game to "Other"; call `set_favorite` with the same id.
+- **Expected:** 1: both games are listed, with the same id. 2: refused, saying the id fits 2 games and
+  to ask the user to rename one; both files are still there. 3: the first game becomes a favorite.
+- **Check:** suite file `tests/test_agent_non_utf8_names.py` (`TwoFilesWithOneIdTests`).
+
+### RT-2973 — Such a game starts, and keeps its save history
+- **Area:** Launch
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The section's; no agent needed. A working ROM renamed that way, for a run by hand.
+- **Steps:**
+  1. Launch the game from the window, save in the game and close it.
+  2. Open "Game details" and look at its save history; rename the game to "Café Run" and look again.
+- **Expected:** 1: the game opens. There is no "Failed to launch RetroArch: 'utf-8' codec can't
+  encode character" toast. 2: the copy is listed, and still is after the rename. Games with
+  other names keep the save history they had.
+- **Check:** suite files `tests/test_retroarch_launcher.py`
+  (`test_a_name_that_is_not_valid_utf8_is_no_failure`), `tests/test_save_history.py`
+  (`NonUtf8NameTests`) and `tests/test_agent_non_utf8_names.py`
+  (`test_its_save_history_is_listed_restored_and_follows_a_rename`).
+
 ## Desktop — Hand-edited RetroArch flags (issue 1439)
 
 `runtime.retroarch.extra_flags` in `config.yaml` is only set by hand. An empty value, a string or a

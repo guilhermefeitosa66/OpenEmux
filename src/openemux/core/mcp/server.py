@@ -22,7 +22,7 @@ import time
 
 from openemux import __version__
 from openemux.core.mcp import catalog, launch
-from openemux.core.mcp.bridge import BridgeClient, BridgeError
+from openemux.core.mcp.bridge import BridgeClient, BridgeError, encode
 from openemux.core.mcp.schema import SchemaError, validate
 from openemux.core.mcp.theme_reference import theme_reference
 from openemux.core.paths import default_config_dir, store_path
@@ -286,7 +286,7 @@ def serve(server, stdin, stdout):
             else:
                 response = server.handle(message)
         if response is not None:
-            stdout.write(json.dumps(response, ensure_ascii=False).encode("utf-8") + b"\n")
+            stdout.write(encode(response) + b"\n")
             stdout.flush()
 
 
