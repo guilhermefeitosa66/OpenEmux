@@ -1939,6 +1939,35 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** Screenshot of the collapsed layout.
 - **Restore:** Resize back to the canonical geometry.
 
+### RT-2985 — A console with few games stays on the page when the window gets narrower
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** a library where two consoles have two or three games.
+- **Steps:**
+  1. Open "All" in a window 1920 px wide (`make devbox-res RES=1920x1000`).
+  2. Make the window 1200 px wide.
+  3. Do the same on the page of a console with two games, and of one with eight.
+- **Expected:** every game is still there, from the left edge, in as many columns as the width
+  holds. Before issue 1495 the games of the small consoles were gone from the page; coming from a
+  much wider window (3800 px), a console with eight kept its wide columns, the last of them
+  outside the window.
+- **Check:** `make devbox-shot` after each resize; the app's log has no "attempt to allocate"
+  warning. `tests/test_narrowed_page.py` (`test_every_group_is_as_wide_as_the_page`,
+  `test_a_page_of_one_console_fits_the_window_too`).
+- **Restore:** Resize back to the canonical geometry.
+
+### RT-2986 — "All" stays still while the mouse rests on a game
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-2985 done up to step 2, with several more consoles below the small ones.
+- **Steps:**
+  1. Scroll down in small steps. After each one, rest the mouse on a game for a second.
+- **Expected:** the buttons of the game appear and nothing else changes: the page does not flicker,
+  the games keep their place, and the app uses next to no processor time once they are shown.
+- **Check:** two `make devbox-shot` captures half a second apart are the same at every step.
+  `tests/test_narrowed_page.py` (`test_a_group_is_as_tall_with_its_cards_loaded_as_without`,
+  `test_resting_the_mouse_on_a_game_moves_nothing`).
+
 ### RT-034 — The grid builds a screenful, not a library
 - **Area:** Views
 - **Mode:** AUTO-PROBE
