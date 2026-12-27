@@ -26,13 +26,14 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import socket
 import threading
 from multiprocessing.connection import AuthenticationError, Client, Listener
 from pathlib import Path
 
-from openemux.core.paths import default_config_dir, store_path
+from openemux.core.paths import default_config_dir, display_text, store_path
 from openemux.core.platform import IS_WINDOWS
 
 log = logging.getLogger(__name__)
@@ -52,6 +53,9 @@ POLL_SECONDS = 0.2
 #: answered by a live accept loop; one that already ended would leave the
 #: connection waiting in the backlog for good (issue 1092).
 WAKE_SECONDS = 2
+
+#: What a file name's byte that is not valid UTF-8 is in a Python string.
+_LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
 
 
 def _tag(config_dir):
@@ -107,7 +111,19 @@ def ensure_token(config_dir=None):
 
 
 def encode(message):
-    return json.dumps(message, ensure_ascii=False).encode("utf-8")
+    """``message`` as JSON in UTF-8, on the socket and on openemux-mcp's stdout.
+
+    UTF-8 cannot write a file name with a byte that is not valid in it, and one
+    such game cost the agent the whole library (issue 1489). The byte is
+    written as :func:`display_text` shows it, ``\\udce9``. That is done here, on
+    the finished JSON, because every answer passes through here whatever tool,
+    resource or error it came from. The backslash is escaped as JSON wants, so
+    what is read back is that text and not the surrogate again.
+    """
+    text = json.dumps(message, ensure_ascii=False)
+    return _LONE_SURROGATE.sub(
+        lambda bad: json.dumps(display_text(bad.group()))[1:-1], text
+    ).encode("utf-8")
 
 
 def decode(data):

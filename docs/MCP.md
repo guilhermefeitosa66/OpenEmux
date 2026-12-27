@@ -55,6 +55,19 @@ uses (`snes`, `Super Nintendo`) or one the user chose in Settings. An id kept
 from before the folder was renamed, written with the console id
 (`SFC/Chrono Trigger.sfc`), still finds the game in any folder of that console.
 
+A file name that is not valid UTF-8, as old archives can leave behind, is
+written with each bad byte as a backslash, `udc` and two hex digits, the way
+the app's window shows it: a Latin-1 "é" (byte `E9`) makes `snes/Caf\udce9 Run.sfc`.
+In the JSON of an answer that backslash is doubled, as JSON asks. Send the id
+back as it was read; with the backslash doubled, turned into `/`, or read as
+the JSON escape it looks like, it finds the same game. Every other text in an
+answer (names, folders, error messages) is written the same way. Names that are valid
+UTF-8, accents and Japanese included, are never escaped.
+
+If another file's name really is `Caf\udce9 Run.sfc`, letter for letter, both
+games are listed with the same id. A call with that id is then refused and
+changes nothing, until the user renames one of the two in OpenEmux.
+
 A ROM patch in a console folder (`.ips`, `.bps`, `.ups`, `.xdelta`) is a game
 of its own, with the patch file's id: `snes/Chrono Trigger (Translation).bps`.
 Its summary carries a `patch` object: `format`, `status` (`ready` or

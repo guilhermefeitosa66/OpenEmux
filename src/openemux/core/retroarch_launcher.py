@@ -29,7 +29,7 @@ from openemux.core.input_profiles import (
     normalize_turbo_settings,
     player_for_device,
 )
-from openemux.core.paths import is_running_in_flatpak
+from openemux.core.paths import PATH_ERRORS, is_running_in_flatpak
 from openemux.core.platform import (
     IS_MACOS,
     IS_WINDOWS,
@@ -1649,7 +1649,7 @@ class RetroArchLauncher:
             timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
             log_path = runtime_dir / f"retroarch_{resolve_system_id(console).lower()}_{timestamp}.log"
             cmd_path = runtime_dir / f"retroarch_{resolve_system_id(console).lower()}_{timestamp}.cmd"
-            cmd_path.write_text(" ".join(cmd), encoding="utf-8")
+            cmd_path.write_text(" ".join(cmd), encoding="utf-8", errors=PATH_ERRORS)
             log_handle = open(log_path, "w", encoding="utf-8")
             # One line of ours above RetroArch's own, naming the driver and
             # what was resolved for it. Issue #366 was diagnosed from a launch

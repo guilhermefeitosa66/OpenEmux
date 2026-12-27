@@ -1,5 +1,6 @@
 """The private channel between openemux-mcp and the running app (issue 1031)."""
 
+import json
 import os
 import shutil
 import stat
@@ -23,6 +24,7 @@ from openemux.core.mcp.bridge import (
     read_token,
     token_path,
 )
+from openemux.core.paths import display_text
 from openemux.core.platform import IS_WINDOWS
 from tests.platform_marks import posix_only
 
@@ -62,6 +64,30 @@ class EndpointTests(_TempDirs):
         with mock.patch.object(bridge, "default_config_dir", return_value=self.config_dir):
             address, _family = endpoint()
         self.assertIn(bridge._tag(self.config_dir), address)
+
+
+class EncodeTests(unittest.TestCase):
+    """A file name that is not valid UTF-8 (issue 1489) is Python's lone
+    surrogate, which UTF-8 cannot write."""
+
+    def test_text_that_utf8_can_write_goes_out_as_it_always_did(self):
+        message = {"ok": True, "result": {"id": "SFC/Pokémon 赤 🎮.sfc", "path": "C:\\\\x", "n": [1, None]}}
+        self.assertEqual(encode(message), json.dumps(message, ensure_ascii=False).encode("utf-8"))
+        self.assertIn("Pokémon 赤 🎮".encode("utf-8"), encode(message))
+
+    def test_a_bad_byte_is_written_as_the_app_shows_it_wherever_it_is(self):
+        name = "Caf\udce9 é.sfc"
+        message = {name: [name, {"deep": (name,)}], "error": f"No game {name}"}
+        shown = display_text(name)
+        self.assertEqual(shown, "Caf\\udce9 é.sfc")
+        self.assertEqual(
+            decode(encode(message)), {shown: [shown, {"deep": [shown]}], "error": f"No game {shown}"}
+        )
+
+    def test_what_was_written_once_is_not_changed_by_the_next_hop(self):
+        # App to openemux-mcp, openemux-mcp to the agent: the same text on both.
+        once = decode(encode({"id": "Caf\udce9.sfc"}))
+        self.assertEqual(decode(encode(once)), once)
 
 
 class TokenTests(_TempDirs):
