@@ -109,7 +109,10 @@ def _send_traces_to_terminal():
             faulthandler.disable()
         else:
             faulthandler.enable(file=sys.__stderr__, all_threads=True)
-    except (OSError, ValueError):
+    # A stand-in stderr with no descriptor (an embedding launcher) raises
+    # AttributeError rather than OSError: none of these may reach the caller,
+    # which can be any thread that logs a line.
+    except Exception:
         faulthandler.disable()
     _release_crash_log()
 
@@ -123,7 +126,12 @@ def _send_traces_to_log(log_path):
     except OSError:
         _send_traces_to_terminal()
         return
-    faulthandler.enable(file=handle, all_threads=True)
+    try:
+        faulthandler.enable(file=handle, all_threads=True)
+    except Exception:
+        handle.close()
+        _send_traces_to_terminal()
+        return
     _release_crash_log()
     _crash_log_handle = handle
 
@@ -141,9 +149,14 @@ class _StartupLogHandler(logging.handlers.RotatingFileHandler):
         One that cannot be opened is tried again with the next line.
         """
         super().emit(record)
-        with _crash_log_lock:
-            if _crash_log_path is not None and _crash_log_handle is None:
-                _send_traces_to_log(_crash_log_path)
+        # Outside the base class's guard: whatever goes wrong here is reported
+        # the way logging reports a lost line, never raised into the caller.
+        try:
+            with _crash_log_lock:
+                if _crash_log_path is not None and _crash_log_handle is None:
+                    _send_traces_to_log(_crash_log_path)
+        except Exception:
+            self.handleError(record)
 
     def doRollover(self):
         """Roll over, or leave the log as it is when a file is in use.
