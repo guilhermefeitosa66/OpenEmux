@@ -1100,6 +1100,21 @@ class LaunchFailuresAreVisibleTests(unittest.TestCase):
         self.assertIsNone(proc)
         self.assertIn("Read-only file system", error)
 
+    def test_a_name_that_is_not_valid_utf8_is_no_failure(self):
+        # Issue 1489: writing the command down raised, so the game never started.
+        rom = "/tmp/Caf\udce9 Run.gba"
+        with TemporaryDirectory() as tmp_dir:
+            launcher = self._launcher(Path(tmp_dir))
+            with patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen:
+                proc, error = launcher.launch_process(rom, "GBA")
+            _close_log(proc)
+            (command,) = (Path(tmp_dir) / "runtime").glob("*.cmd")
+            written = command.read_bytes()
+
+        self.assertIsNone(error)
+        self.assertEqual(popen.call_args.args[0][-1], rom)
+        self.assertTrue(written.endswith(b"Caf\xe9 Run.gba"), written)
+
     def test_a_failed_popen_closes_the_log_it_opened(self):
         with TemporaryDirectory() as tmp_dir:
             base = Path(tmp_dir)

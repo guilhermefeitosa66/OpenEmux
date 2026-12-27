@@ -43,6 +43,7 @@ from pathlib import Path, PurePosixPath
 
 from openemux.core import rom_patches
 from openemux.core.atomic_write import atomic_write_bytes, atomic_write_stream, atomic_write_text
+from openemux.core.paths import PATH_ERRORS
 from openemux.core.save_backup import is_battery_save, save_name_matcher
 from openemux.core.systems import get_supported_extensions, resolve_system_id
 
@@ -123,7 +124,7 @@ def _slug(text):
 
 
 def _digest(text):
-    return hashlib.sha1(text.encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
+    return hashlib.sha1(text.encode("utf-8", PATH_ERRORS), usedforsecurity=False).hexdigest()[:10]
 
 
 @dataclass(frozen=True)
