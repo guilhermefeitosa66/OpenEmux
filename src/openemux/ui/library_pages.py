@@ -478,14 +478,13 @@ class LibraryPages:
         self.render(FAVORITES_ID, playlists.load_favorites_playlist())
         self.mark_loaded(FAVORITES_ID)
 
-    def ensure_recent_loaded(self):
-        """The last games played, most recent first (issue 910).
+    def recent_entries(self):
+        """The last games played, most recent first (issue 910): what the page
+        lists, here and in Big Picture (issue 1487).
 
         At most ``RECENT_LIMIT`` of them, counted among the games that still
         resolve to a library entry (issue 942).
         """
-        if not self.has(RECENT_ID):
-            return
         # Hidden games first out, so the page is still full (issue 1459).
         paths = self.win.hidden_games.listed_paths(self.win.play_history.recent())
         resolve = self.win.playlist_manager.entries_for_paths
@@ -509,8 +508,12 @@ class LibraryPages:
                     entries.append(entry)
             if len(entries) >= RECENT_LIMIT:
                 break
-        entries = entries[:RECENT_LIMIT]
-        self.render(RECENT_ID, entries)
+        return entries[:RECENT_LIMIT]
+
+    def ensure_recent_loaded(self):
+        if not self.has(RECENT_ID):
+            return
+        self.render(RECENT_ID, self.recent_entries())
         self.mark_loaded(RECENT_ID)
 
     def ensure_hidden_loaded(self):
