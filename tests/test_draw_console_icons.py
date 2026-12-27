@@ -1,4 +1,4 @@
-"""tools/draw_console_icons.py: the Dreamcast, 3DS (and Arcade) icons, the Android app's art."""
+"""tools/draw_console_icons.py: the Dreamcast, 3DS, PS2 (and Arcade) icons, the Android app's art."""
 
 import hashlib
 import importlib.util
@@ -123,6 +123,22 @@ class DrawConsoleIconsTests(unittest.TestCase):
         with Image.open(self.out / f"{_DREAMCAST}.png") as image:
             found = colours(image)
         self.assertIn(self.tool.SWIRL_COLORS["O"], found)
+
+    def test_the_ps2_keeps_its_coloured_detail_pixel_for_pixel(self):
+        # Issue 1515: the eight coloured pixels on the slim console's front are placed after the
+        # reduction, at 32 px and again (four of them) at 16 px, so they stay sharp at both sizes.
+        run(self.tool, self.out)
+        for name, pattern, (x0, y0) in (
+            (f"{_PS2}@2x.png", self.tool.PS2_MARK, self.tool.PS2_MARK_AT),
+            (f"{_PS2}.png", self.tool.PS2_MARK_16, self.tool.PS2_MARK_16_AT),
+        ):
+            with self.subTest(icon=name), Image.open(self.out / name) as image:
+                image = image.convert("RGBA")
+                for dy, row in enumerate(pattern):
+                    for dx, colour in enumerate(row):
+                        if colour:
+                            self.assertEqual(image.getpixel((x0 + dx, y0 + dy)), colour + (255,))
+        self.assertEqual(sum(c is not None for row in self.tool.PS2_MARK for c in row), 8)
 
     def test_a_source_without_the_table_is_an_error(self):
         source = self.out / "console_icons.py"
