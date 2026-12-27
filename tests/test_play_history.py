@@ -4,7 +4,7 @@ from unittest import mock
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from openemux.core.play_history import PlayHistory, format_play_time
+from openemux.core.play_history import MAX_PLAY_VALUE, PlayHistory, format_play_time
 
 
 class FakeClock:
@@ -67,6 +67,46 @@ class PlayHistoryTests(unittest.TestCase):
             self.assertEqual(history.last_played("/roms/x.sfc"), 0.0)
             self.assertEqual(history.play_count("/roms/x.sfc"), 0)
             self.assertEqual(history.last_played("/roms/y.sfc"), 0.0)
+
+    def test_a_number_that_makes_no_sense_is_none(self):
+        """Issue 1490: JSON holds infinity and NaN, and whole numbers of any length."""
+        good = {"last_played": 1000.0, "play_count": 3, "play_seconds": 60.0}
+        for text in ("Infinity", "-Infinity", "NaN", "1e999", "1e300", "9" * 400, str(MAX_PLAY_VALUE + 1), "-5"):
+            for field in good:
+                with self.subTest(field=field, text=text[:20]), TemporaryDirectory() as tmp_dir:
+                    path = Path(tmp_dir) / "play_history.json"
+                    damaged = json.dumps({"/roms/x.sfc": {**good, field: "BAD"}, "/roms/y.sfc": good})
+                    path.write_text(damaged.replace('"BAD"', text), encoding="utf-8")
+                    history = PlayHistory(history_file=path)
+                    self.assertEqual(history.entry("/roms/x.sfc"), {**good, field: 0})
+                    self.assertEqual(history.entry("/roms/y.sfc"), good)
+                    # The next change repairs the file.
+                    history.save()
+                    self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["/roms/x.sfc"][field], 0)
+
+    def test_the_largest_number_is_kept(self):
+        with TemporaryDirectory() as tmp_dir:
+            entry = {"last_played": float(MAX_PLAY_VALUE), "play_count": MAX_PLAY_VALUE, "play_seconds": 1.0}
+            path = Path(tmp_dir) / "play_history.json"
+            path.write_text(json.dumps({"/roms/x.sfc": entry}), encoding="utf-8")
+            self.assertEqual(PlayHistory(history_file=path).entry("/roms/x.sfc"), entry)
+
+    def test_a_game_with_nothing_left_was_never_played(self):
+        with TemporaryDirectory() as tmp_dir:
+            path = Path(tmp_dir) / "play_history.json"
+            path.write_text('{"/roms/x.sfc": {"last_played": NaN, "play_count": 1e999}}', encoding="utf-8")
+            self.assertFalse(PlayHistory(history_file=path).has_history())
+
+    def test_an_update_that_makes_no_sense_changes_nothing(self):
+        with TemporaryDirectory() as tmp_dir:
+            history = self._history(tmp_dir)
+            history.record_launch("/roms/x.sfc")
+            history.record_play_time("/roms/x.sfc", 60)
+            before = history.entry("/roms/x.sfc")
+            for bad in (float("inf"), float("nan"), 10**400, "x", None):
+                with self.subTest(str(bad)[:20]):
+                    changed = history.update_many({"/roms/x.sfc": dict.fromkeys(before, bad)})
+                    self.assertEqual((changed, history.entry("/roms/x.sfc")), ([], before))
 
     def test_deleting_a_rom_forgets_it(self):
         with TemporaryDirectory() as tmp_dir:

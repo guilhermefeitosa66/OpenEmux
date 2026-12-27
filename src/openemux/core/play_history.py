@@ -33,6 +33,20 @@ RECENT_LIMIT = 12
 #: A session shorter than this adds nothing: the game never really ran.
 MIN_SESSION_SECONDS = 1.0
 
+#: The largest date, play time or play count taken as real: far beyond any
+#: real one, and still a date every system can write.
+MAX_PLAY_VALUE = 2**33
+
+
+def is_play_value(number):
+    """Whether ``number`` can be a date, a play time or a play count.
+
+    A damaged file can hold one that cannot (issue 1490): JSON reads
+    ``1e999`` as infinity, and infinity and NaN break every page that turns
+    them into text.
+    """
+    return 0 <= number <= MAX_PLAY_VALUE
+
 
 class PlayHistory:
     """Last-played timestamps and play counts, persisted as JSON."""
@@ -57,15 +71,19 @@ class PlayHistory:
             quarantine_state_file(self.history_file, exc)
             return {}
         entries = {}
-        for path, entry in data.items():
-            if isinstance(entry, dict):
-                entries[from_stored_path(str(path))] = {
-                    "last_played": _as_float(entry.get("last_played")),
-                    "play_count": _as_int(entry.get("play_count")),
-                    # Seconds played across every session (issue 910); a
-                    # history from before it reads as never timed.
-                    "play_seconds": _as_float(entry.get("play_seconds")),
-                }
+        for path, raw in data.items():
+            if not isinstance(raw, dict):
+                continue
+            entry = {
+                "last_played": _as_float(raw.get("last_played")),
+                "play_count": _as_int(raw.get("play_count")),
+                # Seconds played across every session (issue 910); a
+                # history from before it reads as never timed.
+                "play_seconds": _as_float(raw.get("play_seconds")),
+            }
+            # With nothing left that makes sense, the game was never played.
+            if any(entry.values()):
+                entries[from_stored_path(str(path))] = entry
         return entries
 
     def save(self):
@@ -156,8 +174,9 @@ class PlayHistory:
         """Set some fields of many games in one write (issue 1173).
 
         ``changes_by_path`` is ``{path: {field: value}}`` with the fields of
-        :meth:`entry`; other keys are ignored. A game left with nothing played
-        is dropped. Returns the paths that changed.
+        :meth:`entry`; other keys are ignored, and a value that makes no sense
+        leaves the field as it is. A game left with nothing played is dropped.
+        Returns the paths that changed.
         """
         changed = []
         for path, fields in changes_by_path.items():
@@ -166,9 +185,9 @@ class PlayHistory:
             before = dict(entry)
             for field, value in (fields or {}).items():
                 if field == "play_count":
-                    entry[field] = _as_int(value)
+                    entry[field] = _as_int(value, entry[field])
                 elif field in entry:
-                    entry[field] = _as_float(value)
+                    entry[field] = _as_float(value, entry[field])
             if entry == before:
                 continue
             changed.append(key)
@@ -198,11 +217,13 @@ class PlayHistory:
         self.save()
 
 
-def _as_float(value):
+def _as_float(value, default=0.0):
+    """``value`` as a date or a play time, ``default`` when it cannot be one."""
     try:
-        return max(0.0, float(value))
-    except (TypeError, ValueError):
-        return 0.0
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return number if is_play_value(number) else default
 
 
 def format_play_time(seconds):
@@ -215,8 +236,10 @@ def format_play_time(seconds):
     return total // 60, total % 60
 
 
-def _as_int(value):
+def _as_int(value, default=0):
+    """``value`` as a play count, ``default`` when it cannot be one."""
     try:
-        return max(0, int(value))
-    except (TypeError, ValueError):
-        return 0
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return number if is_play_value(number) else default

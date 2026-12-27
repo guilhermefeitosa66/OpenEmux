@@ -156,6 +156,11 @@ before the session log (issue 1457) keep only the larger of the two totals.
 So merging the same backup twice changes nothing the second time, and merging a backup made here
 raises no play time.
 
+A damaged or hand-edited backup can hold a number that makes no sense: infinity, NaN, or a date, play
+time or count above `MAX_PLAY_VALUE` (`core/play_history.py`). It counts as none (issue 1490). A merge
+never takes it over the number here, and the app reads it as none in its own files too, whichever way
+it got there.
+
 The merge is computed at the next start, in the swap, from the automatic backup the swap has just
 kept: what is played or changed between the copy and the restart stays, and a start that crashes
 halfway is finished with the same result. The preview computes the same merge on the data as it is
