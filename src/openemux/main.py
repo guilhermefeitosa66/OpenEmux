@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 
 from openemux import __version__
+from openemux.core.atomic_write import atomic_write_text
 from openemux.core.paths import (
     bytecode_cache_dir,
     default_config_dir,
@@ -557,7 +558,9 @@ def _ensure_desktop_integration():
     if current is None or (
         current != desktop_content and _GENERATED_DESKTOP_ENTRY.fullmatch(current)
     ):
-        desktop_target.write_text(desktop_content, encoding="utf-8")
+        # Atomically: an entry cut short would match nothing, and so stay for
+        # good, hiding the package's once one is installed.
+        atomic_write_text(desktop_target, desktop_content)
 
 
 def main():
