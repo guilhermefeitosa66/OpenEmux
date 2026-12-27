@@ -22,7 +22,9 @@ device id. Only ever read and written here; never sent, except as the one
 The same record keeps each game's agreed play time (issue 1336): the seconds
 both devices had once they last merged it, keyed by console and ROM. Both
 sides merge with :func:`merge_play_time`, so time played on each since is
-added once and never twice.
+added once and never twice. A library restore that changes a game's play time
+makes this device forget its agreed value (issue 1485): the restored time may
+already hold what the peer played since.
 
 Pure apart from reading and writing that file and hashing files.
 """
@@ -91,6 +93,11 @@ def record_key(console, identity, suffix):
 def play_key(console, identity):
     """The sync record's key for a game's play time: its console and ROM."""
     return f"{console}|{identity}"
+
+
+def _rom_of(key):
+    """The ROM (:func:`rom_identity`) of a play time key."""
+    return key.partition("|")[2]
 
 
 def valid_play_seconds(value):
@@ -218,9 +225,31 @@ class SyncStore:
             sections = self._load()
             for key, entry in entries.items():
                 sections[section].setdefault(key, {})[peer_id] = {**entry, "time": now}
-            text = json.dumps({"version": FORMAT_VERSION, **sections}, indent=1, sort_keys=True)
             try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write_text(self.path, text)
+                self._write(sections)
             except OSError as exc:
                 logger.warning("share sync record not written: %s", exc)
+
+    def _write(self, sections):
+        text = json.dumps({"version": FORMAT_VERSION, **sections}, indent=1, sort_keys=True)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(self.path, text)
+
+    def play_time_roms(self):
+        """The ROMs (:func:`rom_identity`) with a play time agreed with any device."""
+        with self._lock:
+            return {_rom_of(key) for key in self._load()[SECTION_PLAY_TIME]}
+
+    def forget_play_time(self, roms):
+        """Forget the play time agreed with every device for ``roms`` (issue 1485).
+
+        The agreed saves stay. A write that fails raises ``OSError``, unlike
+        in the methods above: an agreed value left behind counts time twice.
+        """
+        with self._lock:
+            sections = self._load()
+            agreed = sections[SECTION_PLAY_TIME]
+            kept = {key: peers for key, peers in agreed.items() if _rom_of(key) not in roms}
+            if len(kept) < len(agreed):
+                self._write({**sections, SECTION_PLAY_TIME: kept})
+                sections[SECTION_PLAY_TIME] = kept
