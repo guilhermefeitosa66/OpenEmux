@@ -672,6 +672,18 @@ class DesktopIntegrationTests(unittest.TestCase):
         main_module._ensure_desktop_integration()
         self.assertIn("PYTHONPATH=", self.entry().read_text(encoding="utf-8"))
 
+    def test_a_write_that_fails_leaves_the_earlier_entry_whole(self):
+        # Cut short, the entry would match nothing and never be replaced or
+        # removed again, hiding a package's for good.
+        earlier = self.entry_of_1_30()
+        self.write_entry(earlier)
+        with mock.patch(
+            "openemux.core.atomic_write.os.replace", side_effect=OSError("disk full")
+        ), self.assertRaises(OSError):
+            main_module._ensure_desktop_integration()
+        self.assertEqual(self.entry().read_text(encoding="utf-8"), earlier)
+        self.assertEqual(os.listdir(self.entry().parent), [self.entry().name])
+
     def test_the_users_own_entry_is_never_changed_or_removed(self):
         generated = self.entry_of_1_30()
         own = {
