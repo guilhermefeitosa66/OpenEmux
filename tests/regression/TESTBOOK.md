@@ -32684,7 +32684,8 @@ on the "Hidden" page and nowhere else.
 - **Steps:**
   1. Look at the console list in the sidebar, and at "Settings" → "Cores".
 - **Expected:** "PS2 — PlayStation 2" comes right after "Sony PlayStation", with an icon of its own
-  (the black console lying flat, no logo), and its core is pcsx2, which the first boot downloads with
+  (the slim console lying flat, with a few coloured pixels on its front and no logo, issue 1515),
+  and its core is pcsx2, which the first boot downloads with
   the other playable cores. Its games are `.iso`, `.chd`, `.cso`, `.cue`, `.bin` and `.m3u`; folders
   named `PS2`, "PlayStation 2" and "Sony PlayStation 2" are its folders.
 - **Check:**
