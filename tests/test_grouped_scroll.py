@@ -25,7 +25,7 @@ if HAVE_DISPLAY:
 
     from openemux.ui import grid as grid_module
     from openemux.ui.grouped_scroll import GroupedScroll, _item_count, _near_viewport
-    from openemux.ui.scopes import ALL_CONSOLES_ID
+    from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, collection_scope
 
 
 def _pump_until(predicate, timeout=5.0):
@@ -486,6 +486,117 @@ class TheAllPageTests(WindowCase):
         self.assertGreater(rows, 100)  # still "a hundred-odd presses"
         self.assertEqual(self.walk("down", rows + 3, 10), [])
         self.assertEqual(self.walk("up", 20, 10), [])
+
+
+@needs_display
+class TheSelectedGameTests(WindowCase):
+    """Scrolling away from the game with the focus moves nothing back (issue 1494)."""
+
+    page = ALL_CONSOLES_ID if HAVE_DISPLAY else None
+
+    library = {
+        "GB": [f"Game {index:02d}.gb" for index in range(5)],
+        "GBC": [f"Game {index:02d}.gbc" for index in range(8)],
+        "GBA": [f"Game {index:02d}.gba" for index in range(15)],
+        "SFC": [f"Game {index:02d}.sfc" for index in range(30)],
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.win.set_default_size(1100, 500)
+        self.prepare()
+        self.win.sidebar.select(self.page)
+        self.show()
+        self.grids = self.win.pages.grid_for(self.page).grids()
+        self.assertEqual(len(self.grids), len(self.library))
+        self.pump_until(lambda: not any(grid.is_filling() for grid in self.grids))
+        self.first = self.grids[0]
+        self.selected = self.first.entries()[1]
+        self.assertTrue(self.pump_until(lambda: self.first.card_for(self.selected) is not None))
+        self.vadj = self.first.get_parent().get_vadjustment()
+        self.first._focus_position(1)
+        self.assertTrue(self.pump_until(lambda: self.focused_entry() is self.selected))
+
+    def prepare(self):
+        """What a page other than "All" needs before it is opened."""
+
+    def focused_entry(self):
+        for grid in self.grids:
+            card = grid.item_for_widget(self.win.get_focus())
+            if card is not None:
+                return card.entry
+        return None
+
+    def scroll_to_the_end(self):
+        """Down in steps as small as a wheel's; every position the page took."""
+        seen = [self.vadj.get_value()]
+        handler = self.vadj.connect(
+            "value-changed", lambda adjustment: seen.append(adjustment.get_value())
+        )
+        end = self.vadj.get_upper() - self.vadj.get_page_size()
+        for step in range(1, int(end // 90) + 2):
+            self.vadj.set_value(min(end, step * 90))
+            self.pump()
+        _settle()
+        self.vadj.disconnect(handler)
+        return seen
+
+    def test_scrolling_down_never_moves_the_page_up(self):
+        seen = self.scroll_to_the_end()
+        self.assertEqual(seen, sorted(seen))
+        # Past the point where the selected game's group used to be unloaded.
+        self.assertGreater(seen[-1], 3 * self.vadj.get_page_size())
+
+    def test_the_same_game_stays_selected(self):
+        self.scroll_to_the_end()
+        self.assertIs(self.focused_entry(), self.selected)
+
+    def test_the_other_far_groups_are_unloaded(self):
+        self.scroll_to_the_end()
+        self.assertEqual(
+            [grid.is_dormant() for grid in self.grids], [False, True, True, False]
+        )
+
+    def test_its_group_is_unloaded_once_the_focus_leaves(self):
+        self.scroll_to_the_end()
+        self.win.console_list.get_row_at_index(0).grab_focus()
+        self.assertTrue(self.pump_until(self.first.is_dormant))
+
+    def test_the_arrow_keys_and_a_gamepad_go_on_from_it(self):
+        # Both move the focus through the same command.
+        self.scroll_to_the_end()
+        self.win.navigation._cmd_move("right")
+        self.assertTrue(
+            self.pump_until(lambda: self.focused_entry() is self.first.entries()[2])
+        )
+        self.assertTrue(self.pump_until(lambda: self.vadj.get_value() < 200))
+
+
+@needs_display
+class TheSelectedFavoriteTests(TheSelectedGameTests):
+    """The same on "Favorites", which shares the page body."""
+
+    page = FAVORITES_ID if HAVE_DISPLAY else None
+
+    def prepare(self):
+        for console, names in self.library.items():
+            for index in range(len(names)):
+                self.win._toggle_favorite_from_ui(self.rom(console, index))
+
+
+@needs_display
+class TheSelectedPlaylistGameTests(TheSelectedGameTests):
+    """And on a playlist."""
+
+    def prepare(self):
+        playlists = self.win.collection_manager
+        slug = playlists.create("Everything")
+        playlists.add(slug, [
+            self.rom(console, index)["path"]
+            for console, names in self.library.items() for index in range(len(names))
+        ])
+        self.win.refresh_library(force=True)
+        self.page = collection_scope(slug)
 
 
 if __name__ == "__main__":
