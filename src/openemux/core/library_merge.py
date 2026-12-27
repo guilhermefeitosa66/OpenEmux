@@ -26,6 +26,7 @@ Widget-free, one test file.
 
 from openemux.core.collections import KIND_SMART, slugify
 from openemux.core.game_metadata import FIELDS, HIDDEN_KEY, IDS_KEY, LOOKUP_KEY, SOURCES_KEY, STATUS_KEY
+from openemux.core.play_history import is_play_value
 
 # ----- the changes a merge makes to one game, as the preview names them ------
 
@@ -48,22 +49,10 @@ def _empty(value):
     return value is None or value == "" or value == [] or value == {}
 
 
-#: The latest "last played" taken as a date: far beyond any real one, and
-#: still a date every system can write.
-MAX_TIMESTAMP = 2**33
-
-
-def _timestamp(value):
-    """A stored "last played" as seconds; anything that is no date is none."""
-    value = _number(value)
-    return value if 0 <= value <= MAX_TIMESTAMP else 0
-
-
 def _number(value):
-    """A stored count or time as a number; anything else is none."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0
-    return value
+    """A stored date, time or count as a number; one that makes no sense is
+    none, so a damaged value never wins over a good one."""
+    return value if _is_number(value) else 0
 
 
 # ----- the rules, one per store ----------------------------------------------
@@ -141,11 +130,11 @@ def _history(here, backup, sessions):
         merged[game] = {
             **theirs,
             **mine,
-            "last_played": max(_timestamp(mine.get("last_played")), _timestamp(theirs.get("last_played"))),
+            "last_played": max(_number(mine.get("last_played")), _number(theirs.get("last_played"))),
             "play_count": max(_number(mine.get("play_count")), _number(theirs.get("play_count")), len(logged)),
             "play_seconds": max(
                 _number(mine.get("play_seconds")), _number(theirs.get("play_seconds")),
-                sum(session[1] for session in logged),
+                _number(sum(session[1] for session in logged)),
             ),
         }
     return merged
@@ -161,7 +150,7 @@ def _logged(entry):
 
 
 def _is_number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and is_play_value(value)
 
 
 def _collection_key(entry):
@@ -311,8 +300,8 @@ def changes_by_game(here, merged):
             before, after = _number(mine.get(key)), _number(entry.get(key))
             if after > before:
                 add(game, change, before, after)
-        last_played = _timestamp(entry.get("last_played"))
-        if last_played > _timestamp(mine.get("last_played")):
+        last_played = _number(entry.get("last_played"))
+        if last_played > _number(mine.get("last_played")):
             add(game, CHANGE_LAST_PLAYED, last_played)
     for game, entry in new_metadata.items():
         mine = metadata.get(game) if isinstance(metadata.get(game), dict) else {}

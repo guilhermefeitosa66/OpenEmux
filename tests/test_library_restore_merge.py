@@ -7,6 +7,7 @@ from openemux.core import library_preview as lp
 from openemux.core import library_restore as lr
 from openemux.core import library_stores
 from tests.library_backup_case import LibraryCase
+from tests.test_library_restore import rewrite
 
 
 class MergeCase(LibraryCase):
@@ -64,6 +65,24 @@ class MergeTests(MergeCase):
         self.assertNotIn("SFC/covers/Alpha.png", files)
         self.assertEqual(files["SFC/labels/Alpha.png"], b"label")
         self.assertEqual(files["PS/Disc.cue"], self.old.files()["PS/Disc.cue"])
+
+    def test_a_smart_playlist_rule_with_an_impossible_number_is_dropped(self):
+        def damage(document):
+            for entry in document["stores"]["playlists"]["collections"]:
+                if entry["kind"] == "smart":
+                    entry["rules"]["rules"].append({"field": "play_count", "op": "at_least", "value": 10**400})
+
+        damaged = rewrite(self.archive, self.tmp / "damaged.zip", damage)
+        for mode in lr.MODES:
+            with self.subTest(mode):
+                new = self.computer(mode)
+                new.stage(damaged, mode=mode)
+                self.assertIsNone(new.restart()["error"])
+                played = [entry for entry in new.stores()["playlists"]["collections"] if entry["kind"] == "smart"]
+                self.assertEqual(
+                    [entry["rules"]["rules"] for entry in played],
+                    [[{"field": "play_count", "op": "at_least", "value": 1}]],
+                )
 
     def test_merging_twice_is_merging_once(self):
         self.merge()
