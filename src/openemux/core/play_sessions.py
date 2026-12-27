@@ -20,7 +20,7 @@ from pathlib import Path
 
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.paths import from_stored_path, with_stored_keys
-from openemux.core.play_history import MIN_SESSION_SECONDS
+from openemux.core.play_history import MIN_SESSION_SECONDS, is_play_value
 from openemux.core.state_recovery import quarantine_state_file
 
 logger = logging.getLogger(__name__)
@@ -127,4 +127,6 @@ def _as_session(value):
         start, seconds = int(start), int(seconds)
     except (TypeError, ValueError, OverflowError):
         return None
-    return [start, seconds] if seconds >= MIN_SESSION_SECONDS else None
+    if seconds < MIN_SESSION_SECONDS or not (is_play_value(start) and is_play_value(seconds)):
+        return None
+    return [start, seconds]
