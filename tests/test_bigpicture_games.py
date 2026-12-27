@@ -15,6 +15,7 @@ if HAVE_DISPLAY:
     from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
     from openemux.core import library_facets
+    from openemux.core.play_history import RECENT_LIMIT
     from openemux.ui.bigpicture import file_browser as browser_module
     from openemux.ui.bigpicture import recent as recent_module
     from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID
@@ -480,6 +481,13 @@ class TheGameGridOnlyScrollsDown(BigPictureCase):
         self.assertEqual(card.name_label.get_ellipsize(), Pango.EllipsizeMode.NONE)
 
 
+def launch_all(history, *paths):
+    """Launch the games at ``paths`` one after the other: the last one is the newest."""
+    with mock.patch.object(history, "_clock", side_effect=range(1, len(paths) + 1)):
+        for path in paths:
+            history.record_launch(path)
+
+
 @needs_display
 class TheRecentTab(BigPictureCase):
     def test_nothing_played_shows_the_empty_state(self):
@@ -492,25 +500,75 @@ class TheRecentTab(BigPictureCase):
         self.assertEqual(page.hints(self.win.navigation.glyphs(), self.win.t)[0][1],
                          self.said("big_picture.hints.details"))
 
+    def listed(self):
+        """The paths on the page, top to bottom."""
+        page = self.shell.open_recent()
+        self.pump()
+        return [row.rom["path"] for row in page.rows]
+
+    def desktop_listed(self):
+        self.win.pages.ensure_recent_loaded()
+        return [entry.rom["path"] for entry in self.win.pages.grid_for(RECENT_ID).entries()]
+
     def test_the_played_games_newest_first_and_a_opens_one(self):
-        first, second = self.rom("SFC"), self.rom("SFC", 1)
-        self.win.play_history.record_launch(first["path"])
-        self.win.play_history.record_launch(second["path"])
+        chrono, metroid, nes = self.rom("SFC"), self.rom("SFC", 1), self.rom("FC")
+        # Neither the names' order nor its reverse.
+        launch_all(self.win.play_history, metroid["path"], chrono["path"], nes["path"])
         self.show()
         page = self.shell.open_recent()
         self.pump()
-        self.assertEqual({row.rom["path"] for row in page.rows}, {second["path"], first["path"]})
+        newest_first = [nes["path"], chrono["path"], metroid["path"]]
+        self.assertEqual([row.rom["path"] for row in page.rows], newest_first)
+        self.assertEqual(self.desktop_listed(), newest_first)
         self.assertFalse(page.empty.get_visible())
         self.assertTrue(page.focus_default())
         self.assertIs(self.focus_widget(), page.rows[0])
         page.refresh()  # rebuilt over the rows it had
-        self.assertEqual(len(page.rows), 2)
+        self.assertEqual([row.rom["path"] for row in page.rows], newest_first)
         page.rows[0].emit("clicked")
         self.pump()
         self.assertIs(self.visible_page(), self.shell._details)
         with mock.patch.object(page, "refresh") as refresh:
             self.shell.on_library_changed()
         refresh.assert_called_once()
+
+    def test_older_games_take_the_places_of_the_ones_whose_file_is_gone(self):
+        # Issue 1487: the twelve newest are gone, and the page was empty.
+        gone = [f"{self.rom('SFC')['path']}.gone{index}" for index in range(RECENT_LIMIT)]
+        launch_all(self.win.play_history, self.rom("SFC", 1)["path"], self.rom("SFC")["path"], *gone)
+        self.show()
+        left = [self.rom("SFC")["path"], self.rom("SFC", 1)["path"]]
+        self.assertEqual(self.listed(), left)
+        self.assertEqual(self.desktop_listed(), left)
+        self.assertFalse(self.shell._recent.empty.get_visible())
+
+    def test_a_hidden_game_stays_out(self):
+        chrono, metroid, nes = self.rom("SFC"), self.rom("SFC", 1), self.rom("FC")
+        launch_all(self.win.play_history, metroid["path"], chrono["path"], nes["path"])
+        self.show()
+        self.win.hidden_games.set_hidden([chrono], True)
+        self.pump()
+        self.assertEqual(self.listed(), [nes["path"], metroid["path"]])
+        self.assertEqual(self.desktop_listed(), [nes["path"], metroid["path"]])
+
+    def test_the_heading_over_recently_played(self):
+        # Hiding a console's last game leaves the games page on Recently
+        # played. Its heading counted the games whose file is gone too.
+        gone = [f"{self.rom('SFC')['path']}.gone{index}" for index in range(3)]
+        launch_all(self.win.play_history, self.rom("SFC")["path"], *gone)
+        self.win.refresh_library()
+        self.show()
+        self.shell.open_library("FC")
+        self.pump()
+        self.win.hidden_games.set_hidden([self.rom("FC")], True)
+        self.pump()
+        self.assertEqual(self.win.current_console, RECENT_ID)
+        self.assertIs(self.visible_page(), self.shell.library)
+        games = self.shell.library
+        self.assertEqual(games.count_label.get_label(), self.said("header.subtitle.one_game"))
+        # The library's own pages say so over their name; this one said "__RECENT__".
+        self.assertEqual(games.eyebrow_label.get_label(), self.said("big_picture.shelf.library").upper())
+        self.assertEqual(games.title_label.get_label(), self.said("sidebar.recent"))
 
     def test_the_picture_is_the_latest_state_or_the_art(self):
         rom = self.rom("SFC")
@@ -529,6 +587,20 @@ class TheRecentTab(BigPictureCase):
         row.show_pixbuf(pixbuf)
         self.assertIsNotNone(row.picture.get_paintable())
         self.assertEqual(recent_module.RecentPage._apply(row, None), GLib.SOURCE_REMOVE)
+
+
+@needs_display
+class TheRecentTabOfALongHistory(BigPictureCase):
+    library = {"SFC": [f"Game {index:02d}.sfc" for index in range(RECENT_LIMIT + 3)] if HAVE_DISPLAY else []}
+
+    def test_twelve_games_even_when_a_newer_one_is_gone(self):
+        roms = [self.rom("SFC", index)["path"] for index in range(RECENT_LIMIT + 3)]
+        launch_all(self.win.play_history, *roms)
+        Path(roms[-1]).unlink()
+        self.show()
+        page = self.shell.open_recent()
+        self.pump()
+        self.assertEqual([row.rom["path"] for row in page.rows], roms[-2:-2 - RECENT_LIMIT:-1])
 
 
 @needs_display

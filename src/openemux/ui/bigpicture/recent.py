@@ -1,8 +1,9 @@
 """The Recent tab: the games played last, Android's way (issue 957).
 
 One row per game, the newest first, with the screenshot of its last save
-state (or its cover) and "Console · played 2 h ago". At most twelve, the
-play history's own limit (issue 942). A on a row opens the game's detail.
+state (or its cover) and "Console · played 2 h ago". The games are the
+desktop page's, twelve at most (``LibraryPages.recent_entries``). A on a row
+opens the game's detail.
 Above them, once a session was recorded, a row opens Statistics (issue 1458).
 With nothing played yet, Android's empty state.
 """
@@ -13,7 +14,6 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk, Pango
 
 from openemux.core import cover_cache, save_states
-from openemux.core.play_history import RECENT_LIMIT
 from openemux.core.scraper import COVER_ART, LABEL_ART, resolve_local_art
 from openemux.ui.bigpicture.details import shown_title
 from openemux.ui.bigpicture.widgets import BigPage, Row, empty_state, page_heading
@@ -115,9 +115,7 @@ class RecentPage(BigPage):
             self.list_box.remove(child)
             child = following
         self.rows = []
-        paths = win.hidden_games.listed_paths(win.play_history.recent())[:RECENT_LIMIT]
-        roms = win.playlist_manager.entries_for_paths(paths) if paths else []
-        for rom in roms[:RECENT_LIMIT]:
+        for rom in win.pages.recent_entries():
             console = win.sidebar.label_for(rom.get("console", ""))
             caption = f"{console} · {win.play_caption(rom) or t('details.never_played')}"
             row = RecentRow(rom, caption, self._open_game, title=shown_title(win, rom))

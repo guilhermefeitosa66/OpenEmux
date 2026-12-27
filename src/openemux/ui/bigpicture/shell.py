@@ -444,7 +444,7 @@ class BigPictureShell(Gtk.Box):
         if kind == "all":
             return sum(self.game_count(console) for console in win.visible_consoles)
         if kind == "recent":
-            return len(hidden.listed_paths(win.play_history.recent()))
+            return len(win.pages.recent_entries())
         if kind == "favorites":
             return len(hidden.listed(win.playlist_manager.load_favorites_playlist()))
         return len(hidden.listed_paths(win.collection_manager.paths(collection_slug(scope_id))))
