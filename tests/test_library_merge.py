@@ -219,6 +219,27 @@ class PlayTimeTests(unittest.TestCase):
                 theirs = {"play_history": {B: {"last_played": odd}}}
                 self.assertEqual(lm.changes_by_game(here, lm.merge_stores(here, theirs)), {})
 
+    def test_a_number_that_makes_no_sense_never_wins(self):
+        good = {"last_played": 7.0, "play_count": 2, "play_seconds": 600.0}
+        for odd in (float("inf"), float("nan"), 1e20, 10**400, -5):
+            damaged = dict.fromkeys(good, odd)
+            with self.subTest(str(odd)[:20]):
+                for here, theirs in ((good, damaged), (damaged, good)):
+                    self.assertEqual(self.merge({A: here}, {A: theirs})["play_history"][A], good)
+                here = stores(play_history={A: good})
+                theirs = {"play_history": {A: damaged, B: damaged}}
+                self.assertEqual(lm.changes_by_game(here, lm.merge_stores(here, theirs)), {})
+
+    def test_a_session_that_makes_no_sense_adds_no_play_time(self):
+        good = {"last_played": 7.0, "play_count": 2, "play_seconds": 600.0}
+        logged = {A: {"console": "SFC", "sessions": [[100, 60]]}}
+        for odd in (float("inf"), float("nan"), 10**400):
+            with self.subTest(str(odd)[:20]):
+                damaged = {A: {"console": "SFC", "sessions": [[200, odd], [odd, 60]]}}
+                merged = self.merge({A: good}, {A: good}, logged, damaged)
+                self.assertEqual(merged["play_history"][A], good)
+                self.assertEqual(merged["play_sessions"], logged)
+
     def test_an_entry_that_is_no_mapping(self):
         merged = self.merge({A: "odd"}, {A: {"play_count": 2}})["play_history"]
         self.assertEqual(merged[A], {"last_played": 0, "play_count": 2, "play_seconds": 0})

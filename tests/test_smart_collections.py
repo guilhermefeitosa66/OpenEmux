@@ -280,10 +280,12 @@ class ParsingAndValidating(unittest.TestCase):
             self.assertIsNone(smart.parse_date("9999-01-01"))
         self.assertEqual(smart.players_number("1-4 (alternating)"), 4.0)
         self.assertIsNone(smart.players_number(""))
+        self.assertIsNone(smart.players_number("9" * 400))
         self.assertEqual(smart.release_year("c. 1994"), 1994.0)
         self.assertIsNone(smart.release_year("unknown"))
         self.assertIsNone(smart._number(True))
         self.assertIsNone(smart._number("x"))
+        self.assertIsNone(smart._number(10**400))
 
     def test_rule_status(self):
         self.assertEqual(smart.rule_status("nope"), "unknown")

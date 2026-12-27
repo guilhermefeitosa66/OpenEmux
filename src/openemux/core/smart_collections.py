@@ -186,7 +186,7 @@ def parse_date(text):
 def players_number(text):
     """The most players a ``players`` text allows: ``"1-4"`` -> 4; None for none."""
     numbers = [int(part) for part in _INT_RE.findall(str(text or ""))]
-    return float(max(numbers)) if numbers else None
+    return _number(max(numbers)) if numbers else None
 
 
 def release_year(text):
@@ -201,7 +201,7 @@ def _number(value):
         return None
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
 
