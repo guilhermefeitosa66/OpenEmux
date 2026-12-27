@@ -23290,17 +23290,18 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Check:** `tests/test_bigpicture_games.py` (`TheRecentTabOfALongHistory`,
   `TheRecentTab.test_older_games_take_the_places_of_the_ones_whose_file_is_gone`).
 
-### RT-2961 — Big Picture's heading over "Recently played" counts the games listed
+### RT-2961 — Big Picture's heading over "Recently played": its label and its count
 - **Area:** Navigation
 - **Mode:** AUTO-SUITE
 - **Preconditions:** a throwaway library with two consoles, one of them with a single game; games of
   the other were played, and the files of some of those were deleted since.
 - **Steps:**
   1. In Big Picture, open the console with a single game and hide that game ("Hide").
-- **Expected:** The page moves to "Recently played", and the number of games in its heading is the
-  number of games under it. It counted the deleted ones too (issue 1487).
+- **Expected:** The page moves to "Recently played", with "LIBRARY" over the name, and the number of
+  games in its heading is the number of games under it. It said "__RECENT__" and counted the deleted
+  games too (issue 1487).
 - **Check:** `tests/test_bigpicture_games.py`
-  (`TheRecentTab.test_the_heading_counts_the_games_the_page_lists`).
+  (`TheRecentTab.test_the_heading_over_recently_played`).
 
 ### RT-1192 — Import: choose files or a folder with the pad
 - **Area:** Library

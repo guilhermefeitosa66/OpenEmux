@@ -551,9 +551,9 @@ class TheRecentTab(BigPictureCase):
         self.assertEqual(self.listed(), [nes["path"], metroid["path"]])
         self.assertEqual(self.desktop_listed(), [nes["path"], metroid["path"]])
 
-    def test_the_heading_counts_the_games_the_page_lists(self):
+    def test_the_heading_over_recently_played(self):
         # Hiding a console's last game leaves the games page on Recently
-        # played, whose heading counted the games whose file is gone too.
+        # played. Its heading counted the games whose file is gone too.
         gone = [f"{self.rom('SFC')['path']}.gone{index}" for index in range(3)]
         launch_all(self.win.play_history, self.rom("SFC")["path"], *gone)
         self.win.refresh_library()
@@ -564,7 +564,11 @@ class TheRecentTab(BigPictureCase):
         self.pump()
         self.assertEqual(self.win.current_console, RECENT_ID)
         self.assertIs(self.visible_page(), self.shell.library)
-        self.assertEqual(self.shell.library.count_label.get_label(), self.said("header.subtitle.one_game"))
+        games = self.shell.library
+        self.assertEqual(games.count_label.get_label(), self.said("header.subtitle.one_game"))
+        # The library's own pages say so over their name; this one said "__RECENT__".
+        self.assertEqual(games.eyebrow_label.get_label(), self.said("big_picture.shelf.library").upper())
+        self.assertEqual(games.title_label.get_label(), self.said("sidebar.recent"))
 
     def test_the_picture_is_the_latest_state_or_the_art(self):
         rom = self.rom("SFC")
