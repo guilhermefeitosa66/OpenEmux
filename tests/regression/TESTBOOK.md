@@ -21813,6 +21813,7 @@ has no Android device, so these are `MANUAL`.
   moves the fetches of the cards that overlap its allocation to the front of the decode pool
   after every layout, and a fetch queued for a card that has moved on returns before touching
   the disk. Favorites and the collections behave the same, since they share the page body.
+  A group with the selected game in it keeps its cards however far it is (issue 1494, RT-2980).
   Before issue 899, opening "All" built 1843 cards for a viewport showing nine, blocked the
   main loop for two seconds and added 140 MB; a zoom step rebuilt every group.
 - **Check:** `./devbox/devbox.sh exec env DEVBOX_REPO=$PWD tools/perf/library_bench.sh all`
@@ -21851,6 +21852,40 @@ has no Android device, so these are `MANUAL`.
   `test_waking_puts_the_page_back_where_it_was`, `test_tearing_down_lets_go_of_the_entries_and_the_cards`),
   `tests/test_library_pages.py` (`test_a_rebuilt_page_tears_the_previous_grid_down`,
   `test_forgetting_and_resetting_tear_the_grids_down`, `ConsolePagesOffScreenTests`).
+
+### RT-2980 — Scrolling away from the selected game never moves the page back
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-UI
+- **Preconditions:** a library with several consoles, "All" at least four screens long (the devbox
+  one at a small window size: `make devbox-res RES=1100x600`).
+- **Steps:**
+  1. Open "All", right-click a game of the first console and press Escape.
+  2. Turn the mouse wheel down, a notch at a time, to the end of the page.
+  3. Star the games of every console and repeat steps 1 and 2 on "Favorites".
+  4. Add the same games to a new playlist and repeat steps 1 and 2 on it.
+- **Expected:** the page only moves down, also when the first console is more than a screen above
+  the visible part. Before issue 1494 it jumped back up by about a screen there.
+- **Check:** `make devbox-shot` after every few notches: no capture shows an earlier part of the
+  page than the one before it. `tests/test_grouped_scroll.py`
+  (`TheSelectedGameTests.test_scrolling_down_never_moves_the_page_up`, `TheSelectedFavoriteTests`,
+  `TheSelectedPlaylistGameTests`).
+- **Restore:** remove the stars and delete the playlist.
+
+### RT-2981 — The selection stays on the game that was picked, and costs one group
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Select a game of the first console on "All" and scroll to the end of the page.
+  2. Press Right on the keyboard, or on a gamepad's D-pad.
+  3. Scroll to the end again and move the focus to the sidebar.
+- **Expected:** 1: the same game is still selected; its console keeps its cards, the other consoles
+  far from the visible part hold none. 2: the game after it is selected and the page shows it.
+  3: the first console lets go of its cards too.
+- **Check:** `tests/test_grouped_scroll.py` (`TheSelectedGameTests.test_the_same_game_stays_selected`,
+  `test_the_other_far_groups_are_unloaded`, `test_the_arrow_keys_and_a_gamepad_go_on_from_it`,
+  `test_its_group_is_unloaded_once_the_focus_leaves`), also with two
+  columns (`TheSelectedGameInANarrowWindowTests`).
 
 ### RT-1031 — A cartridge is rendered once per size at the display's scale, and never uploaded twice
 - **Area:** Desktop — Library performance
