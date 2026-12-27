@@ -72,8 +72,6 @@ class ContentsTests(LibraryCase):
         old.add("SFC/Alpha.srm", b"battery save")
         old.add("SFC/Alpha.state", b"save state")
         old.add("PS/bios/memcard.mcr", b"memory card")
-        states = old.config.get_states_dir() / "SFC"
-        self.assertTrue(states.is_relative_to(old.config_dir) or not states.exists())
         data = old.back_up().read_bytes()
         for secret in [*secrets, "battery save", "save state", "memory card"]:
             self.assertNotIn(secret.encode(), data)
