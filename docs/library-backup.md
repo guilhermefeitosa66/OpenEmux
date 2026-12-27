@@ -101,6 +101,15 @@ A restore belongs to the ROM folder it was made for. If that folder is changed i
 restart, the restore is dropped with a message, and an undo is offered again only in its own folder.
 `openemux --play` leaves a waiting restore for the next ordinary start.
 
+**Share nearby** remembers, for each device, the play time the two last agreed on, and adds what each
+played since. Play time from a backup may already hold what the other device played, so the swap
+forgets the agreed play time, with every device, of each game whose play time it changes (issue 1485).
+An undo does the same. The next share gives both devices the larger total, once, and from then on
+adds what each plays again. The cost: if both devices were played since they last agreed, only the
+larger total is kept. The agreed saves are kept, so no save has to be chosen again. The record knows a
+game by the contents of its ROM; when one of the changed games has no file here to read, the agreed
+play time of every game is forgotten.
+
 A game whose file is neither in the backup nor here keeps its data under the path it would have. The
 scan that finds the file, there or by the rules above, gives the data to it. If another game's file
 turns up at that path, the data moves to a free name beside it and goes on waiting.
@@ -141,7 +150,7 @@ The rule is the same everywhere: **what is here stays**, and the backup fills wh
 
 **Play time is never added up.** The two libraries often share a past: a backup made on this
 computer, or devices that already exchanged play time over Share nearby. A sum would count those
-hours twice; the higher value never does. The cost is that hours played separately on two computers
+hours twice; the higher value never does, and the next share does not add them again either. The cost is that hours played separately on two computers
 before the session log (issue 1457) keep only the larger of the two totals.
 
 So merging the same backup twice changes nothing the second time, and merging a backup made here
