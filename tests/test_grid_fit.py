@@ -1,8 +1,8 @@
 """Big Picture's games grid fills the width with large cards (issue 1000).
 
-The desktop grid draws its cards at the zoom's size and parks what the last
-column did not take on the end margin. In Big Picture that left an empty
-strip as wide as almost a whole card on the right. There the grid takes as
+The desktop grid draws its cards at the zoom's size and leaves what the last
+column did not take empty. In Big Picture that was a strip as wide as almost a
+whole card on the right. There the grid takes as
 many columns of the 200% card as fit, then widens the cards so those
 columns reach the far margin: ``fit_card_width`` is the arithmetic, the
 rest is ``RomGrid`` rebuilding its cards at the size the width calls for.
@@ -128,14 +128,14 @@ class FillingTheRowTests(_FitCase):
     def test_a_big_picture_grid_sizes_its_cards_from_the_width(self):
         grid = self.open_grid()
         self.assertTrue(grid._fit_width)
-        columns, growth = grid._growth_for(grid._available_width())
+        columns, growth = grid._growth_for(grid.get_width())
         self.assertEqual(grid._growth, growth)
         self.assertEqual(grid._column_state[0], columns)
 
-    def test_a_full_row_parks_nothing_on_the_end_margin(self):
+    def test_a_full_row_leaves_no_slack(self):
         grid = self.open_grid()
         self.assertEqual(grid._column_state[1], 0)
-        available = grid._available_width()
+        available = grid.get_width()
         columns = grid._column_state[0]
         cell = grid._min_card_allocation_width() + grid._growth + grid._spacing
         # What is left right of the last column is less than a gap.
@@ -172,7 +172,7 @@ class FillingTheRowTests(_FitCase):
     def test_the_next_grid_is_built_at_the_size_the_last_one_found(self):
         grid = self.open_grid()
         self.assertIsNotNone(RomGrid._fit_viewport)
-        RomGrid._fit_viewport = 2 * (grid._available_width() + 2 * grid._margin)
+        RomGrid._fit_viewport = 2 * (grid.get_width() + 2 * grid._margin)
         fresh = RomGrid(
             "SFC", [], None, None, None, None, None, None, None, lambda k, **kw: k, "/tmp",
             ui_settings=self.win.display_settings_for("SFC"),
@@ -191,13 +191,13 @@ class FitColumnsTests(_FitCase):
     def test_a_new_growth_schedules_a_rebuild(self):
         grid = self.open_grid()
         with mock.patch.object(grid, "_schedule_refit") as schedule:
-            grid._fit_columns(grid._available_width() + 600)
+            grid._fit_columns(grid.get_width() + 600)
         schedule.assert_called_once()
 
     def test_coming_back_to_the_current_size_cancels_the_rebuild(self):
         grid = self.open_grid()
         grid._refit_source = GLib.timeout_add(60_000, lambda: False)
-        grid._fit_columns(grid._available_width())
+        grid._fit_columns(grid.get_width())
         self.assertIsNone(grid._refit_source)
 
     def test_the_first_rebuild_runs_at_once_the_later_ones_wait(self):
@@ -227,7 +227,7 @@ class FitColumnsTests(_FitCase):
         # Review of PR 1008: until the rebuild, the cards keep their width.
         grid = self.open_grid()
         grid._growth = 400
-        available = grid._available_width()
+        available = grid.get_width()
         with mock.patch.object(grid, "_schedule_refit"):
             columns, _slack = grid._fit_columns(available)
         cell = grid._min_card_allocation_width() + 400 + grid._spacing

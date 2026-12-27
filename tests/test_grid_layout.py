@@ -22,9 +22,9 @@ class ColumnsAndSlackTests(unittest.TestCase):
 
     GtkGridView splits its width evenly between its columns, so a width that
     does not divide evenly is shared out *inside* the cells and the cards drift
-    apart as the window widens. The leftover is handed to the end margin
-    instead, so the grid is allocated exactly the cells it uses -- one card
-    plus one gap each, with the card centred in it.
+    apart as the window widens. The leftover is kept from it instead, so it
+    lays out exactly the cells it uses -- one card plus one gap each, with the
+    card centred in it.
     """
 
     def test_slack_is_zero_at_an_exact_fit(self):
@@ -75,13 +75,7 @@ class ColumnsAndSlackTests(unittest.TestCase):
         allocated = cells(4) - slack
         self.assertEqual(allocated // columns, CARD + GRID_SPACING)
 
-    def test_result_is_stable_when_fed_its_own_output(self):
-        """Guards the oscillation the end-margin trick could otherwise cause.
-
-        The margin changes the grid's own allocation, so the computation is fed
-        the viewport width instead. If it were ever fed the reduced width, this
-        is the loop that would show up.
-        """
+    def test_the_same_width_always_gives_the_same_columns_and_slack(self):
         available = cells(4) + 137
         columns, slack = columns_and_slack(available, CARD, item_count=50)
         again = columns_and_slack(available, CARD, item_count=50)
