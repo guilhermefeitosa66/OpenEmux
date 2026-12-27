@@ -374,6 +374,46 @@ class RolloverWithTheCrashLogOpenTests(RotatingStartupLogTests):
             self.assertIn("a trace", log_path.read_text(encoding="utf-8"))
         self.assertEqual(self.lost, [])
 
+    def test_a_crash_log_faulthandler_refuses_is_closed_and_costs_no_line(self):
+        real_open, real_enable = open, faulthandler.enable
+        opened = []
+
+        def tracking_open(*args, **kwargs):
+            opened.append(real_open(*args, **kwargs))
+            return opened[-1]
+
+        def refuse_the_log(file=None, **kwargs):
+            if file in opened:
+                raise AttributeError("no fileno")
+            real_enable(file=file, **kwargs)
+
+        with self._small_log() as (log_path, _handler):
+            with mock.patch.object(startup_logging, "open", create=True,
+                                   side_effect=tracking_open), \
+                    mock.patch.object(faulthandler, "enable", side_effect=refuse_the_log):
+                last = self._log_until(self._older(log_path, 1).exists)
+            self.assertTrue(opened)
+            self.assertTrue(all(handle.closed for handle in opened))
+            self.assertIsNone(startup_logging._crash_log_handle)
+            self.assertEqual(self._numbers(log_path), list(range(last + 1)))
+        self.assertEqual(self.lost, [])
+
+    def test_a_terminal_without_a_descriptor_turns_crash_traces_off(self):
+        with mock.patch.object(sys, "__stderr__", object()):
+            startup_logging._send_traces_to_terminal()
+        self.addCleanup(faulthandler.enable, all_threads=True)
+        self.assertFalse(faulthandler.is_enabled())
+
+    def test_a_crash_log_step_that_fails_is_reported_not_raised(self):
+        with self._small_log() as (log_path, _handler):
+            with mock.patch.object(startup_logging, "_send_traces_to_log",
+                                   side_effect=RuntimeError("boom")):
+                self._log_until(self._older(log_path, 1).exists)
+            self.assertEqual(len(self.lost), 1)
+            # The next line opens the crash log as usual.
+            logging.getLogger("openemux.test").info("the next line")
+            self.assertIsNotNone(startup_logging._crash_log_handle)
+
     def test_closing_the_log_waits_for_a_line_that_is_opening_the_crash_log(self):
         # The portable import renames the folder right after closing the log.
         with self._small_log() as (log_path, handler):
