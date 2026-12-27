@@ -139,24 +139,25 @@ class AgentActions:
 
     @staticmethod
     def _find(game, names):
-        """The game called ``game``, or ``None``; the closest spelling wins.
+        """The game called ``game``, or ``None``.
 
-        Refused when it fits two files: one whose name has a bad byte, one
-        whose name really is the escape. Picking either could delete the wrong
-        one.
+        A name written exactly as the agent read it wins. Any other spelling
+        (the backslash doubled, separators turned) only finds a game when no
+        other one shares it: ``\\udce9`` turned into ``/udce9`` is also the
+        path of a file in a subfolder, and picking that one could delete the
+        wrong game. Refused, too, when the exact name fits two files: one whose
+        name has a bad byte, one whose name really is the escape.
         """
-        spelling = _spelling(game)
-        found = names.get(spelling, [])
-        for wanted in (display_text(game), spelling, None):
-            roms = [rom for name, rom in found if wanted is None or name == wanted]
-            if len(roms) > 1:
-                raise AgentError(
-                    f"{game!r} fits {len(roms)} games in the library, and OpenEmux cannot "
-                    "tell which one is meant. Ask the user to rename one of them in OpenEmux."
-                )
-            if roms:
-                return roms[0]
-        return None
+        found = names.get(_spelling(game), [])
+        shown = display_text(game)
+        roms = [rom for name, rom in found if name == shown] or [rom for _name, rom in found]
+        roms = list({id(rom): rom for rom in roms}.values())
+        if len(roms) > 1:
+            raise AgentError(
+                f"{game!r} fits {len(roms)} games in the library, and OpenEmux cannot "
+                "tell which one is meant. Ask the user to rename one of them in OpenEmux."
+            )
+        return roms[0] if roms else None
 
     def resolve(self, game, names=None):
         names = self.names() if names is None else names
