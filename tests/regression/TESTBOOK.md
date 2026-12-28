@@ -33049,3 +33049,95 @@ in the cache) does. The page never changes a status and never asks the network.
   With no finished game, there is no card.
 - **Check:** `make devbox-shot OUT=/tmp/rt2909.png WIN=1`;
   `BigPictureTests.test_the_shelf_card_comes_with_the_first_trophy`.
+
+## Android — Nintendo Wii controls (issue 1511)
+
+The Wii plays on `dolphin`, and player 1's controller is the console's "Controller" setting
+(Settings › Consoles › Nintendo Wii). The default, "Automatic", reads the disc's game id and gives
+the games played with the remote on its side (New Super Mario Bros. Wii, Kirby's Return to Dream
+Land, Super Paper Mario, Donkey Kong Country Returns, Excite Truck, Mario Party 9, Super Mario
+All-Stars 25th Anniversary) the "Wii Remote sideways", and every other game the "Wii Remote and
+Nunchuk". The engine passes that device to the core from the launch config (before issue 1511 it
+was read only from remap files, so the core always ran the Wii Remote held upright, and a sideways
+game saw the D-pad turned by 90°). The touch skin has the six buttons on the Mega Drive six-button
+skin's places, with no shoulder buttons: the large row A, 1, 2, the small row B, C, Z, and −, HOME,
++ and SHAKE in the middle; each presses its own Wii button on every controller (C and Z nothing
+without the Nunchuk). The runner has no Android device and no Wii game may be used, so these are
+`MANUAL`; the device choice and the binds are covered by `./gradlew testDebugUnitTest --no-daemon`
+in `openemux-android` (`WiiControllerTest.kt`, `ConsoleOptionsTest.kt`,
+`OpenEmuxSkinLayoutsTest.kt`).
+
+### RT-2994 — A sideways Wii game reads the D-pad the way it is pressed, on touch and on a gamepad
+- **Area:** Android — Nintendo Wii controls
+- **Mode:** MANUAL
+- **Preconditions:** A Wii game of the player's own that is played sideways (for example New Super
+  Mario Bros. Wii) in the Wii folder; Settings › Consoles › Nintendo Wii › "Controller" on
+  "Automatic"; a gamepad (or the emulator's virtual one) for steps 3–4.
+- **Steps:**
+  1. Start the game on the touch skin; in a level, press Up, Down, Left and Right on the on-screen D-pad.
+  2. Press 1 and 2 on the skin, then A, then + and −.
+  3. Connect the gamepad, start the game again on the gamepad layout; press Up, Down, Left, Right.
+  4. Press the gamepad's A and B buttons (the RetroPad's A and B).
+- **Expected:** 1 and 3: Up looks up / climbs, Down crouches, Left and Right walk left and right
+  (pressed = what the game does, for all four directions). 2: 1 runs, 2 jumps, A does what the
+  game's A does, + pauses. 4: B runs (Wii 1) and A jumps (Wii 2).
+- **Check:** human only; `WiiControllerTest.automaticPlaysTheSidewaysGamesSidewaysAndTheRestWithTheNunchuk`,
+  `OpenEmuxSkinLayoutsTest.theWiiButtonsPressWhatTheirLabelsSayOnEveryRemote`.
+
+### RT-2995 — Any other Wii game plays with the Wii Remote and Nunchuk, D-pad upright
+- **Area:** Android — Nintendo Wii controls
+- **Mode:** MANUAL
+- **Preconditions:** A Wii game of the player's own that uses the Nunchuk (for example Mario Kart Wii
+  or a 3D platformer) in the Wii folder; "Controller" on "Automatic".
+- **Steps:**
+  1. Start the game on the touch skin; move with the stick; press A, B, C, Z, 1, 2, +, − and HOME.
+  2. In a menu that the D-pad moves through, press Up, Down, Left and Right.
+- **Expected:** 1: the stick is the Nunchuk's; each button does what that Wii button does in the
+  game (A its main action, Z and C the Nunchuk's, + pauses, HOME opens the HOME menu). 2: the
+  selection moves in the direction pressed.
+- **Check:** human only; `ConsoleOptionsTest.theWiiControllerIsAPortDeviceAutomaticByDefault`.
+
+### RT-2996 — A controller picked by hand is kept, and the skin's labels still tell the truth
+- **Area:** Android — Nintendo Wii controls
+- **Mode:** MANUAL
+- **Preconditions:** The games of RT-2994 and RT-2995.
+- **Steps:**
+  1. Settings › Consoles › Nintendo Wii › "Controller": read the choices; pick "Wii Remote and Nunchuk".
+  2. Start the sideways game of RT-2994; press Up and Right on the D-pad.
+  3. Pick "Wii Remote sideways"; start the Nunchuk game of RT-2995; press C and Z, then 1 and 2.
+  4. Pick "Automatic" again.
+- **Expected:** 1: "Automatic" (selected), "Wii Remote and Nunchuk", "Wii Remote sideways",
+  "Wii Remote", "Classic Controller", and a description saying what Automatic does. 2: the game sees
+  the remote upright (Up moves left), as picked. 3: C and Z do nothing; 1 and 2 do what the
+  remote's 1 and 2 do. 4: RT-2994 plays as before.
+- **Check:** human only; `ConsoleOptionsTest.theWiiDeviceIsResolvedOnlyForTheWiiOnDolphin`.
+
+### RT-2997 — The Wii skin has the Mega Drive's six places and no shoulder buttons
+- **Area:** Android — Nintendo Wii controls
+- **Mode:** MANUAL
+- **Preconditions:** Any file in the Wii folder (a synthetic `.wbfs` of a few bytes is enough: the
+  skin shows before the game fails to start).
+- **Steps:**
+  1. Open the skin picker for the Wii (Settings › Consoles › Nintendo Wii › skin); look at White,
+     Black, Red, Blue and Dark, in portrait and landscape.
+  2. Compare with the Mega Drive skin in the same orientation.
+- **Expected:** On every colour and orientation: the large row of three reads A, 1, 2 from left to
+  right, the small row above it B, C, Z, at the same places and sizes as the Mega Drive's A, B, C /
+  X, Y, Z; nothing on the shoulders; −, HOME, + and SHAKE among the middle keys; the Nunchuk stick
+  over the D-pad on the left.
+- **Check:** human only; `OpenEmuxSkinLayoutsTest.theDrawnWiiSkinFollowsTheRemoteToo`,
+  `SkinAssetPlanTest`.
+
+### RT-2998 — The port device a console asks for now reaches its core
+- **Area:** Android — Gameplay
+- **Mode:** MANUAL
+- **Preconditions:** Games of the player's own for PlayStation (an analog game), Mega Drive (a
+  six-button game, on Genesis Plus GX) and Atari 5200.
+- **Steps:**
+  1. Play the PlayStation game with the left stick on the skin.
+  2. Play the Mega Drive game; press X, Y and Z.
+  3. Play the Atari 5200 game; press both fire buttons.
+- **Expected:** 1: the stick moves the character (the core sees a DualShock). 2: X, Y and Z do what
+  the game's six-button actions are. 3: both fires answer as on the 5200 joystick.
+- **Check:** human only (the engine reads `input_libretro_device_pN` from the launch config,
+  `configuration.c`).
