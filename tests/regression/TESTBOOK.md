@@ -33157,22 +33157,31 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 `openemux-android` (`WiiControllerTest.kt`, `WiiControllerPicksTest.kt`, `WiiControllerKeyTest.kt`,
 `ConsoleOptionsTest.kt`, `PauseTilesTest.kt`, `BundledSkinsTest.kt`).
 
-### RT-2999 — The Controller button sits beside the menu key, on Wii games only
+### RT-2999 — The Controller button sits under the menu key, on Wii games only
 - **Area:** Android — Wii controller in game
 - **Mode:** MANUAL
 - **Preconditions:** A Wii game of the player's own in the Wii folder; a game of another console;
   no gamepad connected.
 - **Steps:**
-  1. Start the Wii game for the first time since installing this version; look at the skin's top.
+  1. Start the Wii game for the first time since installing this version; look at the skin's menu
+     key (the three bars).
   2. Turn the phone to landscape; look again.
-  3. Pause, turn "Touch controls" off, resume; then on again.
-  4. Start the game of the other console.
-- **Expected:** 1: a round button with a Wii Remote drawn on it, next to the skin's menu key, as
-  large as the key (never smaller than a fingertip); a toast once: "New: Controller. Pick the Wii
-  controller this game uses, and see how it is held." (not on later starts). 2: the button follows
-  the menu key to its new place, inside the screen. 3: gone while the touch controls are off, back
-  with them. 4: no Controller button.
-- **Check:** human only; `WiiControllerKeyTest`.
+  3. Open the Controller page and pick, one after the other, "Wii Remote, sideways", "Wii Remote",
+     "Classic Controller" and "GameCube controller", resuming each time and looking at the key in
+     portrait and in landscape; then switch the skin to another of the Wii's colours (Settings ›
+     Consoles › Nintendo Wii) and look again.
+  4. Pause, turn "Touch controls" off, resume; then on again.
+  5. Start the game of the other console.
+- **Expected:** 1: right under the menu key, a key of the same size, shape and colours with a Wii
+  Remote drawn on it, aligned with it, covering nothing (in portrait the shoulder keys, ZL
+  included, stay clear); a toast once: "New: Controller. Pick the Wii controller this game uses,
+  and see how it is held." (not on later starts). 2: the key is under the menu key in the left
+  column, the stick or D-pad below it, nothing covered and nothing half outside the skin. 3: the
+  same in every controller and colour, the GameCube controller's skin included; tapping the key
+  opens the Controller page. 4: gone while the touch controls are off, back with them. 5: no
+  Controller key.
+- **Check:** human only; `WiiControllerKeyTest`; the skin build's check that the key covers no
+  control (`tools/skins/build.py`, `check_fit`).
 
 ### RT-3000 — The button opens the Controller page; the pause sheet has its tile
 - **Area:** Android — Wii controller in game
@@ -33254,3 +33263,17 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   example "Controle", "Automático (recomendado)", "Na tela", "Num Wii de verdade", "Continuar"). 3:
   the side panel, the game visible beside it.
 - **Check:** human only; the lookbook's `wii-controller` images (`WiiLookbookTest`).
+
+### RT-3005 — The upright Wii Remote's A, B, 1 and 2 sit where the Classic Controller's face buttons are
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** The Wii game of RT-2999, phone in portrait.
+- **Steps:**
+  1. Open the Controller page; pick "Classic Controller"; resume; note where a, b, x and y are.
+  2. Open the page again; pick "Wii Remote" (upright); resume; look at the keys; turn to landscape.
+  3. Press A, B, 1 and 2 in the game.
+- **Expected:** 1: a, b, x and y in a diamond on the right. 2: A in a's place (right), B in b's
+  (bottom), 1 in y's (left) and 2 in x's (top), the same size and spacing as the Classic
+  Controller's; the D-pad, −, HOME, + and SHAKE where they were; the same in landscape. 3: each
+  does what that Wii Remote button does in the game.
+- **Check:** human only; `OwnFormatBundledSkinsTest.everyWiiControllerPackagePressesWhatThatControllerReads`.
