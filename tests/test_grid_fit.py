@@ -748,12 +748,21 @@ class AllGamesTests(_FitCase):
         grids = [grids.get(console) for console in ("SFC", "FC", "PS")]
         self.assertTrue(all(g is not None for g in grids))
         # The sections below the window sleep until scrolled to: they are
-        # sized when the page measures them, so they wake at their size.
-        self.assertTrue(self.pump_until(
-            lambda: all(g.get_width() > 0 and g._refit_source is None and g._siblings_source is None
-                        and g._cap_source is None and g._measure_source is None for g in grids)
-            and any(g._column_state is not None for g in grids)
-        ))
+        # sized when the page measures them, so they wake at their size. The
+        # height cap settles over a few layouts (the cells are measured once
+        # the cards are bound), so wait for the page to agree, not for a
+        # number of turns: a slow machine needs more of them.
+        def settled():
+            if not all(g.get_width() > 0 and g._refit_source is None and g._siblings_source is None
+                       and g._cap_source is None and g._measure_source is None for g in grids):
+                return False
+            if not any(g._column_state is not None for g in grids) or RomGrid._fit_viewport is None:
+                return False
+            return all(
+                g._growth == g._growth_for(RomGrid._fit_viewport - 2 * g._margin)[1] for g in grids
+            )
+
+        self.assertTrue(self.pump_until(settled, timeout=15.0))
         self.pump()
         viewport = RomGrid._fit_viewport
         self.assertIsNotNone(viewport)
