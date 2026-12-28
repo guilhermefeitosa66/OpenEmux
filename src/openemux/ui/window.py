@@ -823,9 +823,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """
         if self._core_job_running:
             return False
-        if is_running_in_flatpak():
-            return False
-        sweep_owed = self.config_manager.deferred_assets_pending()
+        # Inside Flatpak only the system files a core reads (issue 1513): the
+        # RetroArch Flatpak brings its cores, not those.
+        sweep_owed = not is_running_in_flatpak() and self.config_manager.deferred_assets_pending()
         if (
             not sweep_owed
             and not menu_assets_owed(self.config_manager)

@@ -89,6 +89,13 @@ finish-args:
   # it: Flatpak blacklists ~/.var/app from other apps' sandboxes, so without
   # this explicit grant no core is ever found (issue #179).
   - --filesystem=~/.var/app/org.libretro.RetroArch:ro
+  # ...and write its system folder, the one place RetroArch's cores read
+  # their own data files from: a launch puts the core system files OpenEmux
+  # downloaded there (Dolphin's Sys, without which a Wii or GameCube game
+  # stops on "codehandler.bin missing"; PPSSPP's) and the GameCube IPL
+  # (issues 1163, 1359, 1513). The RetroArch Flatpak brings neither. Nothing
+  # else of RetroArch's folder becomes writable.
+  - --filesystem=~/.var/app/org.libretro.RetroArch/config/retroarch/system:create
   # "Add to Steam" for the Steam Flatpak (issue 1164): its shortcuts.vdf and
   # grid images live under ~/.var/app, which --filesystem=home does not cover.
   # Read-write, and only Steam's own data folder.

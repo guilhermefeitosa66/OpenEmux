@@ -7,7 +7,7 @@ from pathlib import Path
 import logging
 
 from openemux.core import bezels, cheats, core_options, gc_ipl, hw_driver, overlay_bar, retroachievements
-from openemux.core import rom_patches, system_packs, wii_controllers
+from openemux.core import port_remap, rom_patches, system_packs, wii_controllers
 from openemux.core.appimage_env import host_env
 from openemux.core.arcade import is_arcade
 from openemux.core.audio_driver import resolve_audio_driver
@@ -802,6 +802,8 @@ class RetroArchLauncher:
         table gives the disc's game id (``wii_controllers``). A remote held
         the other way from the game's has its D-pad turned in the binds this
         launch writes, so the keyboard and every pad press what they show.
+        The devices also go into the remap file RetroArch reads them from
+        (``port_remap``).
         """
         if resolve_system_id(console) != "WII":
             return {}
@@ -818,6 +820,13 @@ class RetroArchLauncher:
                 result[f"input_libretro_device_p{player}"] = f'"{device}"'
                 # Players 2-4 hold the same remote, so theirs turns too.
                 result.update(wii_controllers.turned_dpad(overrides, turn, player=player))
+        # RetroArch reads the devices above from a remap file only: without
+        # it dolphin keeps the upright remote whatever is written here.
+        result.update(
+            port_remap.write(
+                self.config_manager.get_runtime_dir(), wii_controllers.LIBRARY_NAME, result
+            )
+        )
         return result
 
     def _asset_overrides(self, launch_prefix=None):

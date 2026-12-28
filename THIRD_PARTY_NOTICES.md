@@ -80,6 +80,14 @@ The pictures of every ready-made theme are OpenEmux's own (see
   RetroArch Buildbot (https://buildbot.libretro.com/) into the user's own
   configuration directory. OpenEmux does not redistribute cores in this
   repository. Each core is governed by its individual license.
+- **Core system files:** the data files some cores read from RetroArch's
+  system folder are downloaded the same way, from
+  `https://buildbot.libretro.com/assets/system/<name>.zip`, and copied
+  there at launch: PPSSPP's `PPSSPP/` (issue 1359, PPSSPP's own assets,
+  GPLv2+) and Dolphin's `dolphin-emu/Sys/` (issue 1513, Dolphin's own data,
+  GPLv2+, its fonts under the licences in `Sys/GC/font-licenses.txt`). No
+  console BIOS or firmware is among them, and OpenEmux does not redistribute
+  them.
 
 ## libretro-database (cheat codes and arcade set names)
 

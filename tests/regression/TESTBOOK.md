@@ -502,8 +502,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   (issue 1359) and kept its `PPSSPP/` folder whole: `compat.ini`, `ppge_atlas.zim`, `flash0/`,
   `lang/`, `shaders/` and an `.openemux-pack` marker holding a 64-character SHA-256. The cache holds
   no `PPSSPP.zip` and there is no `PPSSPP.part` folder. If the download fails, the sweep stays owed
-  and the retry banner appears, as for the cores. Inside Flatpak, or with the updater off, nothing
-  is downloaded.
+  and the retry banner appears, as for the cores. With the updater off nothing is downloaded. Inside
+  Flatpak the system files are downloaded too, the cores are not (issue 1513).
 - **Check:** `ls "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/compat.ini" "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/ppge_atlas.zim"`
   succeeds and `wc -c < "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/.openemux-pack"` prints
   `65`; suite files `tests/test_retroarch_buildbot_updater.py` (`TheSystemPacksTests`),
@@ -33408,10 +33408,13 @@ Android only (issue 1519).
   2. Pick "Wii Remote" (upright) and launch the sideways game; pick "Wii Remote, sideways" and launch
      an upright game.
 - **Expected:** 1: the RetroArch override sets port 1 to "WiiMote (sideways)", "WiiMote + Classic
-  Controller" and "WiiMote + Nunchuk" respectively. 2: the picked controller is used, and the
+  Controller" and "WiiMote + Nunchuk" respectively, and the same device is written to
+  `runtime/remaps/dolphin-emu/dolphin-emu.rmp`, with `input_remapping_directory` pointing there
+  (RetroArch reads a port's device from a remap file only). 2: the picked controller is used, and the
   D-pad binds are turned a quarter (upright remote in a sideways game) or three quarters (sideways
   remote in an upright game) so Up still goes up; a game held the way it expects is not turned.
-- **Check:** suite file `tests/test_wii.py` (`TheControllerTableTests`, `TheLaunchTests`).
+- **Check:** suite files `tests/test_wii.py` (`TheControllerTableTests`, `TheLaunchTests`),
+  `tests/test_port_remap.py`.
 
 ### RT-3012 — A Wii game played with the controller Automatic picks
 - **Area:** Nintendo Wii
@@ -33461,3 +33464,60 @@ Android only (issue 1519).
   with OpenEmux from the file manager; `.min` files do not (the extension is too common).
 - **Check:** suite files `tests/test_wii.py` (`TheRulesOfTheConsoleTests`),
   `tests/test_pokemini.py`, `tests/test_file_types.py`.
+
+### RT-3015 — The Wii D-pad goes the way it is pressed on the keyboard and on a pad, with every controller
+- **Area:** Nintendo Wii
+- **Mode:** MANUAL
+- **Preconditions:** dolphin installed; New Super Mario Bros. Wii and an upright Wii game (for example
+  Wii Play) of the player's own; a gamepad. Run it on a native package and on the Flatpak.
+- **Steps:**
+  1. With "Controller type" on "Automatic", start New Super Mario Bros. Wii and walk with the
+     keyboard arrows (Up, Down, Left, Right), then with the gamepad's D-pad.
+  2. Quit. Repeat step 1 with "Controller type" on each of "WiiMote (sideways)", "WiiMote
+     (upright)", "WiiMote + Nunchuk" and "WiiMote + Classic Controller".
+  3. Start the upright game with "Automatic" and with "WiiMote (sideways)"; press the four
+     directions.
+  4. Set "Controller type" back to "Automatic".
+- **Expected:** In every run each direction moves the way it is pressed: Up up, Down down, Left
+  left, Right right, on the keyboard and on the pad (never Up = Left). The game does not ask for an
+  accessory it does not use, except with a controller it does not support (the Classic Controller in
+  New Super Mario Bros. Wii, which the game refuses, as on a real Wii).
+- **Check:** human only; while a game runs, `cat ~/.openemux/runtime/remaps/dolphin-emu/dolphin-emu.rmp`
+  names the device of the chosen controller (`513` sideways, `1` upright, `769` Nunchuk, `1025`
+  Classic, `1537` GameCube).
+
+### RT-3016 — Dolphin's system files come down with the other system files
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** A **throwaway** `HOME` that has just finished a first boot with network
+  (`devbox-app start --first-boot`).
+- **Steps:**
+  1. Wait for the "Downloading the remaining cores" banner to go away.
+  2. List `~/.openemux/runtime/system-packs/Dolphin`.
+- **Expected:** The sweep fetched the buildbot's `assets/system/Dolphin.zip` and kept its
+  `dolphin-emu/` folder: `Sys/codehandler.bin`, `Sys/GC/`, `Sys/Wii/`, `Sys/GameSettings/` and an
+  `.openemux-pack` marker. An install from before gets them at the next start, and a core update
+  that replaces dolphin fetches them again. With the updater off nothing is downloaded.
+- **Check:** `ls "$DEVBOX_HOME/.openemux/runtime/system-packs/Dolphin/Sys/codehandler.bin"` succeeds and
+  `wc -c < "$DEVBOX_HOME/.openemux/runtime/system-packs/Dolphin/.openemux-pack"` prints `65`; suite
+  files `tests/test_retroarch_buildbot_updater.py` (`TheSystemPacksTests`,
+  `UpdatingTheInstalledCoresTests`), `tests/test_first_boot.py`, `tests/test_system_packs.py`.
+
+### RT-3017 — A Wii or GameCube game starts with no "codehandler.bin missing!" message
+- **Area:** Nintendo Wii, Nintendo GameCube
+- **Mode:** MANUAL
+- **Preconditions:** dolphin installed; a Wii game and a GameCube game of the player's own; no
+  `dolphin-emu` folder in RetroArch's system folder (move it aside to simulate a new install). Run it
+  on a native package and on the Flatpak.
+- **Steps:**
+  1. Start the Wii game, play a few seconds, quit.
+  2. Start the GameCube game, play a few seconds, quit.
+  3. List RetroArch's system folder (`~/.config/retroarch/system`; for the RetroArch Flatpak
+     `~/.var/app/org.libretro.RetroArch/config/retroarch/system`).
+- **Expected:** 1, 2: each game starts with no RetroArch message about missing core files and
+  nothing to install from RetroArch's Online Updater. 3: it holds `dolphin-emu/Sys/codehandler.bin`
+  and an `.openemux-pack` marker in `dolphin-emu/`. A GameCube IPL imported on the BIOS page still
+  boots (its copies sit beside the pack's files), and a `dolphin-emu` folder the player made, with
+  `Sys/codehandler.bin`, is left as it was.
+- **Check:** human only; `ls ~/.config/retroarch/system/dolphin-emu/Sys/codehandler.bin`; suite files
+  `tests/test_system_packs.py` (`PlacingDolphinsPackTests`), `tests/test_runtime_override_pieces.py`.

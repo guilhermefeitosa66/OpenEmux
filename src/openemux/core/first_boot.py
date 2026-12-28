@@ -301,7 +301,7 @@ class FirstBootBootstrapper:
                 on_progress=on_progress, cancel_event=cancel_event
             )
         cancelled = cancelled or bool(assets_summary.get("cancelled"))
-        if cancelled or not system_packs.packs_apply():
+        if cancelled:
             packs_summary = {"total": 0, "downloaded": 0, "failed": 0, "failures": []}
         else:
             # The system files a core reads beside it: PPSSPP's (issue 1359).
@@ -358,7 +358,7 @@ class FirstBootBootstrapper:
             )
         packs_summary = empty
         cancelled = bool(assets_summary.get("cancelled"))
-        if system_packs.packs_apply() and not cancelled:
+        if not cancelled:
             packs_summary = self.updater.download_system_packs_if_missing(
                 on_progress=on_progress, cancel_event=cancel_event
             )
@@ -374,7 +374,7 @@ class FirstBootBootstrapper:
         """Fetch the system files ``core_filename`` reads, for a launch (issue 1359).
 
         ``"ready"`` when there is nothing to fetch (no pack for this console
-        and core, the pack already here, inside Flatpak, the updater off, a
+        and core, the pack already here, the updater off, a
         launch's try that failed minutes ago) or it just came down,
         ``"cancelled"`` when the event was set, ``"failed"`` otherwise: the
         launch goes on either way, without them. One try, no retries: the
