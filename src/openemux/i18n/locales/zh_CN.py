@@ -925,7 +925,7 @@ TRANSLATIONS = {
     "input.controller_type.title": "手柄类型",
     "input.controller_type.subtitle": "告诉被模拟主机接入的是什么。PlayStation 默认以数字手柄启动，因此需要摇杆的游戏要选 DualShock。",
     "input.controller_type.core_default": "内核默认",
-    "input.controller_type.automatic": "自动（推荐）",
+    "input.controller_type.automatic": "自动",
     "input.controller_type.subtitle.wii": "自动会为每个游戏选择它所用的手柄。图中是 Wii 遥控器和双节棍。",
     "input.dpad_analog.title": "十字键同时控制摇杆",
     "input.dpad_analog.subtitle": "适用于只读取摇杆的游戏。同一次按下会同时触发两者——RetroArch 无法在游戏运行时切换。",

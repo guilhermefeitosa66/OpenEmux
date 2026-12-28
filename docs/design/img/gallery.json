@@ -2112,6 +2112,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/shelf-pokemini.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf-pokemini",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/shelf-ps2.webp": {
    "generator": "gallery",
    "scene": "big-picture/shelf-ps2",
@@ -2123,6 +2130,13 @@
    "generator": "gallery",
    "scene": "big-picture/shelf-trophies",
    "state": "Trophy Case focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/shelf-wii.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf-wii",
+   "state": "focus",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -2273,6 +2287,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/cartridge-grid-pokemini.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-pokemini",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cartridge-grid-pokemini.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-pokemini",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/cartridge-grid-ps2.light.webp": {
    "generator": "gallery",
    "scene": "desktop/cartridge-grid-ps2",
@@ -2283,6 +2311,20 @@
   "desktop/cartridge-grid-ps2.webp": {
    "generator": "gallery",
    "scene": "desktop/cartridge-grid-ps2",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/cartridge-grid-wii.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-wii",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cartridge-grid-wii.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-wii",
    "state": "default",
    "surface": "desktop",
    "theme": "dark"
@@ -2630,6 +2672,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/prefs-bios-pokemini.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-bios-pokemini",
+   "state": "optional",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-bios-pokemini.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-bios-pokemini",
+   "state": "optional",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/prefs-bios-ps2.light.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-bios-ps2",
@@ -2672,6 +2728,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/prefs-input-pokemini.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-pokemini",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-input-pokemini.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-pokemini",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/prefs-input-ps2.light.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-input-ps2",
@@ -2682,6 +2752,20 @@
   "desktop/prefs-input-ps2.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-input-ps2",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/prefs-input-wii.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-wii",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-input-wii.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-wii",
    "state": "default",
    "surface": "desktop",
    "theme": "dark"

@@ -1265,6 +1265,18 @@ class TheControllerTypeRowTests(_PreferencesCase):
         self.assertTrue(self.prefs._controller_type_row.get_visible())
         self.assertIsNone(self.prefs._controller_type_ids[0])
 
+    def test_the_wii_offers_automatic_first(self):
+        # Issue 1513: the Wii's "no choice" is Automatic, with its own subtitle.
+        self.prefs.select_input_console("WII")
+        row = self.prefs._controller_type_row
+        self.assertTrue(row.get_visible())
+        self.assertEqual(self.prefs._controller_type_ids, [None, 769, 513, 1, 1025, 1537])
+        self.assertEqual(row.get_model().get_string(0), self.prefs.t("input.controller_type.automatic"))
+        self.assertEqual(row.get_subtitle(), self.prefs.t("input.controller_type.subtitle.wii"))
+        self.prefs.select_input_console("PS")
+        self.assertEqual(row.get_model().get_string(0), self.prefs.t("input.controller_type.core_default"))
+        self.assertEqual(row.get_subtitle(), self.prefs.t("input.controller_type.subtitle"))
+
     def test_choosing_a_type_is_stored(self):
         console_id = self._console_with_types()
         if console_id is None:

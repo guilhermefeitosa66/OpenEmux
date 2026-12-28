@@ -32437,9 +32437,9 @@ shelf order is kept, and the settings never follow it. The Android side is RT-26
   4. Open Big Picture → Settings: read the console entries and the "BIOS" list; open the Import
      page and Settings → Controllers.
 - **Expected:** Every list is grouped by maker (issue 1420): Nintendo (NES, Famicom Disk System,
-  SNES, Nintendo 64, GameCube, Game Boy, Virtual Boy, Game Boy Color, Game Boy Advance, Nintendo
-  DS, Nintendo 3DS), Sega (SG-1000, Master System, Mega Drive, Mega-CD, 32X, Saturn, Dreamcast,
-  Game Gear), Sony (PlayStation, PSP), Arcade, NEC (PC Engine, PC Engine CD), SNK (Neo Geo
+  SNES, Nintendo 64, GameCube, Wii, Game Boy, Virtual Boy, Game Boy Color, Game Boy Advance,
+  Pokémon Mini, Nintendo DS, Nintendo 3DS), Sega (SG-1000, Master System, Mega Drive, Mega-CD, 32X,
+  Saturn, Dreamcast, Game Gear), Sony (PlayStation, PlayStation 2, PSP), Arcade, NEC (PC Engine, PC Engine CD), SNK (Neo Geo
   Pocket), Bandai (WonderSwan), Atari (2600, 5200, 7800, Lynx), then Odyssey², Intellivision,
   ColecoVision and Vectrex. A list that only shows some consoles keeps that relative order. Step 2
   changes the sidebar only: the settings stay in the canonical order. In step 3 the order comes
@@ -33297,3 +33297,166 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   are unchanged: each still does what its label says.
 - **Check:** human only; `WiiControllerTest.theDpadTurnsWhenTheRemoteIsHeldTheOtherWayFromTheGames`,
   `WiiControllerTest.theTableSaysWhichWayAGameReadsTheRemoteAlone`.
+
+## Desktop — Nintendo Wii and Pokémon Mini (issue 1513)
+
+The desktop plays the two consoles the Android app already had: the Wii through dolphin and the
+Pokémon Mini through PokeMini. A Wii disc and a GameCube disc share the `.iso`, `.rvz`, `.wia` and
+`.ciso` extensions; the disc header says which console a file belongs to. The Wii's "Controller
+type" starts on "Automatic", which picks the controller each game is played with from
+`src/openemux/data/wii/controllers.txt` (the Android app's table) and turns the D-pad when the
+remote is held the other way from the game's. Choosing and switching the controller in game is
+Android only (issue 1519).
+
+### RT-3007 — The Wii and the Pokémon Mini are consoles, with their icons, folders and cores
+- **Area:** Nintendo Wii, Pokémon Mini
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Look at the console list in the sidebar, and at "Settings" → "Cores".
+- **Expected:** "Nintendo Wii" comes right after "Nintendo GameCube", and "Pokémon Mini" right after
+  "Game Boy Advance", each with an icon of its own (no logo). The Wii plays with dolphin, the
+  Pokémon Mini with PokeMini. The Wii's games are `.wbfs`, `.iso`, `.rvz`, `.wia` and `.ciso`, the
+  Pokémon Mini's `.min`; folders named `WII`, "Wii" and "Nintendo Wii" are the Wii's, `POKEMINI`,
+  "Pokemon Mini" and "Nintendo Pokemon Mini" the Pokémon Mini's.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core.systems import SYSTEM_IDS, get_system, get_runtime_core_candidates
+  from openemux.core.library_layout import console_for_folder_name
+  from openemux.ui.console_icons import CONSOLE_ICON_FILES
+  wii, mini = get_system('WII'), get_system('POKEMINI')
+  assert wii['extensions'] == ['.wbfs', '.iso', '.rvz', '.wia', '.ciso'], wii['extensions']
+  assert mini['extensions'] == ['.min'], mini['extensions']
+  assert SYSTEM_IDS[SYSTEM_IDS.index('GC') + 1] == 'WII'
+  assert SYSTEM_IDS[SYSTEM_IDS.index('GBA') + 1] == 'POKEMINI'
+  assert get_runtime_core_candidates('WII')[0] == 'dolphin_libretro.so'
+  assert get_runtime_core_candidates('POKEMINI')[0] == 'pokemini_libretro.so'
+  for name in ('WII', 'Wii', 'Nintendo Wii'):
+      assert console_for_folder_name(name) == 'WII', name
+  for name in ('POKEMINI', 'Pokemon Mini', 'Nintendo Pokemon Mini'):
+      assert console_for_folder_name(name) == 'POKEMINI', name
+  assert 'WII' in CONSOLE_ICON_FILES and 'POKEMINI' in CONSOLE_ICON_FILES
+  print('RT-3007 OK')"
+  ```
+
+### RT-3008 — A Wii disc goes to the Wii and a GameCube disc to the GameCube, whatever the extension
+- **Area:** Nintendo Wii
+- **Mode:** AUTO-SUITE
+- **Preconditions:** synthetic files only: the suite writes a few bytes with a Wii or a GameCube disc
+  header (plain image, RVZ/WIA, WBFS and CISO containers).
+- **Steps:**
+  1. Import a loose `.iso`, `.rvz`, `.wia` and `.ciso` of each console with "Import ROMs".
+  2. Import a `.wbfs`, and a file whose header is neither (or too short to read).
+- **Expected:** 1: each Wii disc lands under "Nintendo Wii" and each GameCube disc under "Nintendo
+  GameCube", without asking. 2: the `.wbfs` goes to the Wii; a file the header does not decide
+  offers "Nintendo GameCube" first and "Nintendo Wii" second (a `.iso`: also the other disc
+  consoles).
+- **Check:** suite file `tests/test_wii.py` (`TheDiscHeaderTests`, `TheImportTests`).
+
+### RT-3009 — Wii games show as keep cases with their cover; Pokémon Mini games as cartridges with a label
+- **Area:** Nintendo Wii, Pokémon Mini
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with the lookbook's `desktop/cartridge-grid-wii` and
+  `desktop/cartridge-grid-pokemini` scenes (empty files with made-up covers and labels), English.
+- **Steps:**
+  1. Select "Nintendo Wii" in the sidebar and switch to the cartridge view; right-click a game.
+  2. Select "Pokémon Mini" and switch to the cartridge view; right-click a game.
+  3. Open Big Picture and look at the shelf.
+- **Expected:** 1: each game is a keep case with no logo, its box art in the window; the menu
+  offers a cover, not a label, and "Cartridge color" (with "Clear") changes the case. 2: each game
+  is a small square cartridge with its label in the window and grooves below; the menu offers a
+  label. 3: a blue "Wii / Nintendo Wii" card and a dark blue "MINI / Pokémon Mini" card, each with
+  the console's icon and its game count.
+- **Check:** one `make devbox-shot` per step; the lookbook images
+  `docs/design/img/desktop/cartridge-grid-wii.webp`, `cartridge-grid-pokemini.webp` and
+  `big-picture/shelf-wii.webp`, `shelf-pokemini.webp`; suite files `tests/test_wii.py`,
+  `tests/test_pokemini.py`, `tests/test_cartridge_render.py`.
+- **Restore:** delete the files and put the colors back.
+
+### RT-3010 — The Wii's controller type starts on Automatic, and the drawings of both consoles
+- **Area:** Settings — Input
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on the demo library, English, no Wii profile saved yet.
+- **Steps:**
+  1. Open Settings → "Input", pick "Nintendo Wii"; read "Controller type" and open its list.
+  2. Scroll to the controller drawing.
+  3. Pick "Pokémon Mini"; read "Controller type" and scroll to the drawing.
+  4. Open Big Picture → Settings → Controllers → "Nintendo Wii"; read "Controller type".
+- **Expected:** 1: "Controller type" shows "Automatic", with the subtitle "Automatic gives each game
+  the controller it is played with. The picture shows the Wii Remote and Nunchuk."; the list is
+  "Automatic", then the core's names: "WiiMote + Nunchuk", "WiiMote (sideways)", "WiiMote
+  (upright)", "WiiMote + Classic Controller" and "GameCube Controller". 2: the Wii
+  Remote and Nunchuk drawing, with the stick, the D-pad, A, B, C, Z, 1, 2 and four keys along the
+  bottom (−, HOME, + and SHAKE when clicked);
+  no key under the menu key. 3: the Pokémon Mini has no "Controller type" row; its
+  drawing has the D-pad, A, B, C and two keys along the bottom (POWER and SHAKE). 4: the same "Automatic" and subtitle
+  as step 1.
+- **Check:** one `make devbox-shot` per step; the lookbook images `desktop/prefs-input-wii.webp`
+  and `desktop/prefs-input-pokemini.webp`; suite files `tests/test_preferences.py`
+  (`TheControllerTypeRowTests.test_the_wii_offers_automatic_first`),
+  `tests/test_bigpicture_input.py` (`test_the_wii_offers_automatic_first`),
+  `tests/test_controller_layouts.py`.
+
+### RT-3011 — Automatic gives each Wii game its controller, with the D-pad turned to match
+- **Area:** Nintendo Wii
+- **Mode:** AUTO-SUITE
+- **Preconditions:** synthetic disc headers carrying game ids from `controllers.txt`.
+- **Steps:**
+  1. Launch a game the table plays sideways, one it plays with the Classic Controller, and one it
+     does not list, with "Controller type" on "Automatic".
+  2. Pick "Wii Remote" (upright) and launch the sideways game; pick "Wii Remote, sideways" and launch
+     an upright game.
+- **Expected:** 1: the RetroArch override sets port 1 to "WiiMote (sideways)", "WiiMote + Classic
+  Controller" and "WiiMote + Nunchuk" respectively. 2: the picked controller is used, and the
+  D-pad binds are turned a quarter (upright remote in a sideways game) or three quarters (sideways
+  remote in an upright game) so Up still goes up; a game held the way it expects is not turned.
+- **Check:** suite file `tests/test_wii.py` (`TheControllerTableTests`, `TheLaunchTests`).
+
+### RT-3012 — A Wii game played with the controller Automatic picks
+- **Area:** Nintendo Wii
+- **Mode:** MANUAL
+- **Preconditions:** dolphin installed; two Wii games of the player's own: one played with the remote
+  on its side (for example Kirby's Return to Dream Land) and one with the Nunchuk (for example
+  Super Mario Galaxy); a gamepad with two sticks.
+- **Steps:**
+  1. With "Controller type" on "Automatic", start the sideways game; press the four D-pad
+     directions and the face buttons.
+  2. Quit; set "Controller type" to "Wii Remote"; start the sideways game again and press the D-pad.
+  3. Start the Nunchuk game; move the left stick, then the right stick to aim the pointer.
+  4. In "Settings" → "Cores" → dolphin, set "Wii Remote pointer" to "Mouse"; start the Nunchuk game
+     and move the mouse.
+  5. Set the option back to "Right stick", and "Controller type" back to "Automatic".
+- **Expected:** 1: the game plays as on its box, the D-pad goes the way pressed. 2: the D-pad still
+  goes the way pressed (turned for the upright remote). 3: the left stick moves the character, the
+  right stick moves the pointer on screen. 4: the mouse moves the pointer. 5: back as before.
+- **Check:** human only.
+
+### RT-3013 — The Pokémon Mini's BIOS is optional, and a game plays without it
+- **Area:** Pokémon Mini
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app, an empty `Game.min` in `POKEMINI/`, no `bios.min` in the BIOS
+  folder, English.
+- **Steps:**
+  1. Look at "Pokémon Mini" in the sidebar and at its page.
+  2. Open Settings → "BIOS" and open the "POKEMINI — Pokémon Mini" row.
+- **Expected:** 1: no warning icon and no BIOS banner. 2: the row names `bios.min` as optional, with
+  the folder; nothing links anywhere or explains how to get one. With a game of the player's own,
+  PokeMini starts it with its own free BIOS.
+- **Check:** `make devbox-shot` per step; the lookbook image `desktop/prefs-bios-pokemini.webp`;
+  suite file `tests/test_pokemini.py` (`TheRulesOfTheConsoleTests`).
+
+### RT-3014 — The Wii's and the Pokémon Mini's rules follow the other consoles'
+- **Area:** Nintendo Wii, Pokémon Mini
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Look at what each console offers: cheats, RetroAchievements, the handheld shaders, rewind,
+     cover art, ScreenScraper, archives on import and the save folders.
+- **Expected:** Neither offers cheats. The Pokémon Mini has RetroAchievements (console 24) and the
+  handheld shaders; the Wii has neither, rewinds sparingly like the other disc consoles, extracts
+  an archive on import and keeps its saves under dolphin's `User/Wii`. Both fetch covers from
+  "Nintendo - Wii" / "Nintendo - Pokemon Mini" and ScreenScraper (16 and 211). `.wbfs` files open
+  with OpenEmux from the file manager; `.min` files do not (the extension is too common).
+- **Check:** suite files `tests/test_wii.py` (`TheRulesOfTheConsoleTests`),
+  `tests/test_pokemini.py`, `tests/test_file_types.py`.

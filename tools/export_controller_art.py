@@ -61,6 +61,37 @@ CONTROL_TYPES = ("button", "keypad", "dpad", "stick")
 
 FORMAT = 1
 
+#: Keys a skin paints into its background that mean nothing on the desktop.
+#: The Wii's packages draw the Android app's Controller key, the menu key's
+#: twin a quarter of its height under it (issue 1519), which opens the
+#: in-game controller sheet the desktop does not have (issue 1513): it is
+#: covered with the background beside it.
+TWIN_UNDER_MENU = {"WII"}
+
+#: How much of the key's surroundings is covered too: its shadow and rim.
+TWIN_MARGIN = 14
+
+
+def cover_twin_key(background, layout):
+    """Cover the key a quarter of the menu key's height under it with the
+    background around it: each row blends the pixel left of the key into the
+    one right of it, so the skin's gradient and vignette carry on."""
+    menu = next((e for e in layout.get("elements", []) if e.get("id") == "menu"), None)
+    if menu is None:
+        return background
+    x0 = menu["x"] - TWIN_MARGIN
+    y0 = menu["y"] + menu["height"] * 5 // 4 - TWIN_MARGIN
+    width = menu["width"] + 2 * TWIN_MARGIN
+    height = menu["height"] + 2 * TWIN_MARGIN
+    covered = background.copy()
+    pixels = covered.load()
+    for y in range(y0, y0 + height):
+        left, right = pixels[x0 - 1, y], pixels[x0 + width, y]
+        for dx in range(width):
+            t = (dx + 1) / (width + 1)
+            pixels[x0 + dx, y] = tuple(round(a + (b - a) * t) for a, b in zip(left, right))
+    return covered
+
 ZIP_NAME_RE = re.compile(r"^([A-Z0-9]+)\.zip$")
 
 
@@ -166,6 +197,8 @@ def export_console(package, out_dir, scale=SCALE):
     if background is None:
         raise ExportError(f"{package.path.name}: no {SOURCE_LAYOUT}/{background_name} image")
     background = background.resize((width, height), Image.LANCZOS) if background.size != (width, height) else background
+    if console in TWIN_UNDER_MENU:
+        background = cover_twin_key(background, layout)
     crop = background.crop((0, top, width, height))
     crop_size = (round(width * scale), round(height * scale) - round(top * scale))
     crop = crop.resize(crop_size, Image.LANCZOS)

@@ -155,6 +155,16 @@ def prefs_bios_ps2(ctx):
     ctx.dialog_cleanup()
 
 
+@scene("desktop/prefs-bios-pokemini", state="optional", settle=1.0)
+def prefs_bios_pokemini(ctx):
+    """The Pokémon Mini's BIOS row (issue 1513): bios.min, optional, since
+    PokeMini boots with a free BIOS of its own."""
+    _add_pokemini_games(ctx, count=1)
+    ctx.show("SFC", view_mode="cover")
+    ctx.win.open_bios_settings("POKEMINI")
+    ctx.dialog_cleanup()
+
+
 @scene("patterns/undo-toast", state="toast", themes=("dark",))
 def undo_toast(ctx):
     from gi.repository import Adw
@@ -369,6 +379,66 @@ def cartridge_grid_ps2(ctx):
     for game, color in zip(games, ("default", "blue", "white", "clear")):
         ctx.win.config_manager.cartridge_colors.set_rom_color(game["path"], "PS2", color)
     ctx.show("PS2", view_mode="cartridge")
+
+
+def _add_games(ctx, console, shelf, count=6, labels=True):
+    """Games of a console the demo library has none of, for one scene (the
+    Wii and the Pokémon Mini, issue 1513), as the 3DS's: ``shelf``'s made-up
+    titles and drawings, empty files; a label only for a frame that has one."""
+    import shutil
+
+    import demo_library
+    from openemux.core.scraper import COVER_ART, LABEL_ART, get_art_path_candidates
+
+    folder = ctx.stage.roms / console
+    ctx.cleanups.append(lambda: shutil.rmtree(folder, ignore_errors=True))
+    aspect = demo_library.label_aspect(console) if labels else None
+    for index, title in enumerate(demo_library.TITLES[shelf][:count]):
+        rom = folder / demo_library.rom_filename(title, console)
+        rom.parent.mkdir(parents=True, exist_ok=True)
+        rom.write_bytes(b"")
+        art = [(COVER_ART, demo_library.cover_svg(shelf, index, title))]
+        if labels:
+            art.append((LABEL_ART, demo_library.label_svg(shelf, index, title, aspect)))
+        for kind, svg in art:
+            path = get_art_path_candidates(ctx.stage.roms, console, rom.stem, kind)[0]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(demo_library.render_png(svg))
+    done = []
+    ctx.win._rescan_all_consoles(show_toast=False)
+    ctx.win.run_after_rescan(lambda: done.append(True))
+    for _ in range(200):
+        if done:
+            break
+        ctx.pump(0.05)
+
+
+def _add_wii_games(ctx, count=6):
+    _add_games(ctx, "WII", "SFC", count, labels=False)
+
+
+def _add_pokemini_games(ctx, count=6):
+    _add_games(ctx, "POKEMINI", "GB", count)
+
+
+@scene("desktop/cartridge-grid-wii", settle=1.5)
+def cartridge_grid_wii(ctx):
+    """The Wii keep case (issue 1513): the box art behind its sleeve."""
+    _add_wii_games(ctx)
+    games = ctx.win.playlist_manager.load_playlist("WII")
+    for game, color in zip(games, ("default", "black", "red", "clear")):
+        ctx.win.config_manager.cartridge_colors.set_rom_color(game["path"], "WII", color)
+    ctx.show("WII", view_mode="cartridge")
+
+
+@scene("desktop/cartridge-grid-pokemini", settle=1.5)
+def cartridge_grid_pokemini(ctx):
+    """The Pokémon Mini cartridge (issue 1513), its label in the window."""
+    _add_pokemini_games(ctx)
+    games = ctx.win.playlist_manager.load_playlist("POKEMINI")
+    for game, color in zip(games, ("default", "blue", "green", "clear")):
+        ctx.win.config_manager.cartridge_colors.set_rom_color(game["path"], "POKEMINI", color)
+    ctx.show("POKEMINI", view_mode="cartridge")
 
 
 @scene("desktop/cartridge-grid-3ds", settle=1.5)
@@ -1016,17 +1086,34 @@ def library_restore_narrow(ctx):
 
 @scene("desktop/prefs-input-ps2", settle=1.0)
 def prefs_input_ps2(ctx):
+    _prefs_input_drawing(ctx, "PS2")
+
+
+def _prefs_input_drawing(ctx, console, anchor="_drawing_group", above=70):
+    """Preferences, Input, scrolled to ``console``'s ``anchor`` widget."""
     from gi.repository import Graphene, Gtk
 
     ctx.show("SFC", view_mode="cover")
-    prefs = ctx.win._open_preferences(page="input", console="PS2")
+    prefs = ctx.win._open_preferences(page="input", console=console)
     ctx.dialog_cleanup()
     ctx.pump(1.0)
-    group = prefs._drawing_group
+    group = getattr(prefs, anchor)
     scroller = group.get_ancestor(Gtk.ScrolledWindow)
     _ok, point = group.compute_point(scroller, Graphene.Point())
     adjustment = scroller.get_vadjustment()
-    adjustment.set_value(adjustment.get_value() + point.y - 70)
+    adjustment.set_value(adjustment.get_value() + point.y - above)
+
+
+@scene("desktop/prefs-input-wii", settle=1.0)
+def prefs_input_wii(ctx):
+    """The Wii (issue 1513): the Wii Remote and Nunchuk drawing, the
+    controller the "Controller type" row's Automatic gives most games."""
+    _prefs_input_drawing(ctx, "WII")
+
+
+@scene("desktop/prefs-input-pokemini", settle=1.0)
+def prefs_input_pokemini(ctx):
+    _prefs_input_drawing(ctx, "POKEMINI")
 
 
 @scene("desktop/theme-picker", settle=0.5, themes=("dark", "light", "nord"))
@@ -1207,6 +1294,25 @@ def bp_shelf_ps2(ctx):
     _add_ps2_games(ctx)
     shell = ctx.big_picture()
     card = next(card for card in shell.shelf.cards if card.has_css_class("bp-shelf-ps2"))
+    card.grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/shelf-wii", state="focus", **BP)
+def bp_shelf_wii(ctx):
+    _add_wii_games(ctx)
+    _focus_shelf_card(ctx, "bp-shelf-wii")
+
+
+@scene("big-picture/shelf-pokemini", state="focus", **BP)
+def bp_shelf_pokemini(ctx):
+    _add_pokemini_games(ctx)
+    _focus_shelf_card(ctx, "bp-shelf-pokemini")
+
+
+def _focus_shelf_card(ctx, css_class):
+    shell = ctx.big_picture()
+    card = next(card for card in shell.shelf.cards if card.has_css_class(css_class))
     card.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 

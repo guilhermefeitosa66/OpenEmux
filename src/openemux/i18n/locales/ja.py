@@ -925,7 +925,7 @@ TRANSLATIONS = {
     "input.controller_type.title": "コントローラーの種類",
     "input.controller_type.subtitle": "エミュレートされたコンソールに何が接続されていると伝えるかです。PlayStation はデジタルパッドで起動するため、アナログ対応のゲームには DualShock が必要です。",
     "input.controller_type.core_default": "コアの既定値",
-    "input.controller_type.automatic": "自動（推奨）",
+    "input.controller_type.automatic": "自動",
     "input.controller_type.subtitle.wii": "自動では、各ゲームに遊び方に合ったコントローラーを割り当てます。図は Wii リモコンとヌンチャクです。",
     "input.dpad_analog.title": "十字キーでもアナログスティックを動かす",
     "input.dpad_analog.subtitle": "スティックしか読まないゲーム向けです。同じ入力で両方が反応します — RetroArch はゲーム中に切り替えられません。",

@@ -181,7 +181,10 @@ class TheCaseFrameTests(unittest.TestCase):
         labels = cartridge_render.label_consoles()
         self.assertNotIn("PS2", labels)
         self.assertIn("SFC", labels)
-        self.assertEqual(labels, [c for c in cartridge_render.consoles_with_frames() if c != "PS2"])
+        self.assertEqual(
+            labels,
+            [c for c in cartridge_render.consoles_with_frames() if c not in cartridge_render.COVER_FRAME_CONSOLES],
+        )
 
     def test_the_frame_comes_in_every_color_and_see_through(self):
         colors = cartridge_render.frame_colors_for("PS2")

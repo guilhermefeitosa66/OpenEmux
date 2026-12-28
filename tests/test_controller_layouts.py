@@ -11,7 +11,7 @@ from openemux.core.input_actions import get_actions_for_console
 EXPORTED = {
     "A2600", "A5200", "A7800", "CV", "FC", "FDS", "GB", "GBA", "GBC", "GC", "GG", "INTV", "LYNX", "MCD", "MD",
     "N64", "NDS", "N3DS", "NGP", "O2", "PCE", "PCECD", "PS", "PS2", "PSP", "S32X", "SATURN", "SFC", "SG1000", "SMS", "VB",
-    "VECTREX", "WS",
+    "VECTREX", "WS", "WII", "POKEMINI",
 }
 
 #: launch/SkinBinds.kt in openemux-android, console by console: skin bind -> RetroPad.
@@ -26,6 +26,10 @@ SKINBINDS_KT = {
     "FDS": {"disk": "l"},
     "LYNX": {"option1": "r", "option2": "l"},
     "NGP": {"a": "b", "b": "a"},
+    "WII": {
+        "c": "x", "z": "y", "minus": "l", "plus": "r", "one": "start", "two": "select", "home": "r3", "shake": "r2",
+    },
+    "POKEMINI": {"c": "r", "power": "select", "shake": "l"},
 }
 
 GENERIC_KT = {

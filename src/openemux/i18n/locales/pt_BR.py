@@ -927,7 +927,7 @@ TRANSLATIONS = {
     "input.controller_type.title": "Tipo de controle",
     "input.controller_type.subtitle": "O que o console emulado entende que está conectado. O PlayStation inicia como controle digital, então jogos analógicos precisam do DualShock.",
     "input.controller_type.core_default": "Padrão do core",
-    "input.controller_type.automatic": "Automático (recomendado)",
+    "input.controller_type.automatic": "Automático",
     "input.controller_type.subtitle.wii": "O automático dá a cada jogo o controle com que ele é jogado. A imagem mostra o Wii Remote com o Nunchuk.",
     "input.dpad_analog.title": "D-pad também move o analógico",
     "input.dpad_analog.subtitle": "Para jogos que só leem o analógico. Os dois disparam no mesmo toque — o RetroArch não consegue alternar entre eles com o jogo aberto.",

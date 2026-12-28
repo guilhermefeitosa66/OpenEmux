@@ -925,7 +925,7 @@ TRANSLATIONS = {
     "input.controller_type.title": "Controller-Typ",
     "input.controller_type.subtitle": "Was der emulierten Konsole als angeschlossen gemeldet wird. Die PlayStation startet als digitales Pad, Analogspiele brauchen also den DualShock.",
     "input.controller_type.core_default": "Standard des Kerns",
-    "input.controller_type.automatic": "Automatisch (empfohlen)",
+    "input.controller_type.automatic": "Automatisch",
     "input.controller_type.subtitle.wii": "Automatisch gibt jedem Spiel den Controller, mit dem es gespielt wird. Das Bild zeigt die Wii-Fernbedienung mit Nunchuk.",
     "input.dpad_analog.title": "Steuerkreuz bewegt auch den Stick",
     "input.dpad_analog.subtitle": "Für Spiele, die nur den Stick lesen. Beide reagieren auf denselben Druck — RetroArch kann während eines Spiels nicht zwischen ihnen umschalten.",

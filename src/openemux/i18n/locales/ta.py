@@ -927,7 +927,7 @@ TRANSLATIONS = {
     "input.controller_type.title": "கன்ட்ரோலர் வகை",
     "input.controller_type.subtitle": "எமுலேட் செய்யப்படும் கன்சோலிடம் என்ன இணைக்கப்பட்டுள்ளது எனச் சொல்லப்படுகிறது. PlayStation ஒரு டிஜிட்டல் பேடாகத் தொடங்குகிறது, எனவே அனலாக் விளையாட்டுகளுக்கு DualShock தேவை.",
     "input.controller_type.core_default": "கோர் இயல்பு",
-    "input.controller_type.automatic": "தானியங்கி (பரிந்துரைக்கப்பட்டது)",
+    "input.controller_type.automatic": "தானியங்கி",
     "input.controller_type.subtitle.wii": "தானியங்கி ஒவ்வொரு விளையாட்டுக்கும் அது விளையாடப்படும் கன்ட்ரோலரைத் தருகிறது. படத்தில் Wii Remote மற்றும் Nunchuk உள்ளன.",
     "input.dpad_analog.title": "D-பேடும் அனலாக் ஸ்டிக்கை நகர்த்தும்",
     "input.dpad_analog.subtitle": "ஸ்டிக்கை மட்டும் படிக்கும் விளையாட்டுகளுக்கு. ஒரே அழுத்தத்தில் இரண்டும் இயங்கும் — விளையாட்டு இயங்கும்போது RetroArch-ஆல் அவற்றுக்கு இடையே மாற முடியாது.",

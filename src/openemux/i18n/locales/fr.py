@@ -925,7 +925,7 @@ TRANSLATIONS = {
     "input.controller_type.title": "Type de manette",
     "input.controller_type.subtitle": "Ce que la console émulée croit être branché. La PlayStation démarre en manette numérique : les jeux analogiques ont donc besoin de la DualShock.",
     "input.controller_type.core_default": "Valeur par défaut du cœur",
-    "input.controller_type.automatic": "Automatique (recommandé)",
+    "input.controller_type.automatic": "Automatique",
     "input.controller_type.subtitle.wii": "Automatique donne à chaque jeu la manette avec laquelle il se joue. L’image montre la Wii Remote et le Nunchuk.",
     "input.dpad_analog.title": "La croix directionnelle déplace aussi le stick",
     "input.dpad_analog.subtitle": "Pour les jeux qui ne lisent que le stick. Les deux répondent au même appui — RetroArch ne peut pas basculer de l’un à l’autre pendant une partie.",
