@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import logging
 import importlib.util
@@ -7,6 +8,7 @@ from pathlib import Path
 import shutil
 
 from openemux import __version__
+from openemux.core.atomic_write import atomic_write_text
 from openemux.core.paths import (
     bytecode_cache_dir,
     default_config_dir,
@@ -416,6 +418,79 @@ def _is_packaged_install(project_root):
     return root.startswith(SYSTEM_INSTALL_PREFIXES)
 
 
+#: The menu entry a source run writes. Only its command has ever differed.
+_DESKTOP_ENTRY = (
+    "[Desktop Entry]\n"
+    "Type=Application\n"
+    "Version=1.0\n"
+    "Name=OpenEmux\n"
+    "Exec={command}\n"
+    f"Icon={APP_ID}\n"
+    "Terminal=false\n"
+    "Categories=Game;\n"
+    f"StartupWMClass={APP_ID}\n"
+)
+
+#: Matches that entry and nothing else: one with a key, an option or a wrapper
+#: of the user's own is the user's. The second command is the one written up to
+#: 1.30.0, which lacked PYTHONPATH and never started (issue 1506): two paths,
+#: unquoted, so a third one (" /") is a wrapper.
+_GENERATED_DESKTOP_ENTRY = re.compile(
+    re.escape(_DESKTOP_ENTRY).replace(
+        re.escape("{command}"),
+        r'(?:env "PYTHONPATH=(.*)" "/(?:(?!" ").)*" "\1/openemux/main\.py"'
+        r"|/(?:(?! /).)* /(?:(?! /).)*/src/openemux/main\.py)",
+    )
+)
+
+#: What the desktop entry specification wants escaped in a quoted argument of
+#: ``Exec``. A backslash is doubled once more for the file's own escaping.
+_EXEC_ESCAPES = str.maketrans(
+    {'"': '\\\\"', "`": "\\\\`", "$": "\\\\$", "\\": "\\" * 4, "%": "%%"}
+)
+
+
+def _user_data_dir():
+    return Path.home() / ".local" / "share"
+
+
+def _user_desktop_entry():
+    return _user_data_dir() / "applications" / f"{APP_ID}.desktop"
+
+
+def _installed_desktop_entry_exists():
+    """True when a package, the Flatpak included, has a menu entry of its own.
+
+    The user's own data folder does not count, though some sessions list it in
+    ``XDG_DATA_DIRS``: the entry there is the one a source run writes.
+    """
+    user_data = os.path.realpath(_user_data_dir())
+    data_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    return any(
+        os.path.isabs(data_dir)
+        and os.path.realpath(data_dir) != user_data
+        and os.path.isfile(os.path.join(data_dir, "applications", f"{APP_ID}.desktop"))
+        for data_dir in data_dirs.split(":")
+    )
+
+
+def _source_run_command(source_dir):
+    """The ``Exec`` value that starts this checkout, or None when none can.
+
+    ``env`` sets ``PYTHONPATH`` as ``make run`` does. It takes a program with
+    "=" in its path for one more variable, and ``PYTHONPATH`` is split on ":".
+    A name that is not UTF-8 has no place in an entry, nor a control character.
+    """
+    paths = (f"PYTHONPATH={source_dir}", sys.executable, f"{source_dir}/openemux/main.py")
+    if (
+        "=" in sys.executable
+        or ":" in str(source_dir)
+        or re.search(r"[\x00-\x1f\x7f\ud800-\udfff]", "".join(paths))
+    ):
+        return None
+    return " ".join(["env", *(f'"{path.translate(_EXEC_ESCAPES)}"' for path in paths)])
+
+
 def _remove_generated_desktop_entry():
     """Drop a user-level entry a previous source run wrote, if it is still ours.
 
@@ -426,18 +501,14 @@ def _remove_generated_desktop_entry():
     installed app. Only a file that still matches what we generate is removed,
     so a hand-written entry is never touched.
     """
-    desktop_target = Path.home() / ".local" / "share" / "applications" / f"{APP_ID}.desktop"
+    desktop_target = _user_desktop_entry()
     try:
-        if not desktop_target.exists():
-            return
-        content = desktop_target.read_text(encoding="utf-8")
-        if "Name=OpenEmux" in content and "main.py" in content:
+        if _GENERATED_DESKTOP_ENTRY.fullmatch(desktop_target.read_text(encoding="utf-8")):
             desktop_target.unlink()
             logging.getLogger(__name__).info(
-                "removed stale user desktop entry %s (packaged install owns it now)",
-                desktop_target,
+                "removed the desktop entry a source run wrote: %s", desktop_target
             )
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         pass
 
 
@@ -458,31 +529,38 @@ def _ensure_desktop_integration():
         _remove_generated_desktop_entry()
         return
 
+    # The same when a package is installed beside this checkout: the menu is the
+    # package's. Its icon too, which a copy in the user's folder would replace.
+    command = _source_run_command(project_root / "src")
+    if command is None or _installed_desktop_entry_exists():
+        _remove_generated_desktop_entry()
+        return
+
     logo_path = project_root / "src" / "openemux" / "ui" / "assets" / "images" / "logo.png"
     if not logo_path.exists():
         return
 
-    icon_target = Path.home() / ".local" / "share" / "icons" / "hicolor" / "512x512" / "apps" / f"{APP_ID}.png"
+    icon_target = _user_data_dir() / "icons" / "hicolor" / "512x512" / "apps" / f"{APP_ID}.png"
     icon_target.parent.mkdir(parents=True, exist_ok=True)
     if not icon_target.exists() or icon_target.stat().st_mtime < logo_path.stat().st_mtime:
         shutil.copy2(logo_path, icon_target)
 
-    desktop_target = Path.home() / ".local" / "share" / "applications" / f"{APP_ID}.desktop"
+    desktop_target = _user_desktop_entry()
     desktop_target.parent.mkdir(parents=True, exist_ok=True)
-    exec_cmd = f'{sys.executable} {project_root / "src" / "openemux" / "main.py"}'
-    desktop_content = (
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Version=1.0\n"
-        "Name=OpenEmux\n"
-        f"Exec={exec_cmd}\n"
-        f"Icon={APP_ID}\n"
-        "Terminal=false\n"
-        "Categories=Game;\n"
-        f"StartupWMClass={APP_ID}\n"
-    )
-    if not desktop_target.exists() or desktop_target.read_text(encoding="utf-8") != desktop_content:
-        desktop_target.write_text(desktop_content, encoding="utf-8")
+    desktop_content = _DESKTOP_ENTRY.replace("{command}", command)
+    try:
+        current = desktop_target.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        current = None
+    except UnicodeDecodeError:
+        return
+    # Anything else there is the user's own.
+    if current is None or (
+        current != desktop_content and _GENERATED_DESKTOP_ENTRY.fullmatch(current)
+    ):
+        # Atomically: an entry cut short would match nothing, and so stay for
+        # good, hiding the package's once one is installed.
+        atomic_write_text(desktop_target, desktop_content)
 
 
 def main():

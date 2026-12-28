@@ -385,6 +385,22 @@ class LoopbackPlayTimeTests(PlayTimeCase):
         self.send(b, a)                       # nothing played since: unchanged
         self.assertEqual((self.hours(a), self.hours(b)), (10, 10))
 
+    def test_a_damaged_play_time_takes_the_other_devices(self):
+        """Issue 1490: it reads as none, so the share brings back the real one."""
+        a, b = self.sender, self.receiver
+        self.played(a, 5)
+        self.send(a, b)
+        for damaged, bad in ((a, "1e999"), (b, "NaN"), (a, "9" * 400)):
+            with self.subTest(bad[:20]):
+                path = damaged.history.history_file
+                path.write_text(
+                    '{%s: {"play_count": 1, "play_seconds": %s}}' % (json.dumps(damaged.rom["path"]), bad),
+                    encoding="utf-8",
+                )
+                damaged.history = PlayHistory(path)
+                self.send(a, b)
+                self.assertEqual((self.hours(a), self.hours(b)), (5, 5))
+
     def test_a_new_game_gets_the_senders_time(self):
         a, b = self.sender, self.receiver
         (b.roms / "SFC" / "Plain.sfc").unlink()

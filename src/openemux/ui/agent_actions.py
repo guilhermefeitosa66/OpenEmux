@@ -46,6 +46,7 @@ from openemux.core.library_view import (
 from openemux.core.mcp.launch import package_kind
 from openemux.core.mcp.theme_reference import agent_keys
 from openemux.core import rom_patches
+from openemux.core.paths import display_text
 from openemux.core.rom_importer import collect_ambiguous_extensions
 from openemux.core.scraper import COVER_ART, LABEL_ART, SUPPORTED_COVER_EXTS
 from openemux.core.systems import SYSTEM_IDS, get_system_display_name, resolve_system_id
@@ -82,6 +83,21 @@ def _kind(name):
     return LABEL_ART if name == "label" else COVER_ART
 
 
+#: What parts a game's id when it is looked up.
+_SEPARATORS = re.compile(r"[\\/]+")
+
+
+def _spelling(name):
+    """``name`` in the one form every way of writing a game's id comes down to.
+
+    An agent reads a byte that is not valid UTF-8 as ``\\udce9`` (issue 1489).
+    It may send that back as it is, with the backslash doubled as the JSON text
+    of an answer has it, or as the surrogate the escape stands for; and any
+    ``/`` may come as a Windows ``\\``.
+    """
+    return _SEPARATORS.sub("/", display_text(name))
+
+
 class AgentActions:
     def __init__(self, window):
         self.win = window
@@ -92,7 +108,11 @@ class AgentActions:
 
     # ----- games -------------------------------------------------------------
     def game_id(self, rom):
-        """A game's name for an agent: its path in the ROMs folder."""
+        """A game's name for an agent: its path in the ROMs folder.
+
+        Exact, so two games never share one in here; what UTF-8 cannot write
+        is escaped on the way out (``bridge.encode``).
+        """
         path = Path(rom["path"])
         try:
             return PurePosixPath(*path.relative_to(Path(self.win.roms_path)).parts).as_posix()
@@ -108,25 +128,51 @@ class AgentActions:
                 games[self.game_id(rom)] = rom
         return games
 
-    def resolve(self, game, library=None):
-        library = self.library() if library is None else library
-        rom = library.get(game) or library.get(str(game).replace("\\", "/"))
-        if rom is None:
-            for candidate in library.values():
-                if str(candidate["path"]) == game:
-                    return candidate
-            rom = self._resolve_by_console_id(game, library)
+    def names(self):
+        """The library by :func:`_spelling`: each game under its id and its
+        full path, as ``(name, rom)`` with the name an agent reads."""
+        names = {}
+        for game_id, rom in self.library().items():
+            for name in {game_id, str(rom["path"])}:
+                names.setdefault(_spelling(name), []).append((display_text(name), rom))
+        return names
+
+    @staticmethod
+    def _find(game, names):
+        """The game called ``game``, or ``None``.
+
+        A name written exactly as the agent read it wins. Any other spelling
+        (the backslash doubled, separators turned) only finds a game when no
+        other one shares it: ``\\udce9`` turned into ``/udce9`` is also the
+        path of a file in a subfolder, and picking that one could delete the
+        wrong game. Refused, too, when the exact name fits two files: one whose
+        name has a bad byte, one whose name really is the escape.
+        """
+        found = names.get(_spelling(game), [])
+        shown = display_text(game)
+        roms = [rom for name, rom in found if name == shown] or [rom for _name, rom in found]
+        roms = list({id(rom): rom for rom in roms}.values())
+        if len(roms) > 1:
+            raise AgentError(
+                f"{game!r} fits {len(roms)} games in the library, and OpenEmux cannot "
+                "tell which one is meant. Ask the user to rename one of them in OpenEmux."
+            )
+        return roms[0] if roms else None
+
+    def resolve(self, game, names=None):
+        names = self.names() if names is None else names
+        rom = self._find(game, names) or self._resolve_by_console_id(game, names)
         if rom is None:
             raise AgentError(f"No game {game!r} in the library. Use list_games to find it.")
         return rom
 
-    def _resolve_by_console_id(self, game, library):
+    def _resolve_by_console_id(self, game, names):
         """``SFC/Game.sfc`` after the folder was renamed to ``snes`` (issue 1147).
 
         Ids an agent kept from before a rename name the console id as the
         folder; tried against every folder of that console.
         """
-        parts = PurePosixPath(str(game).replace("\\", "/")).parts
+        parts = PurePosixPath(_spelling(game)).parts
         if len(parts) < 2:
             return None
         console = resolve_system_id(parts[0])
@@ -134,14 +180,14 @@ class AgentActions:
             return None
         rest = PurePosixPath(*parts[1:]).as_posix()
         for folder in self.config.library_layout().entries_for(console):
-            rom = library.get(f"{folder.name}/{rest}")
+            rom = self._find(f"{folder.name}/{rest}", names)
             if rom is not None:
                 return rom
         return None
 
     def resolve_many(self, games):
-        library = self.library()
-        return [self.resolve(game, library) for game in games]
+        names = self.names()
+        return [self.resolve(game, names) for game in games]
 
     def summary(self, rom):
         return {
@@ -267,7 +313,7 @@ class AgentActions:
             store = self.win.metadata.store
             roms = [
                 rom for rom in roms
-                if matches(tokens, fold(rom["name"]) + " " + store.search_text(rom["path"]))
+                if matches(tokens, fold(display_text(rom["name"])) + " " + store.search_text(rom["path"]))
             ]
         if args.get("missing_artwork"):
             roms = [rom for rom in roms if not self.win._has_local_cover(rom)]

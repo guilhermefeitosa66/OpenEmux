@@ -1939,6 +1939,35 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** Screenshot of the collapsed layout.
 - **Restore:** Resize back to the canonical geometry.
 
+### RT-2985 — A console with few games stays on the page when the window gets narrower
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** a library where two consoles have two or three games.
+- **Steps:**
+  1. Open "All" in a window 1920 px wide (`make devbox-res RES=1920x1000`).
+  2. Make the window 1200 px wide.
+  3. Do the same on the page of a console with two games, and of one with eight.
+- **Expected:** every game is still there, from the left edge, in as many columns as the width
+  holds. Before issue 1495 the games of the small consoles were gone from the page; coming from a
+  much wider window (3800 px), a console with eight kept its wide columns, the last of them
+  outside the window.
+- **Check:** `make devbox-shot` after each resize; the app's log has no "attempt to allocate"
+  warning. `tests/test_narrowed_page.py` (`test_every_group_is_as_wide_as_the_page`,
+  `test_a_page_of_one_console_fits_the_window_too`).
+- **Restore:** Resize back to the canonical geometry.
+
+### RT-2986 — "All" stays still while the mouse rests on a game
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-2985 done up to step 2, with several more consoles below the small ones.
+- **Steps:**
+  1. Scroll down in small steps. After each one, rest the mouse on a game for a second.
+- **Expected:** the buttons of the game appear and nothing else changes: the page does not flicker,
+  the games keep their place, and the app uses next to no processor time once they are shown.
+- **Check:** two `make devbox-shot` captures half a second apart are the same at every step.
+  `tests/test_narrowed_page.py` (`test_a_group_is_as_tall_with_its_cards_loaded_as_without`,
+  `test_resting_the_mouse_on_a_game_moves_nothing`).
+
 ### RT-034 — The grid builds a screenful, not a library
 - **Area:** Views
 - **Mode:** AUTO-PROBE
@@ -3640,6 +3669,67 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** `grep '^Exec=' /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop`
   prints exactly `Exec=/usr/bin/openemux %U` (the `%U` hands opened ROMs to the app); the build
   scripts assert the same at package time.
+
+### RT-2990 — The menu still opens the installed app after `make run`
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** OpenEmux installed from a package or as a Flatpak, and a source checkout, on
+  the same computer.
+- **Steps:**
+  1. Run `make run` in the checkout and close the app.
+  2. Open OpenEmux from the desktop's application menu.
+- **Expected:** 1: no `io.github.guilhermefeitosa66.OpenEmux.desktop` in
+  `~/.local/share/applications`, and no icon copied to `~/.local/share/icons`: both would replace
+  the package's. 2: the installed app opens (the start-up log's `startup context` line names its
+  folder, not the checkout). Before issue 1506 nothing opened.
+- **Check:** `tests/test_startup_preparation.py` (`DesktopIntegrationTests`:
+  `test_an_installed_openemux_keeps_its_menu_entry`, `test_every_data_folder_is_searched`,
+  `test_with_no_data_folders_set_the_default_ones_are_searched`,
+  `test_the_users_own_folder_is_not_an_install`).
+
+### RT-2991 — A menu entry left by an earlier source run goes once a package is installed
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a checkout, and no package installed.
+- **Steps:**
+  1. Run `make run` and close the app: the entry is in `~/.local/share/applications`.
+  2. Install a package, run `make run` again and close the app.
+- **Expected:** 2: the entry is gone from `~/.local/share/applications` and the menu opens the
+  installed app. The same with an entry written by 1.30.0 or older.
+- **Check:** `tests/test_startup_preparation.py`
+  (`DesktopIntegrationTests.test_an_earlier_source_runs_entry_goes_once_a_package_is_installed`).
+
+### RT-2992 — Without a package, the menu entry of `make run` starts the checkout
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** no package installed; a checkout in a folder with a space in its name, such as
+  `~/my projects/OpenEmux`.
+- **Steps:**
+  1. Run `make run` and close the app.
+  2. Open OpenEmux from the desktop's application menu.
+- **Expected:** 2: the app opens from the checkout. The same in a folder with `%`, quotes, `$` or
+  another reserved character in its name. A folder no entry can name (a ":", a line break, a name
+  that is not UTF-8, or a "=" in the path of the Python used) gets no entry. An entry from 1.30.0
+  or older is replaced in step 1.
+- **Check:** `tests/test_startup_preparation.py` (`DesktopIntegrationTests`:
+  `test_the_entry_starts_the_checkout_whatever_its_folder_is_called`,
+  `test_a_path_no_entry_can_run_gets_none`,
+  `test_the_entry_1_30_wrote_is_replaced_with_one_that_works`).
+
+### RT-2993 — A menu entry the user wrote is never changed or removed
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a file of the user's own at
+  `~/.local/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop`: one that starts the
+  checkout with `--big-picture`, or the one an AppImage manager wrote.
+- **Steps:**
+  1. Run `make run` and close the app, with no package installed.
+  2. Install a package, run `make run` again and close the app.
+  3. Start the installed app and close it.
+- **Expected:** the file is the same after each step.
+- **Check:** `tests/test_startup_preparation.py` (`DesktopIntegrationTests`:
+  `test_the_users_own_entry_is_never_changed_or_removed`,
+  `test_an_entry_that_is_not_utf_8_is_left_alone`, `test_a_hand_written_entry_is_never_removed`).
 
 ### RT-205 — The AppImage runtime asks the host for no library
 - **Area:** Packaging
@@ -7275,6 +7365,33 @@ data are fingerprinted, and only a certain match moves anything.
 - **Restore:** `cp $SCRATCH/play_history.bak ~/.openemux/play_history.json && rm -f
   ~/.openemux/play_history.json.broken-*` with the app closed.
 
+### RT-2975 — An impossible number in the play history never stops OpenEmux
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A test profile with two played games, OpenEmux closed.
+- **Steps:**
+  1. In `play_history.json`, set the `play_count` of one game to `1e999`. Start OpenEmux.
+  2. Do the same with `play_seconds`, then with `last_played`, and with `NaN`, `1e300` and a number of 400 digits.
+  3. Each time, look at the game's card and its details, open "Recently played", sort by "Recently played" and
+     "Most played", and open the game's page in Big Picture.
+- **Expected:** The window opens every time and every page draws. The damaged number reads as none: "Never" as the last
+  played date, no play time under the card. The game's other numbers and the other game keep their values. A game with no
+  readable number left is not in "Recently played".
+- **Check:** `tests/test_damaged_play_history.py` (`DamagedHistoryTests`, `DamagedBigPictureTests`),
+  `tests/test_play_history.py` (`test_a_number_that_makes_no_sense_is_none`)
+
+### RT-2976 — An impossible number in the sessions, the game info or a smart playlist breaks no page
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A test profile with a session today, and a smart playlist with the rule "Players" "at least" 2.
+- **Steps:**
+  1. With OpenEmux closed, add a session of `1e999` seconds to the game in `play_sessions.json`. Start OpenEmux and open
+     "Statistics".
+  2. Type 400 digits as a game's "Players" and open the smart playlist.
+- **Expected:** 1: the page shows the real session only. 2: the playlist opens without that game.
+- **Check:** `tests/test_damaged_play_history.py` (`test_a_session_of_impossible_length_is_not_in_the_statistics`,
+  `test_a_smart_playlist_reads_an_impossible_number_of_players_as_none`), `tests/test_smart_collections.py`
+
 ### RT-1920 — A session that changed the save leaves a copy in "Save history"
 - **Area:** Data safety
 - **Mode:** MANUAL
@@ -7560,6 +7677,32 @@ data are fingerprinted, and only a certain match moves anything.
 - **Expected:** Each is refused with its own reason, and nothing is written outside or inside the ROM folder.
 - **Check:** `tests/test_library_restore.py` (`UntrustedArchiveTests`)
 
+### RT-2977 — A backup with an impossible number restores, and OpenEmux opens
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A backup of two played games in which one game's `play_count`, `play_seconds` or `last_played` was
+  changed to `1e999`, `NaN`, `1e300` or a number of 400 digits.
+- **Steps:**
+  1. Restore it with "Replace" and restart.
+  2. Restore it with "Merge" in a library where neither game was played, and restart.
+  3. Restore it with "Merge" in a library where the damaged game has play time of its own, and restart.
+  4. Restore a backup with such a number in a smart playlist's rule.
+- **Expected:** 1 and 2: OpenEmux opens, the damaged number reads as none, and the rest of the backup is there. 3: the number
+  that was here stays. 4: the restore goes through, without that rule.
+- **Check:** `tests/test_damaged_play_history.py` (`DamagedBackupTests`), `tests/test_library_merge.py`
+  (`test_a_number_that_makes_no_sense_never_wins`), `tests/test_library_restore_merge.py`
+  (`test_a_smart_playlist_rule_with_an_impossible_number_is_dropped`)
+
+### RT-2978 — A damaged play time is replaced by the other device's over Share nearby
+- **Area:** Library backup, Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Two instances (RT-2191) that shared a game, both with 5 h.
+- **Steps:**
+  1. Close one, set the game's `play_seconds` to `1e999` in its `play_history.json`, and start it again.
+  2. Share the game, in either direction.
+- **Expected:** 1: the game has no play time there. 2: both show 5 h again.
+- **Check:** `tests/test_share_transfer.py` (`test_a_damaged_play_time_takes_the_other_devices`)
+
 ### RT-2859 — A game that is not here yet gets its data when its file arrives
 - **Area:** Library backup
 - **Mode:** AUTO-SUITE
@@ -7805,7 +7948,7 @@ data are fingerprinted, and only a certain match moves anything.
   1. As a QA person: use the app daily for months, then check the size of
      `~/.openemux/runtime/openemux_startup.log`.
 - **Expected:** The log rotates instead of growing forever: at most 2 MB live plus three rolled
-  files.
+  files. The newest line is in the live file. The one exception to the ceiling is RT-2967.
 - **Check:**
   ```bash
   PYTHONPATH=src .venv/bin/python - <<'EOF'
@@ -7826,12 +7969,55 @@ data are fingerprinted, and only a certain match moves anything.
       log.info("a line long enough to force a rollover %d %s", index, "x" * 60)
 
   written = sorted(scratch.glob("openemux_startup.log*"))
-  assert len(written) <= startup_logging.LOG_BACKUP_COUNT + 1, [p.name for p in written]
+  assert len(written) == startup_logging.LOG_BACKUP_COUNT + 1, [p.name for p in written]
   assert sum(p.stat().st_size for p in written) < 64 * 1024
+  assert "rollover 1999 " in written[0].read_text(encoding="utf-8")
   print("RT-171 OK")
   EOF
   ```
 - **Restore:** none — the probe works entirely inside its own temp directory.
+
+### RT-2965 — On Windows the startup log rolls over too, and keeps the newest lines
+- **Area:** Disk housekeeping
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none for the suite; for the person, a Windows computer.
+- **Steps:**
+  1. Quit OpenEmux. Append text to `.openemux\runtime\openemux_startup.log` until it is just under
+     2 MB (2,097,152 bytes).
+  2. Start OpenEmux, use it for a minute, and open the folder with the app still running.
+  3. Quit, start it again and look at the log once more.
+- **Expected:** 2: `openemux_startup.log.1` holds the old text, and `openemux_startup.log` is small
+  and ends with what the app did last. 3: the lines of the second start are in it too. Windows
+  refuses to rename an open file, and the app kept this one open for crash traces, so once it was
+  full nearly every line was lost (issue #1488).
+- **Check:** suite file `tests/test_startup_logging.py` (`RotatingStartupLogTests`,
+  `RolloverWithTheCrashLogOpenTests`, which imitates the Windows rule on every system). The Windows
+  job in CI runs both under the real rule.
+
+### RT-2966 — A crash after a rollover leaves its trace in the live startup log
+- **Area:** Disk housekeeping
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: let the log roll over while the app runs, then make the app crash
+  (`kill -SEGV <pid>` on Linux) and open `~/.openemux/runtime/openemux_startup.log`.
+- **Expected:** The trace ("most recent call first") is at the end of that file, not in
+  `openemux_startup.log.1`, so a bug report needs one file (issue #1488).
+- **Check:** suite file `tests/test_startup_logging.py` (`ACrashAfterARolloverTests`, a real crash in
+  a process of its own; `test_the_crash_log_is_the_new_file_after_a_rollover`).
+
+### RT-2967 — A startup log that another program holds open loses no lines
+- **Area:** Disk housekeeping
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none for the suite; for the person, a Windows computer.
+- **Steps:**
+  1. With a full log, as in RT-2965, start a second copy of OpenEmux, or let a virus scanner hold
+     the log or one of its older files.
+  2. Use the app, then close the other program and use the app a little more.
+- **Expected:** 1: new lines are still written, the log grows past 2 MB for that time, and no older
+  file is lost to the repeated attempts. 2: the log rolls over at the next line.
+- **Check:** suite file `tests/test_startup_logging.py`
+  (`test_a_log_something_else_holds_keeps_growing_until_it_lets_go`,
+  `test_an_older_file_something_else_holds_costs_no_line`).
 
 ### RT-172 — A core download leaves no archive behind
 - **Area:** Disk housekeeping
@@ -21784,6 +21970,7 @@ has no Android device, so these are `MANUAL`.
   moves the fetches of the cards that overlap its allocation to the front of the decode pool
   after every layout, and a fetch queued for a card that has moved on returns before touching
   the disk. Favorites and the collections behave the same, since they share the page body.
+  A group with the selected game in it keeps its cards however far it is (issue 1494, RT-2980).
   Before issue 899, opening "All" built 1843 cards for a viewport showing nine, blocked the
   main loop for two seconds and added 140 MB; a zoom step rebuilt every group.
 - **Check:** `./devbox/devbox.sh exec env DEVBOX_REPO=$PWD tools/perf/library_bench.sh all`
@@ -21822,6 +22009,40 @@ has no Android device, so these are `MANUAL`.
   `test_waking_puts_the_page_back_where_it_was`, `test_tearing_down_lets_go_of_the_entries_and_the_cards`),
   `tests/test_library_pages.py` (`test_a_rebuilt_page_tears_the_previous_grid_down`,
   `test_forgetting_and_resetting_tear_the_grids_down`, `ConsolePagesOffScreenTests`).
+
+### RT-2980 — Scrolling away from the selected game never moves the page back
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-UI
+- **Preconditions:** a library with several consoles, "All" at least four screens long (the devbox
+  one at a small window size: `make devbox-res RES=1100x600`).
+- **Steps:**
+  1. Open "All", right-click a game of the first console and press Escape.
+  2. Turn the mouse wheel down, a notch at a time, to the end of the page.
+  3. Star the games of every console and repeat steps 1 and 2 on "Favorites".
+  4. Add the same games to a new playlist and repeat steps 1 and 2 on it.
+- **Expected:** the page only moves down, also when the first console is more than a screen above
+  the visible part. Before issue 1494 it jumped back up by about a screen there.
+- **Check:** `make devbox-shot` after every few notches: no capture shows an earlier part of the
+  page than the one before it. `tests/test_grouped_scroll.py`
+  (`TheSelectedGameTests.test_scrolling_down_never_moves_the_page_up`, `TheSelectedFavoriteTests`,
+  `TheSelectedPlaylistGameTests`).
+- **Restore:** remove the stars and delete the playlist.
+
+### RT-2981 — The selection stays on the game that was picked, and costs one group
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Select a game of the first console on "All" and scroll to the end of the page.
+  2. Press Right on the keyboard, or on a gamepad's D-pad.
+  3. Scroll to the end again and move the focus to the sidebar.
+- **Expected:** 1: the same game is still selected; its console keeps its cards, the other consoles
+  far from the visible part hold none. 2: the game after it is selected and the page shows it.
+  3: the first console lets go of its cards too.
+- **Check:** `tests/test_grouped_scroll.py` (`TheSelectedGameTests.test_the_same_game_stays_selected`,
+  `test_the_other_far_groups_are_unloaded`, `test_the_arrow_keys_and_a_gamepad_go_on_from_it`,
+  `test_its_group_is_unloaded_once_the_focus_leaves`), also with two
+  columns (`TheSelectedGameInANarrowWindowTests`).
 
 ### RT-1031 — A cartridge is rendered once per size at the display's scale, and never uploaded twice
 - **Area:** Desktop — Library performance
@@ -32296,6 +32517,75 @@ is painted again when the theme was on it.
 - **Check:** `tests/test_agent_actions.py` (`test_editing_a_slot_theme_under_system_repaints_it`,
   `test_a_theme_not_in_use_is_left_alone`).
 
+## AI agents — File names that are not valid UTF-8 (issue 1489)
+
+A file name is bytes. One that is not valid UTF-8 (a Latin-1 "é", byte `E9`) used to cost an agent
+the whole library: the app closed the connection instead of answering. The bad byte is now written
+`\udce9`, as the window shows it, in every answer (`bridge.encode`), and the id with it finds the
+game again (`AgentActions.resolve`). `docs/MCP.md` › "Game ids" has the rules. Common precondition:
+`touch "$(printf 'Caf\351 Run.sfc')"` in the Super Nintendo folder of a throwaway library, next to a
+plainly named game and one with an accent or Japanese characters; "Rescan"; "Allow AI agents to
+control OpenEmux" on and an MCP client connected.
+
+### RT-2970 — An agent lists a library that has such a game
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The section's.
+- **Steps:**
+  1. Call `list_games`, then `list_games` with `query: "Caf\udce9"`.
+  2. Read the resources `openemux://library`, `openemux://settings` and `openemux://themes`.
+- **Expected:** 1: every game, the odd one as `SFC/Caf\udce9 Run.sfc` with the name `Caf\udce9 Run`;
+  the search finds it alone. 2: all three answer, the library with the same id. The accented and
+  Japanese names read as they are, with no escapes.
+- **Check:** suite files `tests/test_agent_non_utf8_names.py` (`ReadingTests`) and
+  `tests/test_mcp_bridge.py` (`EncodeTests`).
+
+### RT-2971 — The id of such a game works in every tool, and errors about it arrive
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The section's.
+- **Steps:**
+  1. Send the id from RT-2970 to each tool that takes a game: `get_game`, `set_favorite`,
+     `set_metadata`, `add_to_collection`, `list_save_history`, `launch_game`, `rename_game`...
+  2. Send it again with the backslash doubled, and with it turned into `/`.
+  3. Call `delete_save_state` with the id, a slot that has no state and `confirm: true`.
+- **Expected:** 1: each acts on that game; `rename_game` with `name: "Café Run"` gives
+  `SFC/Café Run.sfc`, and its save history follows. 2: the same game. 3: the agent reads "Caf\udce9 Run
+  has no save state in slot N.", not that the connection dropped.
+- **Check:** suite file `tests/test_agent_non_utf8_names.py` (`SendingTheIdBackTests`, `ErrorTests`).
+  A new tool that takes a game fails `test_every_tool_that_takes_a_game_finds_it` until it is added.
+
+### RT-2972 — An id that fits two files changes neither
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The section's, plus a second file whose name is the escape itself:
+  `touch 'Caf\udce9 Run.sfc'`; "Rescan".
+- **Steps:**
+  1. Call `list_games`.
+  2. Call `delete_game` with `SFC/Caf\udce9 Run.sfc` and `confirm: true`.
+  3. In the window, rename the second file's game to "Other"; call `set_favorite` with the same id.
+- **Expected:** 1: both games are listed, with the same id. 2: refused, saying the id fits 2 games and
+  to ask the user to rename one; both files are still there. 3: the first game becomes a favorite.
+  With a file `Caf/udce9 Run.sfc` in a subfolder instead, the id with the backslash doubled or with
+  Windows separators is refused, and each game's exact id finds that game.
+- **Check:** suite files `tests/test_agent_non_utf8_names.py` (`TwoFilesWithOneIdTests`) and
+  `tests/test_agent_actions.py` (`test_another_spelling_never_picks_a_subfolder_game`).
+
+### RT-2973 — Such a game starts, and keeps its save history
+- **Area:** Launch
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The section's; no agent needed. A working ROM renamed that way, for a run by hand.
+- **Steps:**
+  1. Launch the game from the window, save in the game and close it.
+  2. Open "Game details" and look at its save history; rename the game to "Café Run" and look again.
+- **Expected:** 1: the game opens. There is no "Failed to launch RetroArch: 'utf-8' codec can't
+  encode character" toast. 2: the copy is listed, and still is after the rename. Games with
+  other names keep the save history they had.
+- **Check:** suite files `tests/test_retroarch_launcher.py`
+  (`test_a_name_that_is_not_valid_utf8_is_no_failure`), `tests/test_save_history.py`
+  (`NonUtf8NameTests`) and `tests/test_agent_non_utf8_names.py`
+  (`test_its_save_history_is_listed_restored_and_follows_a_rename`).
+
 ## Desktop — Hand-edited RetroArch flags (issue 1439)
 
 `runtime.retroarch.extra_flags` in `config.yaml` is only set by hand. An empty value, a string or a
@@ -32437,7 +32727,8 @@ on the "Hidden" page and nowhere else.
 - **Steps:**
   1. Look at the console list in the sidebar, and at "Settings" → "Cores".
 - **Expected:** "PS2 — PlayStation 2" comes right after "Sony PlayStation", with an icon of its own
-  (the black console lying flat, no logo), and its core is pcsx2, which the first boot downloads with
+  (the slim console lying flat, with a few coloured pixels on its front and no logo, issue 1515),
+  and its core is pcsx2, which the first boot downloads with
   the other playable cores. Its games are `.iso`, `.chd`, `.cso`, `.cue`, `.bin` and `.m3u`; folders
   named `PS2`, "PlayStation 2" and "Sony PlayStation 2" are its folders.
 - **Check:**
@@ -32758,3 +33049,251 @@ in the cache) does. The page never changes a status and never asks the network.
   With no finished game, there is no card.
 - **Check:** `make devbox-shot OUT=/tmp/rt2909.png WIN=1`;
   `BigPictureTests.test_the_shelf_card_comes_with_the_first_trophy`.
+
+## Android — Nintendo Wii controls (issue 1511)
+
+The Wii plays on `dolphin`, and player 1's controller is the console's "Controller" setting
+(Settings › Consoles › Nintendo Wii). The default, "Automatic", reads the disc's game id and gives
+the games played with the remote on its side (New Super Mario Bros. Wii, Kirby's Return to Dream
+Land, Super Paper Mario, Donkey Kong Country Returns, Excite Truck, Mario Party 9, Super Mario
+All-Stars 25th Anniversary) the "Wii Remote sideways", and every other game the "Wii Remote and
+Nunchuk". The engine passes that device to the core from the launch config (before issue 1511 it
+was read only from remap files, so the core always ran the Wii Remote held upright, and a sideways
+game saw the D-pad turned by 90°). The touch skin has the six buttons on the Mega Drive six-button
+skin's places, with no shoulder buttons: the large row A, 1, 2, the small row B, C, Z, and −, HOME,
++ and SHAKE in the middle; each presses its own Wii button on every controller (C and Z nothing
+without the Nunchuk). The runner has no Android device and no Wii game may be used, so these are
+`MANUAL`; the device choice and the binds are covered by `./gradlew testDebugUnitTest --no-daemon`
+in `openemux-android` (`WiiControllerTest.kt`, `ConsoleOptionsTest.kt`,
+`OpenEmuxSkinLayoutsTest.kt`).
+
+### RT-2994 — A sideways Wii game reads the D-pad the way it is pressed, on touch and on a gamepad
+- **Area:** Android — Nintendo Wii controls
+- **Mode:** MANUAL
+- **Preconditions:** A Wii game of the player's own that is played sideways (for example New Super
+  Mario Bros. Wii) in the Wii folder; Settings › Consoles › Nintendo Wii › "Controller" on
+  "Automatic"; a gamepad (or the emulator's virtual one) for steps 3–4.
+- **Steps:**
+  1. Start the game on the touch skin; in a level, press Up, Down, Left and Right on the on-screen D-pad.
+  2. Press 1 and 2 on the skin, then A, then + and −.
+  3. Connect the gamepad, start the game again on the gamepad layout; press Up, Down, Left, Right.
+  4. Press the gamepad's A and B buttons (the RetroPad's A and B).
+- **Expected:** 1 and 3: Up looks up / climbs, Down crouches, Left and Right walk left and right
+  (pressed = what the game does, for all four directions). 2: 1 runs, 2 jumps, A does what the
+  game's A does, + pauses. 4: B runs (Wii 1) and A jumps (Wii 2).
+- **Check:** human only; `WiiControllerTest.automaticGivesEachListedGameTheSimplestControllerItTakes`,
+  `OpenEmuxSkinLayoutsTest.theWiiButtonsPressWhatTheirLabelsSayOnEveryRemote`.
+
+### RT-2995 — Any other Wii game plays with the Wii Remote and Nunchuk, D-pad upright
+- **Area:** Android — Nintendo Wii controls
+- **Mode:** MANUAL
+- **Preconditions:** A Wii game of the player's own that uses the Nunchuk (for example Mario Kart Wii
+  or a 3D platformer) in the Wii folder; "Controller" on "Automatic".
+- **Steps:**
+  1. Start the game on the touch skin; move with the stick; press A, B, C, Z, 1, 2, +, − and HOME.
+  2. In a menu that the D-pad moves through, press Up, Down, Left and Right.
+- **Expected:** 1: the stick is the Nunchuk's; each button does what that Wii button does in the
+  game (A its main action, Z and C the Nunchuk's, + pauses, HOME opens the HOME menu). 2: the
+  selection moves in the direction pressed.
+- **Check:** human only; `ConsoleOptionsTest.theWiiControllerIsAPortDeviceAutomaticByDefault`.
+
+### RT-2996 — A controller picked by hand is kept, and the skin's labels still tell the truth
+- **Area:** Android — Nintendo Wii controls
+- **Mode:** MANUAL
+- **Preconditions:** The games of RT-2994 and RT-2995.
+- **Steps:**
+  1. Settings › Consoles › Nintendo Wii › "Controller": read the choices; pick "Wii Remote and Nunchuk".
+  2. Start the sideways game of RT-2994; press Up and Right on the D-pad.
+  3. Pick "Wii Remote sideways"; start the Nunchuk game of RT-2995; press C and Z, then 1 and 2.
+  4. Pick "Automatic" again.
+- **Expected:** 1: "Automatic" (selected), "Wii Remote and Nunchuk", "Wii Remote sideways",
+  "Wii Remote", "Classic Controller", "GameCube controller" (issue 1519), and a description saying
+  what Automatic does and that a game's own choice, picked in game, comes first. 2: the game sees
+  the remote upright (Up moves left), as picked. 3: C and Z do nothing; 1 and 2 do what the
+  remote's 1 and 2 do. 4: RT-2994 plays as before.
+- **Check:** human only; `ConsoleOptionsTest.theWiiDeviceIsResolvedOnlyForTheWiiOnDolphin`.
+
+### RT-2997 — The Wii skin has the Mega Drive's six places and no shoulder buttons
+- **Area:** Android — Nintendo Wii controls
+- **Mode:** MANUAL
+- **Preconditions:** Any file in the Wii folder (a synthetic `.wbfs` of a few bytes is enough: the
+  skin shows before the game fails to start).
+- **Steps:**
+  1. Open the skin picker for the Wii (Settings › Consoles › Nintendo Wii › skin); look at White,
+     Black, Red, Blue and Dark, in portrait and landscape.
+  2. Compare with the Mega Drive skin in the same orientation.
+- **Expected:** On every colour and orientation: the large row of three reads A, 1, 2 from left to
+  right, the small row above it B, C, Z, at the same places and sizes as the Mega Drive's A, B, C /
+  X, Y, Z; nothing on the shoulders; −, HOME, + and SHAKE among the middle keys; the Nunchuk stick
+  over the D-pad on the left.
+- **Check:** human only; `OpenEmuxSkinLayoutsTest.theDrawnWiiSkinFollowsTheRemoteToo`,
+  `SkinAssetPlanTest`.
+
+### RT-2998 — The port device a console asks for now reaches its core
+- **Area:** Android — Gameplay
+- **Mode:** MANUAL
+- **Preconditions:** Games of the player's own for PlayStation (an analog game), Mega Drive (a
+  six-button game, on Genesis Plus GX) and Atari 5200.
+- **Steps:**
+  1. Play the PlayStation game with the left stick on the skin.
+  2. Play the Mega Drive game; press X, Y and Z.
+  3. Play the Atari 5200 game; press both fire buttons.
+- **Expected:** 1: the stick moves the character (the core sees a DualShock). 2: X, Y and Z do what
+  the game's six-button actions are. 3: both fires answer as on the 5200 joystick.
+- **Check:** human only (the engine reads `input_libretro_device_pN` from the launch config,
+  `configuration.c`).
+
+## Android — Wii controller picked in game (issue 1519)
+
+A Wii game's controller is picked while it runs: the Controller button beside the skin's menu key,
+or the pause sheet's Controller tile, opens a page with "Automatic (recommended)" (what it picked
+for this game on its line) and five controllers, the picked one's on-screen controls ("On screen")
+and how it is held ("On a real Wii"). On Resume the engine plugs the new device into player 1's
+port while the game runs (`SET_PORT_DEVICE`), the pointer follows it and the skin is redrawn with
+that controller's package; the choice is kept for that game. Automatic now reads a table of the
+controllers each game takes (`assets/wii/controllers.txt`), the simplest one first; a game it does
+not know gets the Wii Remote and Nunchuk. The runner has no Android device and no Wii game may be
+used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTest --no-daemon` in
+`openemux-android` (`WiiControllerTest.kt`, `WiiControllerPicksTest.kt`, `WiiControllerKeyTest.kt`,
+`ConsoleOptionsTest.kt`, `PauseTilesTest.kt`, `BundledSkinsTest.kt`).
+
+### RT-2999 — The Controller button sits under the menu key, on Wii games only
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** A Wii game of the player's own in the Wii folder; a game of another console;
+  no gamepad connected.
+- **Steps:**
+  1. Start the Wii game for the first time since installing this version; look at the skin's menu
+     key (the three bars).
+  2. Turn the phone to landscape; look again.
+  3. Open the Controller page and pick, one after the other, "Wii Remote, sideways", "Wii Remote",
+     "Classic Controller" and "GameCube controller", resuming each time and looking at the key in
+     portrait and in landscape; then switch the skin to another of the Wii's colours (Settings ›
+     Consoles › Nintendo Wii) and look again.
+  4. Pause, turn "Touch controls" off, resume; then on again.
+  5. Start the game of the other console.
+- **Expected:** 1: right under the menu key, a key of the same size, shape and colours with a Wii
+  Remote drawn on it, aligned with it, covering nothing (in portrait the shoulder keys, ZL
+  included, stay clear); a toast once: "New: Controller. Pick the Wii controller this game uses,
+  and see how it is held." (not on later starts). 2: the key is under the menu key in the left
+  column, the stick or D-pad below it, nothing covered and nothing half outside the skin. 3: the
+  same in every controller and colour, the GameCube controller's skin included; tapping the key
+  opens the Controller page. 4: gone while the touch controls are off, back with them. 5: no
+  Controller key.
+- **Check:** human only; `WiiControllerKeyTest`; the skin build's check that the key covers no
+  control (`tools/skins/build.py`, `check_fit`).
+
+### RT-3000 — The button opens the Controller page; the pause sheet has its tile
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** The Wii game of RT-2999; a gamepad for step 4.
+- **Steps:**
+  1. Tap the Controller button.
+  2. Press Back (or the arrow at the page's top).
+  3. Open the pause sheet with the skin's menu key; look at the tiles; tap "Controller", then the arrow.
+  4. Connect the gamepad, open the pause sheet with its menu combo, move to "Controller" with the
+     D-pad and press A; move through the page and press B.
+- **Expected:** 1: the game pauses and the sheet opens on "Controller" (the game's title and "game
+  paused" under it): "Automatic (recommended)" first, with "<controller> for this game" on its line,
+  then "Wii Remote and Nunchuk", "Wii Remote, sideways", "Wii Remote", "Classic Controller",
+  "GameCube controller", each with a line; "On screen" and "On a real Wii" pictures; "Resume". 2:
+  the game resumes. 3: a "Controller" tile after "Audio"; its arrow goes back to the main page. 4:
+  the page is reached and walked with the pad; B goes back.
+- **Check:** human only; `PauseTilesTest.aWiiGameHasItsControllerAfterAudioButNotInAGameTogether`.
+
+### RT-3001 — Picking a controller switches it on resume, without restarting the game
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** A Wii game of the player's own that takes the Classic Controller (for example
+  a fighting or racing game), in a level.
+- **Steps:**
+  1. Open the Controller page; pick "Classic Controller"; look at the pictures; tap "Resume".
+  2. Play: the left stick, the right stick, a, b, x, y, L, R, ZL, ZR, −, + and HOME.
+  3. Open the page again; pick "Wii Remote, sideways"; resume; press 1 and 2.
+- **Expected:** 1: the pictures change to the Classic Controller's at once; on Resume the game goes
+  on from where it was (no restart, no loading), the skin now shows both sticks, the D-pad, a b x y
+  in a diamond, L ZL ZR R on the shoulders and − HOME + in the middle. 2: each key does what that
+  Classic Controller button does in the game. 3: the skin shows the D-pad on the left and 1, 2 large
+  with A, B small on the right; 1 and 2 do what the remote's 1 and 2 do (a game that does not
+  support it may ask to plug the Nunchuk back).
+- **Check:** human only; `BundledSkinsTest.everyWiiColourShipsEveryControllersPackage`; the engine's
+  `SET_PORT_DEVICE` (`command.c`).
+
+### RT-3002 — The choice is kept for that game only
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** RT-3001 done (the game on "Wii Remote, sideways"); a second Wii game; Settings ›
+  Consoles › Nintendo Wii › "Controller" on "Automatic".
+- **Steps:**
+  1. Quit the game; start it again from the library; open its Controller page.
+  2. Start the second Wii game; open its Controller page.
+  3. In the first game pick "Automatic (recommended)", resume, quit, start it again.
+- **Expected:** 1: the game starts on the sideways remote's skin, and the page has "Wii Remote,
+  sideways" selected. 2: "Automatic (recommended)" selected. 3: the game starts with what Automatic
+  picks for it (its line on the page says which).
+- **Check:** human only; `WiiControllerPicksTest.aPickBecomesTheGamesOwnControllerTheNewestWinning`,
+  `ConsoleOptionsTest.aGamesOwnChoiceComesBeforeTheConsoles`.
+
+### RT-3003 — A controller the game refuses is said so, and the GameCube controller plays its skin
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** A Wii game of the player's own that is in the app's table (for example New
+  Super Mario Bros. Wii, which takes only the remote) and one that takes the GameCube controller
+  (for example Super Smash Bros. Brawl).
+- **Steps:**
+  1. In the first game, open the Controller page; pick "Classic Controller".
+  2. Pick "Automatic (recommended)" again; resume.
+  3. In the second game, pick "GameCube controller"; resume; play with the stick, A, B, X, Y, L, R, Z
+     and START.
+- **Expected:** 1: a yellow note under the list: "This game doesn't accept this controller."; it can
+  still be picked. 2: the note goes. 3: the skin is the GameCube's (the C stick, the large A); each
+  key does what that GameCube button does.
+- **Check:** human only; `WiiControllerTest.theTableSaysWhichControllersAGameRefuses`.
+
+### RT-3004 — The Controller page in every language, theme and window
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** The Wii game of RT-2999; a tablet or a foldable for step 3 if at hand.
+- **Steps:**
+  1. Open the Controller page in portrait, then in landscape.
+  2. Switch the app to the light theme and to Português (Brasil); open it again.
+  3. On the tablet (or unfolded), open it again.
+- **Expected:** 1: portrait is a sheet under the game; landscape fills the screen, the two pictures
+  side by side; everything reachable by scrolling. 2: light colours; every text translated (for
+  example "Controle", "Automático (recomendado)", "Na tela", "Num Wii de verdade", "Continuar"). 3:
+  the side panel, the game visible beside it.
+- **Check:** human only; the lookbook's `wii-controller` images (`WiiLookbookTest`).
+
+### RT-3005 — The upright Wii Remote's A, B, 1 and 2 sit where the Classic Controller's face buttons are
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** The Wii game of RT-2999, phone in portrait.
+- **Steps:**
+  1. Open the Controller page; pick "Classic Controller"; resume; note where a, b, x and y are.
+  2. Open the page again; pick "Wii Remote" (upright); resume; look at the keys; turn to landscape.
+  3. Press A, B, 1 and 2 in the game.
+- **Expected:** 1: a, b, x and y in a diamond on the right. 2: A in a's place (right), B in b's
+  (bottom), 1 in y's (left) and 2 in x's (top), the same size and spacing as the Classic
+  Controller's; the D-pad, −, HOME, + and SHAKE where they were; the same in landscape. 3: each
+  does what that Wii Remote button does in the game.
+- **Check:** human only; `OwnFormatBundledSkinsTest.everyWiiControllerPackagePressesWhatThatControllerReads`.
+
+### RT-3006 — Every Wii controller reads the D-pad the way it is pressed, in a sideways game and an upright one
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** Two Wii games of the player's own: one played with the remote on its side (for
+  example Kirby's Return to Dream Land or Kirby's Dream Collection) and one played with it upright
+  (for example Wii Party or Wii Play); a gamepad (or the emulator's virtual one) for step 4.
+- **Steps:**
+  1. Start the sideways game; open the Controller page; pick "Wii Remote" (upright); resume.
+  2. In a level or a menu, press Up, Down, Left and Right on the on-screen D-pad.
+  3. Repeat steps 1–2 with "Wii Remote, sideways", and with "Automatic".
+  4. Connect the gamepad; repeat steps 1–3 with the gamepad's D-pad.
+  5. Quit; start the sideways game again (it starts on the controller picked last); press the four directions.
+  6. In the upright game, repeat steps 1–4 with "Wii Remote" and "Wii Remote, sideways".
+- **Expected:** 2–6: in every controller, game and input, the game moves the way pressed: Up goes
+  up, Down down, Left left, Right right (the upright remote in a sideways game no longer reads Up
+  as Left; the sideways remote in an upright game no longer reads it turned either). The buttons
+  are unchanged: each still does what its label says.
+- **Check:** human only; `WiiControllerTest.theDpadTurnsWhenTheRemoteIsHeldTheOtherWayFromTheGames`,
+  `WiiControllerTest.theTableSaysWhichWayAGameReadsTheRemoteAlone`.
