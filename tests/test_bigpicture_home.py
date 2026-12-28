@@ -201,6 +201,26 @@ class TheHomePage(BigPictureCase):
             home.refresh()
         self.assertTrue(home.empty.get_visible())
 
+    def test_counts_and_a_library_change(self):
+        shell = self.shell
+        self.assertEqual(shell.game_count("SFC"), 2)
+        self.assertEqual(shell.game_count(ALL_CONSOLES_ID), 3)
+        self.assertEqual(shell.game_count(FAVORITES_ID), 0)
+        self.assertEqual(shell.game_count(RECENT_ID), 0)
+        # A console the window has not loaded yet is read from its playlist.
+        self.win._initial_roms.pop("FC", None)
+        self.assertEqual(shell.game_count("FC"), 1)
+        with mock.patch.object(shell.home, "refresh") as refresh:
+            shell.on_library_changed()
+        refresh.assert_called_once_with()
+        self.leave()
+        with mock.patch.object(shell.home, "refresh") as refresh:
+            shell.on_library_changed()  # inert while the mode is off
+        refresh.assert_not_called()
+        # The glyphs wait for the navigator.
+        with mock.patch.object(self.win, "navigation", None):
+            shell.sync_glyphs()
+
     def test_the_resume_tile_is_the_size_of_the_design(self):
         css = theme.stylesheet(1.0)
         rule = css[css.index(".big-picture .bp-resume-tile {"):]

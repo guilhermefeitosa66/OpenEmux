@@ -127,6 +127,11 @@ class TheTabs(BigPictureCase):
         self.assertFalse(shell.handle_back())
         self.assertTrue(self.win.big_picture)
 
+    def test_a_pad_connecting_reaches_the_shell(self):
+        with mock.patch.object(self.shell, "sync_status") as sync:
+            self.win.navigation.on_gamepad_connected("Pad")
+        sync.assert_called()
+
     def test_b_on_every_tab_goes_home(self):
         shell = self.shell
         self.show()
@@ -324,6 +329,18 @@ class TheTabs(BigPictureCase):
         self.press("down")
         self.assertIs(self.focus_widget(), shell.home.cards[0])
         self.assertFalse(shell.in_tab_bar(None))
+        # Left and Right walk the bar, not out of it.
+        nav = self.win.navigation
+        shell.tab_bar.focus_current()
+        with mock.patch.object(shell, "focus_tabs") as tabs:
+            nav._reach_tab_bar_if_stuck("up", self.focus_widget(), self.win)
+        tabs.assert_not_called()
+        # Multi-select keeps Up on the games.
+        shell.home.cards[0].grab_focus()
+        with mock.patch.object(type(self.win), "selection_mode_active", new_callable=mock.PropertyMock,
+                               return_value=True), mock.patch.object(shell, "focus_tabs") as tabs:
+            nav._reach_tab_bar_if_stuck("up", self.focus_widget(), self.win)
+        tabs.assert_not_called()
         # On every root, Up from the top reaches the bar and Down comes back.
         for tab in ("collections", "import", "settings"):
             shell.switch_tab(tab)

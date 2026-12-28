@@ -514,16 +514,19 @@ class ThePagesTests(_SmartCase):
 
 @needs_display
 class BigPictureTests(BigPictureCase):
-    def test_the_shelf_and_the_chip_show_the_smart_icon(self):
+    def test_the_collections_card_shows_the_smart_icon(self):
+        from openemux.ui.bigpicture.cards import card_for
+
         manager = self.win.collection_manager
         slug = manager.create_smart("SNES", SNES)
         self.win.refresh_library(force=True)
-        card = self.shell.shelf._card_for(collection_scope(slug))
+        card = card_for(self.shell, collection_scope(slug))
         self.assertEqual(card.style_kind, "collection")
         icons = [w.get_icon_name() for w in _walk(card) if isinstance(w, Gtk.Image)]
         self.assertIn(SMART_PLAYLIST_ICON, icons)
-        chip = self.shell.library._chip_icon(collection_scope(slug))
-        self.assertEqual(chip.get_icon_name(), SMART_PLAYLIST_ICON)
+        page = self.shell.collections_page()
+        page.refresh()
+        self.assertIn(collection_scope(slug), [card.scope_id for card in page.cards])
         self.assertEqual(self.shell.game_count(collection_scope(slug)), 2)
 
 if __name__ == "__main__":
