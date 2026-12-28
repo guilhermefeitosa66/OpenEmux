@@ -193,6 +193,13 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Mon Dec 28 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.31.0-1
+- New PlayStation 2 console icon
+- Big Picture's Recent page lists the last played first
+- Library grid no longer jumps or flickers while scrolling
+- Damaged library backups and badly encoded file names no longer break the app
+- Play time is counted once across a restore and Share Nearby
+
 * Sun Dec 27 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.30.0-1
 - PlayStation 2 support with the pcsx2 core
 - Play sessions, a Statistics page and a Trophy Case

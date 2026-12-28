@@ -120,6 +120,18 @@
   </keywords>
 
   <releases>
+    <release version="1.31.0" date="2026-12-28">
+      <description>
+        <p>A new PlayStation 2 icon and a round of fixes.</p>
+        <ul>
+          <li>The PlayStation 2 icon is now the slim console</li>
+          <li>Big Picture's Recent page lists the last played games first</li>
+          <li>The library grid no longer jumps back or flickers</li>
+          <li>A damaged library backup no longer stops the app from opening</li>
+          <li>Play time is counted once after a restore and Share Nearby</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.30.0" date="2026-12-27">
       <description>
         <p>PlayStation 2, play statistics and a library backup.</p>
