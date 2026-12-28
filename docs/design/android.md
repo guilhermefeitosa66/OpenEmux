@@ -408,9 +408,21 @@ Signed in to RetroAchievements without a Web API key, the achievements slot show
 **Built from:** `PauseSheet` (`game/PauseSheet.kt:298`), layouts from `pauseLayout` (`game/PauseLayout.kt`): PHONE (a bottom sheet under the game, dragged by its handle), LANDSCAPE (full screen, two columns), PANEL (tablet: a side panel, the game visible), TABLETOP (bottom half).
 - Header card over the game: title (`Title` 17sp white), "playing for", on a `#99000000` 20dp-radius card; save states strip.
 - Big buttons 56dp, 16dp radius: Continue (`Accent`), Restart (`Raised`); Save / Load row with a slot slider.
-- Action tiles (`pauseTiles`, `game/PauseTiles.kt:32`), 4 columns upright, 5 otherwise: Fast forward, Slow motion, Screenshot, Shader, Screens (NDS), Audio, Change skin, Edit skin, Touch controls, RetroArch menu, Quit (no speed, skin edit or RetroArch menu while playing together). Each `ActionTile` (`:1116`): a 60dp face, 18dp radius, `Surface2` (on: `AccentSoft` + 1.5dp `AccentBright`; warn, muted audio or Quit: `DangerBg` + `Danger`), 22dp icon, a label on up to two lines that shrinks to 8sp rather than break a word.
-- Sub-pages: States, state options and delete, Shader, Screens, Skin. Warnings (hardcore, netplay pause off) in `WarnBg` banners.
+- Action tiles (`pauseTiles`, `game/PauseTiles.kt:32`), 4 columns upright, 5 otherwise: Fast forward, Slow motion, Screenshot, Shader, Screens (NDS), Audio, Controller (Wii), Change skin, Edit skin, Touch controls, RetroArch menu, Quit (no speed, skin edit or RetroArch menu while playing together). Each `ActionTile` (`:1116`): a 60dp face, 18dp radius, `Surface2` (on: `AccentSoft` + 1.5dp `AccentBright`; warn, muted audio or Quit: `DangerBg` + `Danger`), 22dp icon, a label on up to two lines that shrinks to 8sp rather than break a word.
+- Sub-pages: States, state options and delete, Shader, Screens, Skin, Controller (Wii). Warnings (hardcore, netplay pause off) in `WarnBg` banners.
 *No screenshot: the pause sheet needs a game running, which the capture emulator (an x86_64 AVD running the release build's ARM cores through translation) could not start. Capture it on a device when this entry is next touched.*
+
+### Wii controller (issue 1519)
+
+**For:** the controller a Wii game plays with, picked while it runs. **Use when:** a Wii game on `dolphin`, out of a game together. **Built from:** `WiiControllerPage` and `WiiControllerButton` (`game/WiiControllerPage.kt`), the button placed by `WiiControllerKey` (`game/WiiControllerKey.kt`), applied by `GameActivity.applyWiiController`.
+- **Two ways in:** the Controller button over the game, beside the skin's menu key (left of it, or right when the left is off the window; the window's top right corner when the overlay has no menu key), a 44dp-minimum disc in `#99000000` with the `Icons.WiiRemote` glyph, shown while the on-screen controls are, named once by a toast the first time; and the pause sheet's Controller tile (the way in from a gamepad). The button opens the pause sheet straight on its page, and leaving that page resumes the game.
+- **The page:** `RadioCard`s on `Raised`: "Automatic (recommended)" first, its line naming what it picked for this game; then the Wii Remote and Nunchuk, the Wii Remote sideways, the Wii Remote upright, the Classic Controller and the GameCube controller, each with one line. A controller the game's table says it refuses adds a `WarnBg` note ("This game doesn't accept this controller."), and is still allowed. Under them, side by side: "On screen" (the controls of the picked controller's skin, drawn small) and "On a real Wii" (line art of our own, how it is held, the screen pointed at in `AccentBright` dashes). Then Resume (`PrimaryButton`).
+- **Applied on resume:** the device is plugged into player 1's port while the game runs (the engine's `SET_PORT_DEVICE`), the pointer moved to suit it, and the skin redrawn for it: each controller has a package of its own (`WII_SIDEWAYS`, `WII_REMOTE`, `WII_CLASSIC` beside `WII`, every colour), the GameCube controller plays the GameCube's skin. The choice is kept for the game; the console's "Controller" setting stays the default for the others.
+
+![The Controller page on Automatic](img/android/wii-controller.webp)
+![A controller the game refuses](img/android/wii-controller.refused.light.webp)
+![Wide](img/android/wii-controller.landscape.webp)
+![The Controller button](img/android/wii-controller-button.webp)
 
 ---
 

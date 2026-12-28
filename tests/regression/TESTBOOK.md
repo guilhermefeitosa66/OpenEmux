@@ -33081,7 +33081,7 @@ in `openemux-android` (`WiiControllerTest.kt`, `ConsoleOptionsTest.kt`,
 - **Expected:** 1 and 3: Up looks up / climbs, Down crouches, Left and Right walk left and right
   (pressed = what the game does, for all four directions). 2: 1 runs, 2 jumps, A does what the
   game's A does, + pauses. 4: B runs (Wii 1) and A jumps (Wii 2).
-- **Check:** human only; `WiiControllerTest.automaticPlaysTheSidewaysGamesSidewaysAndTheRestWithTheNunchuk`,
+- **Check:** human only; `WiiControllerTest.automaticGivesEachListedGameTheSimplestControllerItTakes`,
   `OpenEmuxSkinLayoutsTest.theWiiButtonsPressWhatTheirLabelsSayOnEveryRemote`.
 
 ### RT-2995 — Any other Wii game plays with the Wii Remote and Nunchuk, D-pad upright
@@ -33107,7 +33107,8 @@ in `openemux-android` (`WiiControllerTest.kt`, `ConsoleOptionsTest.kt`,
   3. Pick "Wii Remote sideways"; start the Nunchuk game of RT-2995; press C and Z, then 1 and 2.
   4. Pick "Automatic" again.
 - **Expected:** 1: "Automatic" (selected), "Wii Remote and Nunchuk", "Wii Remote sideways",
-  "Wii Remote", "Classic Controller", and a description saying what Automatic does. 2: the game sees
+  "Wii Remote", "Classic Controller", "GameCube controller" (issue 1519), and a description saying
+  what Automatic does and that a game's own choice, picked in game, comes first. 2: the game sees
   the remote upright (Up moves left), as picked. 3: C and Z do nothing; 1 and 2 do what the
   remote's 1 and 2 do. 4: RT-2994 plays as before.
 - **Check:** human only; `ConsoleOptionsTest.theWiiDeviceIsResolvedOnlyForTheWiiOnDolphin`.
@@ -33141,3 +33142,115 @@ in `openemux-android` (`WiiControllerTest.kt`, `ConsoleOptionsTest.kt`,
   the game's six-button actions are. 3: both fires answer as on the 5200 joystick.
 - **Check:** human only (the engine reads `input_libretro_device_pN` from the launch config,
   `configuration.c`).
+
+## Android — Wii controller picked in game (issue 1519)
+
+A Wii game's controller is picked while it runs: the Controller button beside the skin's menu key,
+or the pause sheet's Controller tile, opens a page with "Automatic (recommended)" (what it picked
+for this game on its line) and five controllers, the picked one's on-screen controls ("On screen")
+and how it is held ("On a real Wii"). On Resume the engine plugs the new device into player 1's
+port while the game runs (`SET_PORT_DEVICE`), the pointer follows it and the skin is redrawn with
+that controller's package; the choice is kept for that game. Automatic now reads a table of the
+controllers each game takes (`assets/wii/controllers.txt`), the simplest one first; a game it does
+not know gets the Wii Remote and Nunchuk. The runner has no Android device and no Wii game may be
+used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTest --no-daemon` in
+`openemux-android` (`WiiControllerTest.kt`, `WiiControllerPicksTest.kt`, `WiiControllerKeyTest.kt`,
+`ConsoleOptionsTest.kt`, `PauseTilesTest.kt`, `BundledSkinsTest.kt`).
+
+### RT-2999 — The Controller button sits beside the menu key, on Wii games only
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** A Wii game of the player's own in the Wii folder; a game of another console;
+  no gamepad connected.
+- **Steps:**
+  1. Start the Wii game for the first time since installing this version; look at the skin's top.
+  2. Turn the phone to landscape; look again.
+  3. Pause, turn "Touch controls" off, resume; then on again.
+  4. Start the game of the other console.
+- **Expected:** 1: a round button with a Wii Remote drawn on it, next to the skin's menu key, as
+  large as the key (never smaller than a fingertip); a toast once: "New: Controller. Pick the Wii
+  controller this game uses, and see how it is held." (not on later starts). 2: the button follows
+  the menu key to its new place, inside the screen. 3: gone while the touch controls are off, back
+  with them. 4: no Controller button.
+- **Check:** human only; `WiiControllerKeyTest`.
+
+### RT-3000 — The button opens the Controller page; the pause sheet has its tile
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** The Wii game of RT-2999; a gamepad for step 4.
+- **Steps:**
+  1. Tap the Controller button.
+  2. Press Back (or the arrow at the page's top).
+  3. Open the pause sheet with the skin's menu key; look at the tiles; tap "Controller", then the arrow.
+  4. Connect the gamepad, open the pause sheet with its menu combo, move to "Controller" with the
+     D-pad and press A; move through the page and press B.
+- **Expected:** 1: the game pauses and the sheet opens on "Controller" (the game's title and "game
+  paused" under it): "Automatic (recommended)" first, with "<controller> for this game" on its line,
+  then "Wii Remote and Nunchuk", "Wii Remote, sideways", "Wii Remote", "Classic Controller",
+  "GameCube controller", each with a line; "On screen" and "On a real Wii" pictures; "Resume". 2:
+  the game resumes. 3: a "Controller" tile after "Audio"; its arrow goes back to the main page. 4:
+  the page is reached and walked with the pad; B goes back.
+- **Check:** human only; `PauseTilesTest.aWiiGameHasItsControllerAfterAudioButNotInAGameTogether`.
+
+### RT-3001 — Picking a controller switches it on resume, without restarting the game
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** A Wii game of the player's own that takes the Classic Controller (for example
+  a fighting or racing game), in a level.
+- **Steps:**
+  1. Open the Controller page; pick "Classic Controller"; look at the pictures; tap "Resume".
+  2. Play: the left stick, the right stick, a, b, x, y, L, R, ZL, ZR, −, + and HOME.
+  3. Open the page again; pick "Wii Remote, sideways"; resume; press 1 and 2.
+- **Expected:** 1: the pictures change to the Classic Controller's at once; on Resume the game goes
+  on from where it was (no restart, no loading), the skin now shows both sticks, the D-pad, a b x y
+  in a diamond, L ZL ZR R on the shoulders and − HOME + in the middle. 2: each key does what that
+  Classic Controller button does in the game. 3: the skin shows the D-pad on the left and 1, 2 large
+  with A, B small on the right; 1 and 2 do what the remote's 1 and 2 do (a game that does not
+  support it may ask to plug the Nunchuk back).
+- **Check:** human only; `BundledSkinsTest.everyWiiColourShipsEveryControllersPackage`; the engine's
+  `SET_PORT_DEVICE` (`command.c`).
+
+### RT-3002 — The choice is kept for that game only
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** RT-3001 done (the game on "Wii Remote, sideways"); a second Wii game; Settings ›
+  Consoles › Nintendo Wii › "Controller" on "Automatic".
+- **Steps:**
+  1. Quit the game; start it again from the library; open its Controller page.
+  2. Start the second Wii game; open its Controller page.
+  3. In the first game pick "Automatic (recommended)", resume, quit, start it again.
+- **Expected:** 1: the game starts on the sideways remote's skin, and the page has "Wii Remote,
+  sideways" selected. 2: "Automatic (recommended)" selected. 3: the game starts with what Automatic
+  picks for it (its line on the page says which).
+- **Check:** human only; `WiiControllerPicksTest.aPickBecomesTheGamesOwnControllerTheNewestWinning`,
+  `ConsoleOptionsTest.aGamesOwnChoiceComesBeforeTheConsoles`.
+
+### RT-3003 — A controller the game refuses is said so, and the GameCube controller plays its skin
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** A Wii game of the player's own that is in the app's table (for example New
+  Super Mario Bros. Wii, which takes only the remote) and one that takes the GameCube controller
+  (for example Super Smash Bros. Brawl).
+- **Steps:**
+  1. In the first game, open the Controller page; pick "Classic Controller".
+  2. Pick "Automatic (recommended)" again; resume.
+  3. In the second game, pick "GameCube controller"; resume; play with the stick, A, B, X, Y, L, R, Z
+     and START.
+- **Expected:** 1: a yellow note under the list: "This game doesn't accept this controller."; it can
+  still be picked. 2: the note goes. 3: the skin is the GameCube's (the C stick, the large A); each
+  key does what that GameCube button does.
+- **Check:** human only; `WiiControllerTest.theTableSaysWhichControllersAGameRefuses`.
+
+### RT-3004 — The Controller page in every language, theme and window
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** The Wii game of RT-2999; a tablet or a foldable for step 3 if at hand.
+- **Steps:**
+  1. Open the Controller page in portrait, then in landscape.
+  2. Switch the app to the light theme and to Português (Brasil); open it again.
+  3. On the tablet (or unfolded), open it again.
+- **Expected:** 1: portrait is a sheet under the game; landscape fills the screen, the two pictures
+  side by side; everything reachable by scrolling. 2: light colours; every text translated (for
+  example "Controle", "Automático (recomendado)", "Na tela", "Num Wii de verdade", "Continuar"). 3:
+  the side panel, the game visible beside it.
+- **Check:** human only; the lookbook's `wii-controller` images (`WiiLookbookTest`).
