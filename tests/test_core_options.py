@@ -519,3 +519,208 @@ class KeepingInGameChangesTests(unittest.TestCase):
         with mock.patch.object(core_options, "atomic_write_text", side_effect=OSError("read-only")), \
                 self.assertLogs("openemux.core.core_options", level="WARNING"):
             self.assertEqual(launch.write_back(), {})
+
+
+class GraphicsCatalogTests(unittest.TestCase):
+    """Issue 1530: the Graphics settings, in plain words, for the 3D consoles."""
+
+    CONSOLE_CORES = {
+        "GC": "dolphin", "WII": "dolphin", "N3DS": "azahar", "PS2": "pcsx2", "PSP": "ppsspp",
+        "DC": "flycast", "N64": "mupen64plus_next", "PS": "mednafen_psx_hw", "NDS": "desmume",
+    }
+
+    def test_every_3d_console_offers_resolution_on_a_core(self):
+        for console, stem in self.CONSOLE_CORES.items():
+            with self.subTest(console):
+                option = core_options.resolution_option(f"{stem}_libretro.so", console)
+                self.assertIsNotNone(option)
+                self.assertEqual(option.label_key, "graphics.resolution")
+
+    def test_every_graphics_option_is_well_formed(self):
+        for core, options in core_options.CORE_OPTIONS.items():
+            for option in options:
+                if not option.graphics:
+                    continue
+                with self.subTest(f"{core}/{option.key}"):
+                    self.assertIn(option.setting, core_options.GRAPHICS_SETTINGS)
+                    self.assertEqual(option.label_key, core_options.GRAPHICS_LABELS[option.setting][0])
+                    self.assertIn(option.default, option.values)
+                    if option.setting == "resolution":
+                        self.assertEqual(set(option.sizes), set(option.values))
+                        self.assertTrue(option.native)
+                        widths = [option.sizes[value][0] for value in option.values]
+                        self.assertEqual(widths, sorted(widths))
+                    for value, written in option.writes.items():
+                        self.assertIn(value, option.values)
+                        self.assertIn(option.key, written)
+
+    def test_every_new_core_is_found_by_its_own_folder(self):
+        # Their keys are shared with sibling builds (bsnes-hd beta, Snes9x 2010).
+        for core in core_options.CORE_OPTIONS:
+            if core == "gambatte":
+                continue
+            with self.subTest(core):
+                self.assertTrue(core_options.options_folder(f"{core}_libretro.so"))
+
+    def test_graphics_and_advanced_split_the_options(self):
+        graphics = core_options.graphics_options("dolphin_libretro.so", "WII")
+        self.assertEqual(
+            [option.setting for option in graphics], ["resolution", "anisotropy", "widescreen", "stutter"]
+        )
+        self.assertEqual([o.key for o in core_options.advanced_options("dolphin_libretro.so", "WII")],
+                         ["dolphin_ir_mode"])
+        self.assertIsNone(core_options.resolution_option("bsnes_libretro.so", "SFC"))
+        self.assertIsNone(core_options.resolution_option("", "SFC"))
+
+    def test_a_description_key_per_setting(self):
+        option = core_options.resolution_option("pcsx2_libretro.so", "PS2")
+        self.assertEqual(core_options.description_key(option), "graphics.resolution.description")
+        self.assertTrue(option.restart)
+
+    def test_resolution_values_read_as_multiples_with_their_screen(self):
+        option = core_options.resolution_option("dolphin_libretro.so", "GC")
+        said = core_options.resolution_labels(
+            option, lambda key, **kwargs: f"{key}:{kwargs.get('factor', '')}:{kwargs.get('screen', '')}"
+        )
+        self.assertEqual(said["1"], "graphics.resolution.original::")
+        self.assertEqual(said["2"], "graphics.resolution.for_screen:2x:720p")
+        self.assertEqual(said["3"], "graphics.resolution.for_screen:3x:1080p")
+        self.assertEqual(said["4"], "graphics.resolution.for_screen:4x:1440p")
+        # 1440p was named already, on 4x.
+        self.assertEqual(said["5"], "5x")
+        self.assertEqual(said["6"], "graphics.resolution.for_screen:6x:4K")
+        self.assertEqual(core_options.value_label("3", option, lambda key, **kw: key), "graphics.resolution.for_screen")
+
+    def test_a_fractional_multiple_is_shown_as_such(self):
+        option = core_options.resolution_option("flycast_libretro.so", "DC")
+        said = core_options.resolution_labels(option, lambda key, **kwargs: kwargs.get("factor", key))
+        self.assertEqual(said["960x720"], "1.5x")
+        self.assertEqual(said["640x480"], "graphics.resolution.original")
+
+    def test_a_screen_smaller_than_720p_is_not_named(self):
+        self.assertIsNone(core_options.screen_for((1024, 768)))
+        self.assertEqual(core_options.screen_for((3840, 2160)), "4K")
+
+    def test_numbers_are_shown_by_their_untranslated_names(self):
+        option = core_options.option_for_key("dolphin_libretro.so", "dolphin_max_anisotropy", "GC")
+        self.assertEqual(core_options.value_label("4", option, lambda key: key), "16x")
+        self.assertEqual(core_options.value_label("0", option, lambda key: key), "graphics.value.off")
+        self.assertEqual(core_options.value_label("4", option), "16x")
+
+    def test_mupen_writes_the_matching_widescreen_size(self):
+        written = core_options.expand(
+            "mupen64plus_next_libretro.so", {"mupen64plus-43screensize": "1280x960"}, "N64"
+        )
+        self.assertEqual(written, {
+            "mupen64plus-43screensize": "1280x960", "mupen64plus-169screensize": "1920x1080",
+        })
+
+    def test_melonds_turns_its_opengl_renderer_on_above_native(self):
+        option = core_options.resolution_option("melonds_libretro.so", "NDS")
+        written = core_options.expand("melonds_libretro.so", {option.key: option.values[2]}, "NDS")
+        self.assertEqual(written["melonds_opengl_renderer"], "enabled")
+        native = core_options.expand("melonds_libretro.so", {option.key: option.values[0]}, "NDS")
+        self.assertEqual(native, {option.key: option.values[0]})
+
+    def test_the_vulkan_only_options_are_left_out(self):
+        keys = [option.key for option in core_options.options_for_core("ppsspp_libretro.so", "PSP")]
+        self.assertNotIn("ppsspp_texture_shader", keys)
+        self.assertNotIn("ppsspp_mulitsample_level", keys)
+
+    def test_the_graphics_api_is_still_pinned(self):
+        self.assertEqual(core_options.fixed_options("pcsx2_libretro.so", "PS2"), {"pcsx2_renderer": "OpenGL"})
+        self.assertEqual(
+            core_options.fixed_options("azahar_libretro.so", "N3DS"), {"citra_graphics_api": "OpenGL"}
+        )
+
+    def test_every_graphics_label_and_value_key_exists_in_every_locale(self):
+        from openemux.i18n import LOCALE_TRANSLATIONS
+
+        keys = set()
+        for name, description in core_options.GRAPHICS_LABELS.values():
+            keys.update((name, description))
+        for options in core_options.CORE_OPTIONS.values():
+            for option in options:
+                keys.update(option.value_label_keys.values())
+        for locale, table in LOCALE_TRANSLATIONS.items():
+            with self.subTest(locale):
+                self.assertEqual(sorted(keys - set(table)), [])
+
+
+class GameValuesTests(unittest.TestCase):
+    """Issue 1530: a game's own values over its console's."""
+
+    DOLPHIN = "dolphin_libretro.so"
+    SCALE = "dolphin_efb_scale"
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.store = CoreOptionsStore(Path(self._tmp.name) / "core_options.config")
+
+    def test_a_game_value_round_trips_and_wins_over_the_console(self):
+        self.store.set_for_console("GC", self.DOLPHIN, self.SCALE, "2")
+        self.assertEqual(self.store.set_for_rom("/g/a.iso", "GC", self.DOLPHIN, self.SCALE, "3"), {self.SCALE: "3"})
+        self.assertEqual(self.store.effective("/g/a.iso", "GC", self.DOLPHIN), {self.SCALE: "3"})
+        self.assertEqual(self.store.effective("/g/b.iso", "GC", self.DOLPHIN), {self.SCALE: "2"})
+        self.assertEqual(self.store.effective(None, "GC", self.DOLPHIN), {self.SCALE: "2"})
+
+    def test_the_original_value_on_a_game_is_a_choice_and_is_written(self):
+        self.store.set_for_console("GC", self.DOLPHIN, self.SCALE, "3")
+        self.store.set_for_rom("/g/a.iso", "GC", self.DOLPHIN, self.SCALE, "1")
+        self.assertEqual(self.store.effective("/g/a.iso", "GC", self.DOLPHIN), {self.SCALE: "1"})
+
+    def test_giving_the_value_back_follows_the_console_and_drops_the_entry(self):
+        self.store.set_for_rom("/g/a.iso", "GC", self.DOLPHIN, self.SCALE, "3")
+        self.store.set_for_rom("/g/a.iso", "GC", self.DOLPHIN, self.SCALE, None)
+        self.assertEqual(self.store.game_values("/g/a.iso"), {})
+        self.assertNotIn(core_options.GAMES, self.store.load())
+
+    def test_a_value_or_option_the_core_does_not_know_is_refused(self):
+        self.store.set_for_rom("/g/a.iso", "GC", self.DOLPHIN, self.SCALE, "99")
+        self.store.set_for_rom("/g/a.iso", "GC", self.DOLPHIN, "nope", "1")
+        self.assertEqual(self.store.game_values("/g/a.iso"), {})
+
+    def test_another_core_does_not_carry_values_it_does_not_know(self):
+        self.store.set_for_rom("/g/a.iso", "GC", self.DOLPHIN, self.SCALE, "3")
+        self.assertEqual(self.store.get_for_rom("/g/a.iso", "GC", "gambatte_libretro.so"), {})
+
+    def test_several_at_once(self):
+        values = {self.SCALE: "2", "dolphin_widescreen_hack": "enabled"}
+        self.assertEqual(self.store.set_many_for_rom("/g/a.iso", "GC", self.DOLPHIN, values), values)
+
+    def test_a_game_follows_a_rename_and_goes_with_a_delete(self):
+        self.store.set_for_rom("/g/a.iso", "GC", self.DOLPHIN, self.SCALE, "3")
+        self.store.set_for_rom("/g/c.iso", "GC", self.DOLPHIN, self.SCALE, "2")
+        self.store.repath_rom("/g/a.iso", "/g/b.iso")
+        self.store.repath_rom("/g/none.iso", "/g/x.iso")
+        self.assertEqual(sorted(self.store.rom_override_paths()), ["/g/b.iso", "/g/c.iso"])
+        self.store.forget_rom("/g/b.iso")
+        self.store.forget_rom("/g/none.iso")
+        self.assertEqual(self.store.rom_override_paths(), ["/g/c.iso"])
+        self.store.forget_rom("/g/c.iso")
+        self.assertNotIn(core_options.GAMES, self.store.load())
+
+    def test_a_damaged_games_entry_reads_as_nothing(self):
+        self.store.save({core_options.GAMES: ["not", "a", "dict"]})
+        self.assertEqual(self.store.rom_override_paths(), [])
+        self.store.save({core_options.GAMES: {"/g/a.iso": "nope", "/g/b.iso": {"options": 3}}})
+        self.assertEqual(self.store.game_values("/g/a.iso"), {})
+        self.assertEqual(self.store.game_values("/g/b.iso"), {})
+        self.store.set_for_rom("/g/a.iso", "GC", self.DOLPHIN, self.SCALE, "2")
+        self.assertEqual(self.store.game_values("/g/a.iso"), {self.SCALE: "2"})
+
+    def test_the_console_entries_ignore_the_games(self):
+        self.store.set_for_rom("/g/a.iso", "GC", self.DOLPHIN, self.SCALE, "3")
+        self.assertEqual(self.store.get_for_console("GC", self.DOLPHIN), {})
+
+
+class OwningAKeyTests(unittest.TestCase):
+    def test_an_owned_key_is_not_an_in_game_change(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "launch.opt"
+            path.write_text('dolphin_efb_scale = "3"\nother = "b"\n', encoding="utf-8")
+            launch = core_options.LaunchOptionsFile(str(path), {"dolphin_efb_scale": "1", "other": "a"}, (), None)
+            self.assertEqual(launch.changes(), {"dolphin_efb_scale": "3", "other": "b"})
+            launch.own({"dolphin_efb_scale": "3"})
+            self.assertEqual(launch.changes(), {"other": "b"})

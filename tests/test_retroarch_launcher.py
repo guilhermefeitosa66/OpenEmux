@@ -3029,3 +3029,89 @@ class QuickMenuCoreOptionsTests(unittest.TestCase):
         _proc, error, _cmd, _cfg = RomPatchLaunchTests()._launch(self.base, str(rom))
         self.assertIsNone(error)
         self.assertIsNone(_proc._openemux_core_options)
+
+
+class GraphicsLaunchTests(unittest.TestCase):
+    """Issue 1530: a game's own Graphics values, and the runs of the test."""
+
+    CORE = f"mednafen_psx_hw_libretro{CORE_SUFFIX}"
+    SCALE = "beetle_psx_hw_internal_resolution"
+
+    def _launcher(self, base):
+        binary = base / "retroarch"
+        core = base / self.CORE
+        binary.write_text("", encoding="utf-8")
+        core.write_text("", encoding="utf-8")
+        cfg = _DummyConfig(base, binary, core)
+        cfg.core_options = CoreOptionsStore(base / "core_options.config")
+        return RetroArchLauncher(base, cfg), cfg
+
+    def _written(self, override):
+        lines = Path(override).read_text(encoding="utf-8").splitlines()
+        named = [line for line in lines if line.startswith("core_options_path")]
+        if not named:
+            return None
+        return Path(named[0].split("=", 1)[1].strip().strip('"')).read_text(encoding="utf-8")
+
+    def test_the_games_value_goes_over_the_consoles(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            launcher, cfg = self._launcher(base)
+            cfg.core_options.set_for_console("PS", self.CORE, self.SCALE, "2x")
+            cfg.core_options.set_for_rom("/g/a.cue", "PS", self.CORE, self.SCALE, "4x")
+            game = self._written(launcher._write_runtime_override("PS", core_filename=self.CORE, rom_path="/g/a.cue"))
+            other = self._written(launcher._write_runtime_override("PS", core_filename=self.CORE, rom_path="/g/b.cue"))
+        self.assertIn(f'{self.SCALE} = "4x"', game)
+        self.assertIn(f'{self.SCALE} = "2x"', other)
+
+    def test_a_session_never_gets_the_games_own_values(self):
+        netplay = Mock()
+        netplay.runtime_overrides.return_value = {}
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            launcher, cfg = self._launcher(base)
+            cfg.core_options.set_for_rom("/g/a.cue", "PS", self.CORE, self.SCALE, "4x")
+            with patch.object(launcher, "_gc_ipl_options", return_value={}):
+                written = self._written(launcher._write_runtime_override(
+                    "PS", core_filename=self.CORE, rom_path="/g/a.cue", netplay=netplay,
+                ))
+        self.assertIsNone(written)
+
+    def test_nothing_chosen_still_writes_no_options_file(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            launcher, _cfg = self._launcher(base)
+            written = self._written(launcher._write_runtime_override("PS", core_filename=self.CORE, rom_path="/g/a.cue"))
+        self.assertIsNone(written)
+
+    def test_a_test_run_is_capped_by_frames_and_lists_every_file_it_wrote(self):
+        from openemux.core.graphics_bench import BenchLaunch
+
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            launcher, cfg = self._launcher(base)
+            cfg.core_options.set_for_rom("/g/a.cue", "PS", self.CORE, self.SCALE, "4x")
+            bench = BenchLaunch({self.SCALE: "2x"}, 120)
+            entry = EntryLaunch(slot=0, sandbox=base / "sandbox")
+            with patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen_mock:
+                popen_mock.return_value = Mock()
+                proc, error = launcher.launch_process(
+                    "/g/a.cue", "PS", check_bios=False, resume=False, entry=entry, bench=bench,
+                )
+                _close_log(proc)
+            self.assertIsNone(error)
+            cmd = popen_mock.call_args[0][0]
+            self.assertIn("--max-frames=120", cmd)
+            files = [Path(path) for path in bench.files]
+            self.assertEqual(len(files), 4)
+            self.assertTrue(all(path.exists() for path in files))
+            override = [path for path in files if path.name.startswith("runtime_")][0]
+            text = override.read_text(encoding="utf-8")
+            self.assertIn('video_vsync = "false"', text)
+            self.assertIn('cheevos_enable = "false"', text)
+            options = [path for path in files if path.name.startswith("coreopts_")][0]
+            # The candidate, over the game's own value.
+            self.assertIn(f'{self.SCALE} = "2x"', options.read_text(encoding="utf-8"))
+            self.assertEqual(bench.log_path, [path for path in files if path.suffix == ".log"][0])
+            bench.cleanup()
+            self.assertFalse(any(path.exists() for path in files))

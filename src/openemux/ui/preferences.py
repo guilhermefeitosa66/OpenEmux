@@ -2684,9 +2684,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         which options it has, and a stale group would offer settings the new
         core never heard of.
         """
-        for row in self._core_options_rows:
+        for row in self._core_options_rows + getattr(self, "_graphics_rows", []):
             self._core_options_group.remove(row)
         self._core_options_rows = []
+        #: One "Graphics" row per console that has them (issue 1530).
+        self._graphics_rows = []
 
         store = self.config.core_options
         any_rows = False
@@ -2703,8 +2705,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 row.add_prefix(console_icon(console_id))
                 row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
                 row.connect("activated", lambda _r, c=console_id: self.open_console_graphics(c))
+                row.console_id = console_id
                 self._core_options_group.add(row)
-                self._core_options_rows.append(row)
+                self._graphics_rows.append(row)
                 any_rows = True
             options = core_options.advanced_options(core_filename, console_id)
             if not options:
