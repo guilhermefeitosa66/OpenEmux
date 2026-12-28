@@ -33,7 +33,7 @@ class CatalogTests(unittest.TestCase):
         )
 
     def test_a_core_with_no_entry_has_no_options(self):
-        self.assertEqual(core_options.options_for_core("snes9x_libretro.so", "SFC"), [])
+        self.assertEqual(core_options.options_for_core("nestopia_libretro.so", "FC"), [])
 
     def test_every_option_default_is_one_of_its_own_values(self):
         # A default outside the list would mean the UI opens on a value the
@@ -55,7 +55,7 @@ class CatalogTests(unittest.TestCase):
     def test_the_option_prefix_is_the_cores_own_name(self):
         self.assertEqual(core_options.option_prefix(BEETLE), "beetle_psx_hw_")
         self.assertEqual(core_options.option_prefix(PPSSPP), "ppsspp_")
-        self.assertEqual(core_options.option_prefix("snes9x_libretro.so"), "")
+        self.assertEqual(core_options.option_prefix("nestopia_libretro.so"), "")
 
 
 class SanitizeTests(unittest.TestCase):
@@ -238,7 +238,7 @@ class DreamcastThreadedRenderingTests(unittest.TestCase):
     """Issue 1141: Flycast's threaded rendering, a per-console choice."""
 
     def test_the_dreamcast_offers_on_and_off_with_on_by_default(self):
-        [option] = core_options.options_for_core(FLYCAST, "DC")
+        [option] = core_options.advanced_options(FLYCAST, "DC")
         self.assertEqual(option.key, THREADED)
         self.assertEqual(option.values, ["enabled", "disabled"])
         self.assertEqual(option.default, "enabled")
@@ -248,10 +248,12 @@ class DreamcastThreadedRenderingTests(unittest.TestCase):
         self.assertEqual(core_options.sanitize(FLYCAST, {THREADED: "enabled"}, "DC"), {})
 
     def test_the_option_prefix_finds_flycasts_options_file(self):
-        self.assertEqual(core_options.option_prefix(FLYCAST), THREADED)
+        # Its Graphics settings are reicast_* too (issue 1530).
+        self.assertEqual(core_options.option_prefix(FLYCAST), "reicast_")
+        self.assertEqual(core_options.options_folder(FLYCAST), "Flycast")
 
     def test_the_value_labels_are_translated(self):
-        [option] = core_options.options_for_core(FLYCAST, "DC")
+        [option] = core_options.advanced_options(FLYCAST, "DC")
         said = [core_options.value_label(v, option, lambda key: f"t:{key}") for v in option.values]
         self.assertEqual(said, [
             "t:core_options.threaded_rendering.on",
@@ -372,8 +374,8 @@ class NintendoDsScreenLayoutTests(unittest.TestCase):
     """Issue 1306: the two DS cores' screen layout, with Android's four."""
 
     def test_both_ds_cores_offer_the_same_four_layouts(self):
-        [desmume] = core_options.options_for_core(DESMUME, "NDS")
-        [melonds] = core_options.options_for_core(MELONDS, "NDS")
+        [desmume] = core_options.advanced_options(DESMUME, "NDS")
+        [melonds] = core_options.advanced_options(MELONDS, "NDS")
         self.assertEqual(desmume.key, "desmume_screens_layout")
         self.assertEqual(desmume.values, ["top/bottom", "left/right", "top only", "bottom only"])
         self.assertEqual(desmume.default, "top/bottom")
@@ -403,8 +405,9 @@ class NintendoDsScreenLayoutTests(unittest.TestCase):
             self.assertEqual(core_options.sanitize(DESMUME, {"desmume_screens_layout": value}, "NDS"), {})
 
     def test_the_option_prefix_finds_each_cores_options_file(self):
-        self.assertEqual(core_options.option_prefix(DESMUME), "desmume_screens_layout")
-        self.assertEqual(core_options.option_prefix(MELONDS), "melonds_screen_layout")
+        # With the Graphics settings the prefix is the core's (issue 1530).
+        self.assertEqual(core_options.option_prefix(DESMUME), "desmume_")
+        self.assertEqual(core_options.option_prefix(MELONDS), "melonds_")
 
     def test_each_ds_core_is_found_by_its_own_folder(self):
         self.assertEqual(core_options.options_folder(DESMUME), "DeSmuME")

@@ -23,7 +23,9 @@ gi.require_version("Adw", "1")
 from gi.repository import GLib, Gtk, Pango
 
 from openemux.ui import steam_flow
-from openemux.core import cartridge_colors, cartridge_render, cover_cache, play_status, save_history, save_states
+from openemux.core import (
+    cartridge_colors, cartridge_render, core_options, cover_cache, play_status, save_history, save_states,
+)
 from openemux.core.rom_actions import can_rename
 from openemux.core.collections import KIND_SMART
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
@@ -31,7 +33,7 @@ from openemux.core.game_metadata import display_title
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art, resolve_local_art
 from openemux.core.systems import get_system_display_name
-from openemux.ui import save_history_ui
+from openemux.ui import graphics_dialog, save_history_ui
 from openemux.ui.bigpicture.widgets import (
     ROW_ACTION,
     ROW_CHOICE,
@@ -60,6 +62,8 @@ COVER_SIZE = (480, 600)
 STATE_THUMBNAIL = 72
 #: The chooser id that stands for "the console default".
 CONSOLE_DEFAULT = ""
+#: The chooser id of "Find the best settings" in the Graphics list (issue 1530).
+GRAPHICS_FIND = "__find__"
 #: The chooser id of the "New playlist" option.
 NEW_PLAYLIST = "__new__"
 #: The ids of the artwork chooser's options.
@@ -181,6 +185,8 @@ class GameDetail(Gtk.Box):
         self.win = shell.win
         t = self.t = shell.win.t
         self.rom = None
+        #: The graphics test this page started (issue 1530), or None.
+        self._test = None
         #: ``(path, index)`` of a game hidden from this page (issue 1459).
         self._step_anchor = None
         self._states = []
@@ -308,6 +314,8 @@ class GameDetail(Gtk.Box):
         self.status_row = Row(t("context.status"), kind=ROW_CHOICE, on_activate=self._open_status_chooser)
         self.core_row = Row(t("context.core"), kind=ROW_CHOICE, on_activate=self._open_core_chooser)
         self.shader_row = Row(t("context.shader"), kind=ROW_CHOICE, on_activate=self._open_shader_chooser)
+        # The game's Graphics settings (issue 1530): a list of them, then each one's values.
+        self.graphics_row = Row(t("graphics.title"), kind=ROW_CHOICE, on_activate=self._open_graphics)
         self.color_row = Row(
             t("context.cartridge_color"), kind=ROW_CHOICE, on_activate=self._open_color_chooser
         )
@@ -328,7 +336,8 @@ class GameDetail(Gtk.Box):
         self.save_history_row = Row(
             t("details.save_history.row"), kind=ROW_ACTION, on_activate=self._open_save_history
         )
-        for row in (self.status_row, self.core_row, self.shader_row, self.color_row, self.playlists_row,
+        for row in (self.status_row, self.core_row, self.shader_row, self.graphics_row, self.color_row,
+                    self.playlists_row,
                     self.hide_row, self.save_history_row, self.steam_row, self.steam_art_row):
             rows.append(row)
         steam = steam_flow.flow_for(self.win)
@@ -465,6 +474,7 @@ class GameDetail(Gtk.Box):
             shaders.label_for_shader(shader) if shader else None,
             shaders.label_for_shader(config.get_shader_for_console(console)),
         )
+        self._sync_graphics()
         has_shells = len(cartridge_render.frame_colors_for(console)) >= 2
         self.color_row.set_visible(has_shells)
         if has_shells:
@@ -875,6 +885,157 @@ class GameDetail(Gtk.Box):
         if chosen != self.win.config_manager.get_rom_shader_override(self.rom["path"]):
             self.win.set_rom_shader(self.rom, chosen)
         self._sync_settings()
+
+    # -- Graphics (issue 1530) -------------------------------------------------------
+    def _sync_graphics(self):
+        offered = graphics_dialog.offered(self.win, self.rom)
+        self.graphics_row.set_visible(offered)
+        if not offered:
+            return
+        own = graphics_dialog.summary(self.t, self.win, self.rom)
+        self._show_choice(
+            self.graphics_row,
+            None if own == self.t("graphics.summary.console") else own,
+            self.t("graphics.summary.console"),
+        )
+
+    def _graphics_state(self):
+        rom, console = self.rom, self.rom["console"]
+        core = graphics_dialog.game_core(self.win, rom)
+        store = self.win.config_manager.core_options
+        return (
+            core,
+            core_options.graphics_options(core, console),
+            store.get_for_console(console, core),
+            store.get_for_rom(rom["path"], console, core),
+        )
+
+    def _open_graphics(self):
+        """Find the best settings, then every setting with its value now."""
+        t, rom = self.t, self.rom
+        console = rom["console"]
+        core, options, console_values, own = self._graphics_state()
+        if not options:
+            return self._offer_other_core(core)
+        entries = []
+        if graphics_dialog.BenchController.running(self.win):
+            progress = self.win.graphics_bench.progress
+            subtitle = self._test_progress(progress) if progress else t("graphics.find.starting")
+            entries.append({"id": GRAPHICS_FIND, "label": t("graphics.find.stop"), "subtitle": subtitle})
+        elif core_options.resolution_option(core, console) is not None:
+            entries.append({"id": GRAPHICS_FIND, "label": t("graphics.find.title"),
+                            "subtitle": t("graphics.find.description")})
+        for option in options:
+            if option.key in own:
+                value = core_options.value_label(own[option.key], option, t)
+            else:
+                value = t("details.console_default", value=core_options.value_label(
+                    console_values.get(option.key, option.default), option, t))
+            entries.append({"id": option.key, "label": t(option.label_key), "subtitle": value})
+        title = t("graphics.title")
+        self.shell.open_chooser(
+            title, entries, None, self._pick_graphics, crumbs=self._crumbs(title),
+            lead=t("graphics.scope.game", console=get_system_display_name(console)),
+        )
+        return True
+
+    def _test_progress(self, progress):
+        index, total, value = progress
+        option = self.win.graphics_bench.option
+        label = core_options.value_label(value, option, self.t)
+        return self.t("graphics.find.testing", value=label, index=index + 1, total=total)
+
+    def _pick_graphics(self, choice):
+        if choice == GRAPHICS_FIND:
+            if graphics_dialog.BenchController.running(self.win):
+                self.win.graphics_bench.cancel()
+            else:
+                self._start_test()
+            return
+        # The values open once the list's page has gone: the two share one page.
+        GLib.idle_add(once(lambda: self._open_graphics_values(choice)))
+
+    def _open_graphics_values(self, key):
+        t, rom = self.t, self.rom
+        core, options, console_values, own = self._graphics_state()
+        option = next((option for option in options if option.key == key), None)
+        if option is None:
+            return False
+        console_label = core_options.value_label(console_values.get(key, option.default), option, t)
+        entries = [{"id": CONSOLE_DEFAULT, "label": t("details.console_default", value=console_label)}]
+        entries += [{"id": value, "label": core_options.value_label(value, option, t)} for value in option.values]
+        title = t(option.label_key)
+        self.shell.open_chooser(
+            title, entries, own.get(key, CONSOLE_DEFAULT),
+            lambda value: self._set_graphics(core, option, value),
+            crumbs=self._crumbs(title), lead=t(core_options.description_key(option)),
+        )
+        return True
+
+    def _set_graphics(self, core, option, value):
+        store = self.win.config_manager.core_options
+        chosen = value or None
+        if chosen != store.get_for_rom(self.rom["path"], self.rom["console"], core).get(option.key):
+            store.set_for_rom(self.rom["path"], self.rom["console"], core, option.key, chosen)
+        self._sync_graphics()
+
+    def _offer_other_core(self, core):
+        """A game whose core has no Graphics settings: another core that has, for this game."""
+        other = graphics_dialog.other_core(self.win, self.rom["console"], core)
+        if other is None:
+            return False
+        catalog = self.win.core_catalog
+        current = catalog.display_name_for(core) if core else self.t("context.core.none")
+        return self.shell.confirm(
+            self.t("graphics.other_core.title", core=catalog.display_name_for(other)),
+            self.t("graphics.other_core.subtitle", current=current),
+            self.t("graphics.other_core.use"),
+            lambda: self._pick_core(other),
+            destructive=False,
+        )
+
+    def _start_test(self):
+        t = self.t
+        controller = graphics_dialog.BenchController(self.win, self.rom, on_done=self._test_done)
+        reason = controller.available()
+        if reason is not None:
+            self.win._toast(t(reason), timeout=4)
+            return False
+        controller.start(graphics_dialog.screen_width(self))
+        self.win._toast(t("graphics.find.started"), timeout=6)
+        self._test = controller
+        return True
+
+    def _test_done(self, recommendation, error):
+        t = self.t
+        controller = self._test
+        if recommendation is None:
+            self.win._toast(t(error) if error else t("graphics.find.cancelled"), timeout=6)
+            return
+        headline, reason = controller.describe(recommendation)
+        console = get_system_display_name(controller.console)
+        options = [
+            {"id": "game", "label": t("graphics.find.apply_game")},
+            {"id": "console", "label": t("graphics.find.apply_console", console=console)},
+            {"id": "cancel", "label": t("graphics.find.cancel")},
+        ]
+        self.shell.open_chooser(
+            headline, options, "game", lambda choice: self._apply_test(controller, recommendation, choice),
+            crumbs=self._crumbs(t("graphics.find.title")), lead=reason,
+        )
+
+    def _apply_test(self, controller, recommendation, choice):
+        t = self.t
+        if choice == "game":
+            controller.apply_to_game(recommendation)
+            self.win._toast(t("graphics.find.applied_game"), timeout=4)
+        elif choice == "console":
+            controller.apply_to_console(recommendation)
+            self.win._toast(
+                t("graphics.find.applied_console", console=get_system_display_name(controller.console)), timeout=4
+            )
+        if self.rom is not None and self.rom["path"] == controller.rom["path"]:
+            self._sync_graphics()
 
     def _open_color_chooser(self):
         t = self.t

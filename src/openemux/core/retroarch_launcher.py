@@ -551,7 +551,7 @@ class RetroArchLauncher:
             overlay_cfg = Path(overlay_dir) / name
         return overlay_bar.write_netplay_overlay(overlay_cfg, client=netplay.is_client)
 
-    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None, patch_save_dir=None, entry=None):
+    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None, patch_save_dir=None, entry=None, bench=None):
         """Assemble this launch's ``--appendconfig`` file and return its path.
 
         Seven concerns, one file. They used to be one 170-line function whose
@@ -640,6 +640,10 @@ class RetroArchLauncher:
             console, core_filename, runtime_dir, timestamp,
             extra=self._gc_ipl_options(console, core_filename, launch_prefix, netplay),
             launch_prefix=launch_prefix,
+            # A game's own Graphics values, never in a session: both players
+            # run the host's console settings (issue 1530).
+            rom_path=rom_path if netplay is None else None,
+            bench=bench,
         )
         if options_path:
             overrides["core_options_path"] = f'"{cfg_path(options_path)}"'
@@ -651,12 +655,20 @@ class RetroArchLauncher:
             # The user agreed to play this starting point without hardcore:
             # RetroArch refuses every state in hardcore (issue 1215).
             overrides[retroachievements.CHEEVOS_HARDCORE_KEY] = '"false"'
+        if bench is not None:
+            # A measuring run of "Find the best settings" (issue 1530):
+            # uncapped, silent, and touching nothing of the player's.
+            overrides.update(bench.overrides())
         if netplay is not None:
             # Last, so nothing above can undo a session's privacy settings
             # or give back an action that breaks it (issue 1075).
             overrides.update(netplay.runtime_overrides())
 
         override_path = runtime_dir / f"runtime_{resolve_system_id(console).lower()}_{timestamp}.cfg"
+        if bench is not None:
+            bench.files.append(override_path)
+            if options_path:
+                bench.files.append(Path(options_path))
 
         lines = [f"{key} = {value}" for key, value in sorted(overrides.items())]
         override_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -1358,6 +1370,7 @@ class RetroArchLauncher:
 
     def _write_core_options(
         self, console, core_filename, runtime_dir, timestamp, extra=None, launch_prefix=None,
+        rom_path=None, bench=None,
     ):
         """This launch's core-options file, or ``None`` when there is nothing to say.
 
@@ -1374,16 +1387,25 @@ class RetroArchLauncher:
         RetroArch saves the options to our file, not to its own ``.opt``:
         ``last_core_options`` says what was written, so the end of the game
         can keep what the user changed in RetroArch's menu (issue 1434).
+
+        ``rom_path`` adds the game's own Graphics values over the console's
+        (issue 1530); ``bench`` (a ``graphics_bench.BenchLaunch``) puts the
+        candidate being measured over both.
         """
         self.last_core_options = None
         if not core_filename:
             return None
         store = getattr(self.config_manager, "core_options", None)
         chosen = (
-            store.get_for_console(resolve_system_id(console), core_filename)
+            store.effective(rom_path, resolve_system_id(console), core_filename)
             if store is not None else {}
         )
-        chosen = {**chosen, **core_options.fixed_options(core_filename, console), **(extra or {})}
+        chosen = {
+            **chosen,
+            **(bench.options if bench is not None else {}),
+            **core_options.fixed_options(core_filename, console),
+            **(extra or {}),
+        }
         if not chosen and not core_options.has_launch_defaults(core_filename, console):
             return None
         opt_path, inherited = self._core_options_file(core_filename, launch_prefix)
@@ -1484,9 +1506,14 @@ class RetroArchLauncher:
     def launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
         force_extract=False, resume=True,
-        check_bios=True, netplay=None, patch=None, entry=None,
+        check_bios=True, netplay=None, patch=None, entry=None, bench=None,
     ):
         """Start the game, or say why it could not start.
+
+        ``bench`` (a ``graphics_bench.BenchLaunch``) is one measuring run of
+        "Find the best settings" (issue 1530): its options over the game's,
+        its overrides, ``--max-frames``, and every file the launch writes
+        listed in ``bench.files`` for the test to remove.
 
         ``patch`` is a ROM patch's ``rom["patch"]`` (issue 1169): ``rom_path``
         is then the patch file, and its base ROM is what RetroArch plays.
@@ -1506,7 +1533,7 @@ class RetroArchLauncher:
         try:
             return self._launch_process(
                 rom_path, console, state_slot, network_cmd_port, force_extract, resume,
-                check_bios=check_bios, netplay=netplay, patch=patch, entry=entry,
+                check_bios=check_bios, netplay=netplay, patch=patch, entry=entry, bench=bench,
             )
         except Exception as exc:
             logger.exception("retroarch launch failed before starting the process")
@@ -1515,7 +1542,7 @@ class RetroArchLauncher:
     def _launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
         force_extract=False, resume=True,
-        check_bios=True, netplay=None, patch=None, entry=None,
+        check_bios=True, netplay=None, patch=None, entry=None, bench=None,
     ):
         """``netplay`` is one side of a two-player session (issue 1075): the
         session's core, settings and bar, and RetroArch's host/connect flags.
@@ -1658,6 +1685,7 @@ class RetroArchLauncher:
             launch_prefix=launch_prefix,
             patch_save_dir=patch_save_dir,
             entry=entry,
+            bench=bench,
         )
         cmd.extend(["--appendconfig", runtime_override])
         cmd.extend(patch_args)
@@ -1682,6 +1710,8 @@ class RetroArchLauncher:
             cmd.extend(netplay.cli_args())
         if entry is not None and entry.uses_entry_slot:
             cmd.extend(["--entryslot", str(int(entry.slot))])
+        if bench is not None:
+            cmd.extend(bench.cli_args())
         cmd.append(content_path)
 
         log_handle = None
@@ -1691,6 +1721,9 @@ class RetroArchLauncher:
             timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
             log_path = runtime_dir / f"retroarch_{resolve_system_id(console).lower()}_{timestamp}.log"
             cmd_path = runtime_dir / f"retroarch_{resolve_system_id(console).lower()}_{timestamp}.cmd"
+            if bench is not None:
+                bench.files.extend([cmd_path, log_path])
+                bench.log_path = log_path
             cmd_path.write_text(" ".join(cmd), encoding="utf-8", errors=PATH_ERRORS)
             log_handle = open(log_path, "w", encoding="utf-8")
             # One line of ours above RetroArch's own, naming the driver and

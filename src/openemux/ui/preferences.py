@@ -2692,7 +2692,21 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         any_rows = False
         for console_id in SYSTEM_IDS:
             core_filename = self._resolved_core_for(console_id)
-            options = core_options.options_for_core(core_filename, console_id)
+            if core_options.graphics_options(core_filename, console_id):
+                # The console's Graphics settings (issue 1530): one row, the
+                # same dialog a game's opens.
+                row = Adw.ActionRow(
+                    title=self.t("graphics.title"),
+                    subtitle=f"{console_id} — {get_system_display_name(console_id)}",
+                    activatable=True,
+                )
+                row.add_prefix(console_icon(console_id))
+                row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+                row.connect("activated", lambda _r, c=console_id: self.open_console_graphics(c))
+                self._core_options_group.add(row)
+                self._core_options_rows.append(row)
+                any_rows = True
+            options = core_options.advanced_options(core_filename, console_id)
             if not options:
                 continue
             chosen = store.get_for_console(console_id, core_filename)
@@ -2714,6 +2728,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 self._core_options_rows.append(row)
                 any_rows = True
         self._core_options_group.set_visible(any_rows)
+
+    def open_console_graphics(self, console_id):
+        """The console's Graphics settings (issue 1530), over these preferences."""
+        from openemux.ui.graphics_dialog import GraphicsDialog
+
+        dialog = GraphicsDialog(self.win, console=console_id)
+        dialog.present(self)
+        return dialog
 
     def _on_core_option_changed(self, row, _param):
         console_id, core_filename, option = row._core_option

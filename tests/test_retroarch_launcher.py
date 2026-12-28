@@ -3006,7 +3006,7 @@ class QuickMenuCoreOptionsTests(unittest.TestCase):
     def test_a_core_whose_folder_is_unknown_has_nowhere_to_keep_them(self):
         self.config_root.mkdir(parents=True)
         self.assertEqual(
-            self.launcher._core_options_file("mednafen_psx_hw_libretro.so", ["retroarch"]), (None, {}))
+            self.launcher._core_options_file("gambatte_libretro.so", ["retroarch"]), (None, {}))
 
     def test_a_folder_that_cannot_be_listed_names_no_file_to_write(self):
         self.config_root.mkdir(parents=True)
