@@ -154,6 +154,14 @@ class TheDiscHeaderTests(unittest.TestCase):
             self.assertIsNone(disc_header.nintendo_console(_container(magic, 7)))
             self.assertIsNone(disc_header.nintendo_console(magic + b"\0" * 8))
 
+    def test_a_ciso_says_it_past_its_block_map(self):
+        self.assertEqual(disc_header.nintendo_console(_ciso(_plain(wii=True))), "WII")
+        self.assertEqual(disc_header.nintendo_console(_ciso(_plain(wii=False))), "GC")
+        self.assertIsNone(disc_header.nintendo_console(b"CISO" + b"\0" * 0x60))
+        with TemporaryDirectory() as tmp:
+            path = _write(Path(tmp) / "Disc.ciso", _ciso(_plain(wii=True)))
+            self.assertEqual(disc_header.read_console(path), "WII")
+
     def test_a_wbfs_is_always_the_wii(self):
         self.assertEqual(disc_header.nintendo_console(b"WBFS"), "WII")
 
@@ -207,9 +215,11 @@ class TheImportTests(unittest.TestCase):
         wii = _write(self.src / "A.iso", _plain(wii=True))
         cube = _write(self.src / "B.iso", _plain(wii=False))
         rvz = _write(self.src / "C.rvz", _container(disc_type=2))
+        ciso = _write(self.src / "F.ciso", _ciso(_plain(wii=False)))
         self.assertEqual(detect_console(wii), ["WII"])
         self.assertEqual(detect_console(cube), ["GC"])
         self.assertEqual(detect_console(rvz), ["WII"])
+        self.assertEqual(detect_console(ciso), ["GC"])
 
     def test_a_disc_the_header_cannot_tell_keeps_the_extension_order(self):
         other = _write(self.src / "Other.iso", b"\0" * 0x60)
@@ -245,7 +255,7 @@ class TheRulesOfTheConsoleTests(unittest.TestCase):
     def test_the_rules_it_shares_with_the_gamecube(self):
         self.assertIn("WII", REWIND_HEAVY_SYSTEMS)
         self.assertIn("WII", archives.EXTRACT_ON_IMPORT_SYSTEMS)
-        self.assertEqual(save_history.SHARED_SAVE_DIRS["WII"], ("User/Wii",))
+        self.assertEqual(save_history.SHARED_SAVE_DIRS["WII"], ("User/Wii/title/00010000",))
         self.assertEqual(CONSOLE_COVER_ASPECTS["WII"], 0.71)
         for consoles in (ANALOG_STICK_CONSOLES, RIGHT_STICK_CONSOLES, ANALOG_NATIVE_CONSOLES):
             self.assertIn("WII", consoles)
@@ -377,6 +387,21 @@ class TheControllerTableTests(unittest.TestCase):
         self.assertEqual(wii_controllers.turned_dpad(binds, 0), {})
         self.assertEqual(wii_controllers.turned_dpad(binds, 4), {})
 
+    def test_an_unbound_direction_turns_into_an_unbound_one(self):
+        # Up unbound: Right must not keep the right arrow while Down gets it.
+        binds = {"input_player1_right": '"right"', "input_player1_down": '"down"', "input_player1_left": '"left"'}
+        turned = wii_controllers.turned_dpad(binds, 1)
+        self.assertEqual(turned["input_player1_right"], '"nul"')
+        self.assertEqual(turned["input_player1_down"], '"right"')
+        self.assertEqual(sorted(turned.values()).count('"right"'), 1)
+        # A kind of bind with none of the four is left alone.
+        self.assertNotIn("input_player1_up_btn", turned)
+        self.assertEqual(
+            wii_controllers.turned_dpad({"input_player2_up_btn": '"h0up"'}, 1, player=2),
+            {"input_player2_right_btn": '"h0up"', "input_player2_down_btn": '"nul"',
+             "input_player2_left_btn": '"nul"', "input_player2_up_btn": '"nul"'},
+        )
+
 
 class TheLaunchTests(unittest.TestCase):
     def setUp(self):
@@ -389,7 +414,7 @@ class TheLaunchTests(unittest.TestCase):
             "active_device": "keyboard",
             "devices": {
                 "keyboard": {"type": "keyboard", "bindings": {"up": "up", "right": "right", "down": "down", "left": "left"}},
-                "gamepad_p2": {"type": "gamepad", "bindings": {}, "enabled": True},
+                "gamepad_p2": {"type": "gamepad", "bindings": {"up": "h0up"}, "enabled": True},
             },
         }
 
@@ -416,6 +441,9 @@ class TheLaunchTests(unittest.TestCase):
         self.assertIn('input_libretro_device_p1 = "1"', text)
         self.assertIn('input_player1_right = "up"', text)
         self.assertIn('input_player1_up = "left"', text)
+        # Player 2 holds the same remote, so the D-pad turns there too.
+        self.assertIn('input_libretro_device_p2 = "1"', text)
+        self.assertIn('input_player2_right_btn = "h0up"', text)
 
     def test_the_sideways_remote_in_an_upright_game_turns_it_back(self):
         self.config.input_profile["controller_type"] = 513

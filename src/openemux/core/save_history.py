@@ -101,8 +101,10 @@ KIND_SHARED = "shared"
 SHARED_SAVE_DIRS = {
     "GC": ("User/GC",),
     # The Wii's saves live in the NAND Dolphin makes under its user folder
-    # (issue 1513), one folder per title, never per game file.
-    "WII": ("User/Wii",),
+    # (issue 1513), one folder per title, never per game file: only the disc
+    # games' titles (00010000), not the console's settings, tickets and
+    # system titles beside them, which a restore must never roll back.
+    "WII": ("User/Wii/title/00010000",),
     "N3DS": ("Azahar/sdmc/Nintendo 3DS",),
     "PS2": ("pcsx2/memcards",),
 }

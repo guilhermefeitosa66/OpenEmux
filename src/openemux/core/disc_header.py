@@ -60,7 +60,10 @@ def _u32(head, at):
 
 
 def nintendo_console(head):
-    """``"GC"`` or ``"WII"`` for a disc header that says so, else ``None``."""
+    """``"GC"`` or ``"WII"`` for a disc header that says so, else ``None``.
+    A CISO's disc header is :data:`ID_BYTES` in, past its block map."""
+    if head[:4] == _CISO:
+        return nintendo_console(head[_CISO_DISC_AT:])
     if head[:4] in _CONTAINERS:
         return _DISC_TYPES.get(_u32(head, _DISC_TYPE_AT))
     if head[:4] == _WBFS:
@@ -83,8 +86,11 @@ def _read_head(path, size):
 
 def read_console(path):
     """The console the disc image at ``path`` names, reading at most
-    :data:`HEADER_BYTES`; ``None`` when it cannot be read or told."""
+    :data:`HEADER_BYTES` (:data:`ID_BYTES` for a CISO); ``None`` when it
+    cannot be read or told."""
     head = _read_head(path, HEADER_BYTES)
+    if head is not None and head[:4] == _CISO:
+        head = _read_head(path, ID_BYTES)
     return None if head is None else nintendo_console(head)
 
 
@@ -94,8 +100,7 @@ def _wii_disc_at(head):
         shift = head[_WBFS_SECTOR_SHIFT_AT] if len(head) > _WBFS_SECTOR_SHIFT_AT else None
         return 1 << shift if shift is not None and 9 <= shift <= 12 else None
     if head[:4] == _CISO:
-        disc = head[_CISO_DISC_AT:]
-        return _CISO_DISC_AT if nintendo_console(disc) == WII else None
+        return _CISO_DISC_AT if nintendo_console(head) == WII else None
     if nintendo_console(head) != WII:
         return None
     return _CONTAINER_DISC_AT if head[:4] in _CONTAINERS else 0

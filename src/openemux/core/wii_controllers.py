@@ -158,16 +158,19 @@ def turned_dpad(overrides, quarters, player=1):
 
     The control pressed for a direction is bound to the direction that many
     quarters on: with 1, what the player presses as Up reaches the core as
-    Right. Only the keys present in ``overrides`` are returned; nothing is
-    returned for 0.
+    Right. A kind of bind (keyboard, pad button...) ``overrides`` has none of
+    is left out; one it has is rewritten in all four directions, a direction
+    it leaves unbound turning into an unbound one (``"nul"``), so no control
+    is left on two directions. Nothing is returned for 0.
     """
     turned = {}
     if quarters % 4 == 0:
         return turned
     for suffix in _BIND_SUFFIXES:
-        for index, direction in enumerate(_CLOCKWISE):
-            source = f"input_player{player}_{direction}{suffix}"
-            if source in overrides:
-                target = _CLOCKWISE[(index + quarters) % 4]
-                turned[f"input_player{player}_{target}{suffix}"] = overrides[source]
+        keys = [f"input_player{player}_{direction}{suffix}" for direction in _CLOCKWISE]
+        if not any(key in overrides for key in keys):
+            continue
+        for index, source in enumerate(keys):
+            target = keys[(index + quarters) % 4]
+            turned[target] = overrides.get(source, '"nul"')
     return turned

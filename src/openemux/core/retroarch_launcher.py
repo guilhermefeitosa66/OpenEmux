@@ -809,13 +809,15 @@ class RetroArchLauncher:
         game_id = read_wii_game_id(rom_path) if rom_path else None
         device = wii_controllers.device(profile.get("controller_type"), game_id)
         result = {"input_libretro_device_p1": f'"{device}"'}
+        turn = wii_controllers.dpad_turn(device, game_id)
+        result.update(wii_controllers.turned_dpad(overrides, turn))
         devices = profile.get("devices", {}) or {}
         for device_id in EXTRA_PORT_DEVICE_IDS:
             if (devices.get(device_id) or {}).get("enabled"):
-                result[f"input_libretro_device_p{player_for_device(device_id)}"] = f'"{device}"'
-        result.update(
-            wii_controllers.turned_dpad(overrides, wii_controllers.dpad_turn(device, game_id))
-        )
+                player = player_for_device(device_id)
+                result[f"input_libretro_device_p{player}"] = f'"{device}"'
+                # Players 2-4 hold the same remote, so theirs turns too.
+                result.update(wii_controllers.turned_dpad(overrides, turn, player=player))
         return result
 
     def _asset_overrides(self, launch_prefix=None):
