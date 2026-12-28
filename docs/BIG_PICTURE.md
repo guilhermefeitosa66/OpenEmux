@@ -85,12 +85,14 @@ the theme.
   to a row: All games, Favorites, the playlists, and one card per console
   in the console's own color (`core/big_picture_shelf.py`, copied from
   Android's `Console.kt`) with its art, short code, name and count.
-- **The games** of a scope, list-detail: on the left the back link, the
-  eyebrow, title and count, the console chips (LB/RB), the filter chips
-  with counts (`core/library_facets.py`), the view's name with the
-  Cartridges / Covers / List switch (Big Picture's own view, the desktop's
-  untouched), and the window's own page for the scope, borrowed; on the
-  right the detail pane.
+- **The games** of a scope, across the whole width (issue 1527): one
+  header row with the back link, the title and count, the filter chips with
+  counts (`core/library_facets.py`), the running task, a newer release and
+  the cores offer as chips, search and the filter toggle; then the console
+  chips (LB/RB) with the Cartridges / Covers / List switch at their right
+  (Big Picture's own view, the desktop's untouched); then the window's own
+  page for the scope, borrowed, its cards never so tall that fewer than two
+  rows show. A game's details are a page of their own.
 - **The detail pane** (`ui/bigpicture/details.py`): expand, favorite and
   share; the art with "Search artwork…"; the title with its pencil; "Console
   · Core · played"; Play (Continue with an automatic state); the save states;

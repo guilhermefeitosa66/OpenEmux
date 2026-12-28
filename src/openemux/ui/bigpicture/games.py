@@ -1,15 +1,16 @@
-"""The games of a console, across the whole width (issues 957, 975).
+"""The games of a console, across the whole width (issues 957, 975, 1527).
 
-Top to bottom: "‹ Shelf" with the search and filter buttons;
-the scope's eyebrow (ALL CONSOLES, FAVORITES, the console's short code),
-its big title and how many games it has; the task banners; the console
-chips (All · Favorites · the playlists · every console), which LB and RB
-walk; the filter chips (Favorites · N, Has save state · N, Missing artwork
-· N, Never played · N); the view's name with the Cartridges / Covers /
-List switch; and the games themselves -- the window's own page for the
-scope, borrowed while the mode is on, so its grids, its per-console
-sections in "All" and its empty states are the desktop's -- at 200% at
-least, and grown so the columns fill the width (issue 1000).
+Two rows over the games, so they start high on the screen (issue 1527). The
+header row: "‹ Shelf", the scope's title and how many games it has, the
+filter chips (Favorites · N, Has save state · N, Missing artwork · N, Never
+played · N) in the room left over, the task banners as chips, then the
+search and filter buttons. The second row: the console chips (All ·
+Favorites · the playlists · every console), which LB and RB walk, with the
+Cartridges / Covers / List switch at their right. Then the games themselves
+-- the window's own page for the scope, borrowed while the mode is on, so
+its grids, its per-console sections in "All" and its empty states are the
+desktop's -- at 200%, grown so the columns fill the width (issue 1000) but
+never so tall that two rows do not fit.
 
 A game's details are a page of their own (``details.GameDetailsPage``),
 which A opens; B comes back here, to the same game, the scroll kept.
