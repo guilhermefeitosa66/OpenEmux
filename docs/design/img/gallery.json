@@ -1809,6 +1809,78 @@
    "surface": "android",
    "theme": "dark"
   },
+  "android/wii-controller-button.light.webp": {
+   "component": "WiiControllerButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/WiiControllerPage.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/wii-controller-button.webp": {
+   "component": "WiiControllerButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/WiiControllerPage.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/wii-controller.landscape.light.webp": {
+   "component": "WiiControllerPage",
+   "generator": "compose",
+   "layout": "landscape",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/WiiControllerPage.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/wii-controller.landscape.webp": {
+   "component": "WiiControllerPage",
+   "generator": "compose",
+   "layout": "landscape",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/WiiControllerPage.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/wii-controller.light.webp": {
+   "component": "WiiControllerPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/WiiControllerPage.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/wii-controller.refused.light.webp": {
+   "component": "WiiControllerPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/WiiControllerPage.kt",
+   "state": "refused",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/wii-controller.refused.webp": {
+   "component": "WiiControllerPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/WiiControllerPage.kt",
+   "state": "refused",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/wii-controller.webp": {
+   "component": "WiiControllerPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/WiiControllerPage.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
   "big-picture/chooser-play-together.webp": {
    "generator": "gallery",
    "scene": "big-picture/chooser-play-together",
