@@ -956,7 +956,7 @@ class GameDetail(Gtk.Box):
         GLib.idle_add(once(lambda: self._open_graphics_values(choice)))
 
     def _open_graphics_values(self, key):
-        t, rom = self.t, self.rom
+        t = self.t
         core, options, console_values, own = self._graphics_state()
         option = next((option for option in options if option.key == key), None)
         if option is None:
