@@ -82,7 +82,9 @@ them will be declined however well it is written, so raise it in an issue
 first if you think the reasoning should change.
 
 - **A RetroArch settings panel.** OpenEmux exposes what a library user needs.
-  Per-console core choice, input mapping and shaders are the ceiling of what it
+  Per-console core choice, input mapping, shaders and a short, curated set of
+  graphics settings for the 3D consoles (resolution, filters, widescreen, in
+  plain words, per console or per game; issue 1530) are the ceiling of what it
   configures, not a floor to build up from. Anything beyond that is RetroArch's
   own menu, one hotkey away in game.
 - **A generic launcher.** It is not a frontend for Steam, native Linux games or

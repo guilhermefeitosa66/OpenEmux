@@ -1993,6 +1993,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/graphics.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/graphics",
+   "state": "a game's Graphics list",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/import.webp": {
    "generator": "gallery",
    "scene": "big-picture/import",
@@ -2522,6 +2529,34 @@
    "generator": "gallery",
    "scene": "desktop/first-boot",
    "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/graphics-console.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/graphics-console",
+   "state": "a console's settings",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/graphics-console.webp": {
+   "generator": "gallery",
+   "scene": "desktop/graphics-console",
+   "state": "a console's settings",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/graphics-game.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/graphics-game",
+   "state": "a game's own value, a test result",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/graphics-game.webp": {
+   "generator": "gallery",
+   "scene": "desktop/graphics-game",
+   "state": "a game's own value, a test result",
    "surface": "desktop",
    "theme": "dark"
   },

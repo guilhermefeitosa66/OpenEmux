@@ -163,7 +163,7 @@ class TheGameSettingsTests(_GraphicsCase):
         self.assertEqual(self.store.game_values(self.game["path"]), {SCALE: "3"})
         self.assertTrue(row.reset_button.get_visible())
         self.assertEqual(changed, [1])
-        dialog.rows[0].set_selected(3)  # the same value again: nothing to do
+        dialog._on_selected(row, None)  # the same value again: nothing to do
         self.assertEqual(changed, [1])
         row.reset_button.emit("clicked")
         self.assertEqual(self.store.game_values(self.game["path"]), {})

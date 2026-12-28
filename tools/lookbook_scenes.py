@@ -656,6 +656,57 @@ def details_play_together(ctx):
     ctx.dialog_cleanup()
 
 
+# -- desktop: Graphics settings (issue 1530) --------------------------------
+
+def _graphics_game(ctx):
+    """A made-up GameCube game on dolphin: the demo library has no 3D console.
+
+    The dialog asks which core the game runs with; the gallery's box has no
+    dolphin installed, so the answer is pinned for the scene.
+    """
+    from openemux.ui import graphics_dialog
+
+    real = graphics_dialog.game_core
+    graphics_dialog.game_core = lambda win, rom: "dolphin_libretro.so"
+    ctx.cleanups.append(lambda: setattr(graphics_dialog, "game_core", real))
+    rom = {"path": "/demo/GC/Star Racer.iso", "console": "GC", "name": "Star Racer"}
+    store = ctx.win.config_manager.core_options
+    store.set_for_rom(rom["path"], "GC", "dolphin_libretro.so", "dolphin_efb_scale", "3")
+    ctx.cleanups.append(lambda: store.forget_rom(rom["path"]))
+    return rom
+
+
+@scene("desktop/graphics-game", state="a game's own value, a test result", size=(1280, 1000), settle=1.0)
+def graphics_game(ctx):
+    from openemux.core import graphics_bench
+    from openemux.ui.graphics_dialog import BenchController, GraphicsDialog
+
+    ctx.show("SFC", view_mode="cover")
+    rom = _graphics_game(ctx)
+    dialog = GraphicsDialog(ctx.win, rom=rom)
+    # The answer a test gave: what the dialog shows before anything is saved.
+    dialog.controller = BenchController(ctx.win, rom)
+    dialog._on_done(graphics_bench.Recommendation(
+        "dolphin_efb_scale", "4", "3", graphics_bench.REASON_LIMIT, {"value": "4", "missed": "5"},
+        {"1": 410.0, "2": 260.0, "3": 140.0, "4": 82.0, "5": 51.0}, True,
+    ), None)
+    dialog.present(ctx.win)
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/graphics-console", state="a console's settings", size=(1280, 1000), settle=1.0)
+def graphics_console(ctx):
+    from openemux.ui.graphics_dialog import GraphicsDialog
+
+    config = ctx.win.config_manager
+    before = config.get_console_core_override("PS2")
+    config.set_console_core_override("PS2", "pcsx2_libretro.so")
+    ctx.cleanups.append(lambda: config.set_console_core_override("PS2", before))
+    ctx.show("SFC", view_mode="cover")
+    GraphicsDialog(ctx.win, console="PS2").present(ctx.win)
+    ctx.dialog_cleanup()
+
+
 def _achievement_badge(path, hue):
     """A made-up achievement badge, 64 px like RetroAchievements' own."""
     import cairo
@@ -1424,6 +1475,18 @@ def bp_chooser(ctx):
     shell.open_details(ctx.game("GBA", 0))
     ctx.pump(0.5)
     shell._details.detail._open_core_chooser()
+
+
+@scene("big-picture/graphics", state="a game's Graphics list", **BP, settle=0.5)
+def bp_graphics(ctx):
+    """The details page's Graphics list (issue 1530): the test first, then each setting."""
+    rom = _graphics_game(ctx)
+    shell = ctx.big_picture()
+    shell.open_details(ctx.game("GBA", 0))
+    ctx.pump(0.5)
+    detail = shell._details.detail
+    detail.rom = rom
+    detail._open_graphics()
 
 
 @scene("big-picture/details-play-together", state="Play together focus", **BP, settle=1.0)

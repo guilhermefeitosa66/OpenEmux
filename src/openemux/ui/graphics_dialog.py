@@ -215,7 +215,6 @@ class GraphicsDialog(Adw.Dialog):
         self.console = rom["console"] if rom is not None else console
         self.store = win.config_manager.core_options
         self._on_changed = on_changed or (lambda: None)
-        self._building = False
         self.rows = []
         self.controller = None
         self.recommendation = None
@@ -257,12 +256,8 @@ class GraphicsDialog(Adw.Dialog):
         self.settings_group.set_visible(bool(options))
         console_values = self.store.get_for_console(self.console, core)
         own = self.store.get_for_rom(self.rom["path"], self.console, core) if self.rom is not None else {}
-        self._building = True
-        try:
-            for option in options:
-                self.rows.append(self._setting_row(option, core, console_values, own))
-        finally:
-            self._building = False
+        for option in options:
+            self.rows.append(self._setting_row(option, core, console_values, own))
         self._sync_core_hint(core, bool(options))
         self._sync_find(core)
 
@@ -306,9 +301,8 @@ class GraphicsDialog(Adw.Dialog):
 
     def _on_selected(self, row, _pspec):
         # Never a rebuild from in here: set_model inside notify::selected
-        # loops on GTK 4.22 (the core and shader rows' rule).
-        if self._building:
-            return
+        # loops on GTK 4.22 (the core and shader rows' rule). The handler is
+        # connected after the row's first selection, so building saves nothing.
         value = self.chosen(row)
         option = row.option
         if self.rom is None:
@@ -390,7 +384,6 @@ class GraphicsDialog(Adw.Dialog):
 
         self.result_row = Adw.ActionRow()
         self.result_row.set_subtitle_lines(4)
-        self.result_row.add_css_class("property")
         self.find_group.add(self.result_row)
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         buttons.set_halign(Gtk.Align.END)
