@@ -37,10 +37,10 @@ CTX_OTHER = "other"
 # tab rail, a page of rows, the search keyboard, the library grid (which
 # keeps the grid's own behaviours, with the mode's buttons), the pad file
 # browser or the in-game pause menu.
-CTX_BP_SHELF = "bp-shelf"
+CTX_BP_HOME = "bp-home"
 CTX_BP_GAMES = "bp-games"
 CTX_BP_PANE = "bp-pane"
-CTX_BP_RAIL = "bp-rail"
+CTX_BP_TABS = "bp-tabs"
 CTX_BP_PAGE = "bp-page"
 CTX_BP_OSK = "bp-osk"
 CTX_BP_GRID = "bp-grid"
@@ -52,7 +52,7 @@ CTX_BP_SELECTION = "bp-selection"
 # Start and LT, which on any other page go to the page.
 CTX_BP_TEXT = "bp-text"
 BP_CONTEXTS = {
-    CTX_BP_SHELF, CTX_BP_GAMES, CTX_BP_PANE, CTX_BP_RAIL, CTX_BP_PAGE, CTX_BP_OSK, CTX_BP_GRID,
+    CTX_BP_HOME, CTX_BP_GAMES, CTX_BP_PANE, CTX_BP_TABS, CTX_BP_PAGE, CTX_BP_OSK, CTX_BP_GRID,
     CTX_BP_BROWSER, CTX_BP_PAUSE, CTX_BP_SELECTION, CTX_BP_TEXT,
 }
 
@@ -67,6 +67,10 @@ BP_KEYBOARD_GLYPHS = {
     "context": "Ctrl+D",
     "favorite": "Alt+Enter",
     "consoles": "Tab",
+    # The triggers' press (issue 1534): the Library's console strip.
+    "triggers": "PgUp/PgDn",
+    # Menu's Sort / filter has no key: Up from the games reaches the chips.
+    "sort": None,
     "menu": "Menu",
     "start": "Ctrl+F",
     "guide": "F11",
@@ -76,6 +80,9 @@ BP_KEYBOARD_GLYPHS = {
     "search": "Ctrl+F",
     "select": "Menu",
 }
+
+#: The keys the tab bar names at its ends: Shift+Tab steps back, Tab forward.
+BP_BAR_KEYS = {"consoles": "Shift+Tab/Tab"}
 
 # Input sources for the hint bar.
 SOURCE_GAMEPAD = "gamepad"
@@ -115,7 +122,9 @@ def resolve(context, action):
       ("big-picture",)           Big Picture on and off (the couch layout)
       ("osk",)                   open the on-screen keyboard over the search box
       ("bp-back",)               Big Picture: close the keyboard, else pop the page
-      ("bp-console-delta", n)    Big Picture: the previous/next tab or console chip
+      ("bp-console-delta", n)    Big Picture: the previous/next tab (or the details' game)
+      ("bp-strip-delta", n)      Big Picture: the previous/next console on the Library's strip
+      ("bp-sort-filter",)        Big Picture: the Library's Sort and Filter chips
       ("bp-search",)             Big Picture: the search keyboard over the games
       ("bp-details",)            Big Picture: the focused game's details page
       ("bp-options",)            Big Picture: the focused game's options sheet
@@ -246,14 +255,22 @@ _ARROW_ACTIONS = {
 }
 
 
+#: The triggers' press (issue 1534), apart from their held "range" state.
+_SECTION_ACTIONS = ("prev_section", "next_section")
+
+
 def _resolve_big_picture(context, action):
     """The couch layout's half of :func:`resolve`, Android's buttons (issue 957).
 
     A opens, B goes back one level and never leaves the mode, the shoulders
-    walk the tabs (or the console chips on the games page), View is search
-    and Guide is the way out. On the games: A opens the details page, X is
-    the favorite, Y the options sheet and Menu multi-select. The pad's
-    "menu" action is View; its "search" action is Menu (Start).
+    walk the tabs (issue 1534), the triggers' press the Library's console
+    strip, View is search and Guide is the way out. On the games: A opens the
+    details page, X is the favorite, Y the options sheet, holding A
+    multi-select and Menu the Sort and Filter chips. The pad's "menu" action
+    is View; its "search" action is Menu (Start).
+
+    The triggers keep their held state for range selection: in multi-select
+    their press means nothing, and on a keyboard it is the Shift.
     """
     if context == CTX_BP_PAUSE:
         if action in _DIRECTIONS:
@@ -276,6 +293,8 @@ def _resolve_big_picture(context, action):
             return ("activate",)
         if action in ("back", "context", "favorite", "search", "range"):
             return ("bp-osk", action)
+        if action in _SECTION_ACTIONS:
+            return ("bp-osk", "range")
         return ("noop",)
     if context == CTX_BP_TEXT:
         if action in _DIRECTIONS:
@@ -286,6 +305,8 @@ def _resolve_big_picture(context, action):
             return ("bp-back",)
         if action in ("context", "favorite", "search", "range"):
             return ("bp-page-action", action)
+        if action in _SECTION_ACTIONS:
+            return ("bp-page-action", "range")
         return ("noop",)
     if context == CTX_BP_SELECTION:
         if action in _DIRECTIONS:
@@ -311,6 +332,8 @@ def _resolve_big_picture(context, action):
         return ("bp-console-delta", -1)
     if action == "next_console":
         return ("bp-console-delta", 1)
+    if action in _SECTION_ACTIONS:
+        return ("bp-strip-delta", -1 if action == "prev_section" else 1)
     if context == CTX_BP_GRID:
         if action == "confirm":
             return ("bp-details",)
@@ -321,7 +344,7 @@ def _resolve_big_picture(context, action):
         if action == "favorite":
             return ("bp-options",)
         if action == "search":
-            return ("selection-enter",)
+            return ("bp-sort-filter",)
         return ("noop",)
     if action == "confirm":
         return ("activate",)
@@ -543,8 +566,14 @@ class NavigationController:
                 if self._pad_mover(focus) is not None:
                     self._cmd_move(action)
                     return True
+            # Page Up and Page Down are the keyboard's triggers (issue 1534).
+            if keyval in (Gdk.KEY_Page_Up, Gdk.KEY_Page_Down) and not state & (
+                Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.ALT_MASK
+            ):
+                self.dispatch("prev_section" if keyval == Gdk.KEY_Page_Up else "next_section")
+                return True
             # Tab and Shift+Tab are the keyboard's shoulders: the tabs, or
-            # the console chips on the games page.
+            # the game beside on a game's details page.
             if keyval in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
                 delta = -1 if (keyval == Gdk.KEY_ISO_Left_Tab or state & Gdk.ModifierType.SHIFT_MASK) else 1
                 if self.window.big_picture_shell.step_console(delta):
@@ -571,6 +600,23 @@ class NavigationController:
             self._source = source
             self._sync_focus_visibility()
             self.refresh_hints()
+            self._sync_bar_glyphs()
+
+    def _sync_bar_glyphs(self):
+        shell = getattr(self.window, "big_picture_shell", None)
+        if shell is not None and self._big_picture_on():
+            shell.sync_glyphs()
+
+    def bar_glyphs(self):
+        """The shoulders' and triggers' names Big Picture draws on its bars (issue 1534).
+
+        The pad's while one is in hand, else the keys standing in for them,
+        as the hint bar does.
+        """
+        if self._source == SOURCE_GAMEPAD and self.gamepad_connected:
+            glyphs = self.glyphs()
+            return {"consoles": glyphs["consoles"], "triggers": glyphs["triggers"]}
+        return {"consoles": BP_BAR_KEYS["consoles"], "triggers": BP_KEYBOARD_GLYPHS["triggers"]}
 
     def _sync_focus_visibility(self):
         """Force focus rings on while steering with a pad.
@@ -620,6 +666,7 @@ class NavigationController:
         """Another pad is in hand: the hint bar draws its letters."""
         self.gamepad_name = name
         self.refresh_hints(force=True)
+        self._sync_bar_glyphs()
         return False
 
     def _big_picture_on(self):
@@ -834,6 +881,8 @@ class NavigationController:
         mover = self._pad_mover(focus)
         if mover is not None and mover(direction, focus):
             return
+        if self._leave_tab_bar_down(direction, focus):
+            return
         scope.child_focus(_GTK_DIRECTIONS[direction])
         if self._cross_group_if_stuck(direction, focus):
             # The next group may take the focus only in an idle (a card not
@@ -841,6 +890,40 @@ class NavigationController:
             return
         self._leave_grid_up_if_stuck(direction, focus)
         self._leave_grid_down_if_stuck(direction, focus)
+        self._reach_tab_bar_if_stuck(direction, focus, scope)
+
+    def _big_picture_page_focus(self, focus, scope):
+        """Whether ``focus`` is on a Big Picture page: no menu, no dialog, no pause menu."""
+        if not self._big_picture_on() or focus is None or scope is not self.window:
+            return False
+        shell = self.window.big_picture_shell
+        return not shell.search_open and not shell.splash.shown
+
+    def _leave_tab_bar_down(self, direction, focus):
+        """Big Picture: Down from the tab bar lands on the page's own first place (issue 1534)."""
+        if direction != "down" or not self._big_picture_page_focus(focus, self._focus_root()):
+            return False
+        shell = self.window.big_picture_shell
+        if not shell.in_tab_bar(focus):
+            return False
+        shell.focus_page()
+        return True
+
+    def _reach_tab_bar_if_stuck(self, direction, previous_focus, scope):
+        """Big Picture: Up from a page's top row reaches the tab bar (issue 1534).
+
+        Only when the move landed nowhere, and not in multi-select, which
+        stays on the games.
+        """
+        if direction != "up" or not self._big_picture_page_focus(previous_focus, scope):
+            return
+        if getattr(self.window, "selection_mode_active", False):
+            return
+        if self._focus_widget() is not previous_focus:
+            return
+        shell = self.window.big_picture_shell
+        if not shell.in_tab_bar(previous_focus):
+            shell.focus_tabs()
 
     @staticmethod
     def _pad_mover(focus):
@@ -1058,6 +1141,12 @@ class NavigationController:
 
     def _cmd_bp_console_delta(self, delta):
         self.window.big_picture_shell.step_console(delta)
+
+    def _cmd_bp_strip_delta(self, delta):
+        self.window.big_picture_shell.step_strip(delta)
+
+    def _cmd_bp_sort_filter(self):
+        self.window.big_picture_shell.library.focus_header()
 
     def _cmd_bp_search(self):
         self.window.big_picture_shell.open_search()
@@ -1283,7 +1372,9 @@ class NavigationController:
             # Android's View searches and Menu selects (issue 957); the
             # glyph table names them by the desktop's actions.
             g["search"] = g["menu"]
-            g["select"] = g["start"]
+            # Multi-select is holding A, Menu the Sort and Filter chips (issue 1534).
+            g["select"] = g["confirm_hold"]
+            g["sort"] = g["start"]
         else:
             g = dict(BP_KEYBOARD_GLYPHS)
         if context in (CTX_BP_SELECTION, CTX_GRID_SELECTION):

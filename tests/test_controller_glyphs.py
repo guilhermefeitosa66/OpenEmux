@@ -46,3 +46,12 @@ class GlyphTableTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheTriggerGlyphs(unittest.TestCase):
+    def test_each_family_names_its_triggers(self):
+        # Issue 1534: the console strip of Big Picture's Library.
+        self.assertEqual(cg.glyphs(cg.XBOX)["triggers"], "LT/RT")
+        self.assertEqual(cg.glyphs(cg.PLAYSTATION)["triggers"], "L2/R2")
+        self.assertEqual(cg.glyphs(cg.NINTENDO)["triggers"], "ZL/ZR")
+        self.assertEqual(cg.glyphs(cg.GENERIC)["triggers"], "L2/R2")

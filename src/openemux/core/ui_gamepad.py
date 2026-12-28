@@ -80,6 +80,12 @@ NAV_TOKEN_ACTIONS = {
     "+5": "range",
 }
 
+#: The triggers' press, besides their held state (issue 1534): the left one
+#: steps back, the right one forward. Big Picture's Library walks its console
+#: strip with them; where the held state means something (multi-select, the
+#: on-screen keyboard's Shift) the navigator ignores these or reads them so.
+TRIGGER_PRESS_ACTIONS = {"+2": "prev_section", "+5": "next_section"}
+
 #: What the navigator emits when the pause gesture happens during a game.
 PAUSE_MENU_ACTION = "pause_menu"
 
@@ -411,6 +417,9 @@ class NavigatorCore:
             # Held state matters (the triggers): report both edges.
             if not suspended:
                 self._emit(self._on_action, f"{action}_{'on' if pressed else 'off'}")
+                press = TRIGGER_PRESS_ACTIONS.get((token or "").strip().lower())
+                if pressed and press is not None:
+                    self._emit(self._on_action, press)
             return
         if not pressed:
             repeat.release(action)
