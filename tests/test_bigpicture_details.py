@@ -980,3 +980,152 @@ class StartingPointTilesTests(_DetailsCase):
         self.open()
         self.page.detail.rom = None
         self.shell.refresh_starting_points()
+
+
+@needs_display
+class TheGraphicsRowTests(_DetailsCase):
+    """Issue 1530: the game's Graphics settings, and "Find the best settings"."""
+
+    def setUp(self):
+        super().setUp()
+        from openemux.core import graphics_bench
+        from openemux.ui import graphics_dialog
+
+        self.gd = graphics_dialog
+        self.gb = graphics_bench
+        self.core = "dolphin_libretro.so"
+        patcher = mock.patch.object(graphics_dialog, "game_core", lambda win, rom: self.core)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.store = self.config.core_options
+        self.toasts = []
+        toast = mock.patch.object(self.win, "_toast", lambda text, timeout=3: self.toasts.append(text))
+        toast.start()
+        self.addCleanup(toast.stop)
+        self.benches = []
+        test = self
+
+        class _Bench:
+            def __init__(self, *args, **kwargs):
+                self.kwargs = kwargs
+                self.cancelled = False
+                test.benches.append(self)
+
+            def start(self):
+                pass
+
+            def cancel(self):
+                self.cancelled = True
+
+        bench = mock.patch.object(graphics_bench, "GraphicsBench", _Bench)
+        bench.start()
+        self.addCleanup(bench.stop)
+
+    def test_the_list_has_the_test_then_every_setting(self):
+        page = self.open()
+        self.assertTrue(page.graphics_row.get_visible())
+        page.graphics_row.emit("clicked")
+        self.assertEqual(
+            self.ids(), [details_module.GRAPHICS_FIND, "dolphin_efb_scale", "dolphin_max_anisotropy",
+                         "dolphin_widescreen_hack", "dolphin_shader_compilation_mode"],
+        )
+
+    def test_a_value_is_the_games_own_and_console_default_gives_it_back(self):
+        page = self.open()
+        page.graphics_row.emit("clicked")
+        self.pick("dolphin_efb_scale")
+        self.pump()
+        self.assertEqual(self.choosers[-1]["current"], details_module.CONSOLE_DEFAULT)
+        self.pick("3")
+        self.assertEqual(self.store.game_values(self.game["path"]), {"dolphin_efb_scale": "3"})
+        self.assertNotEqual(page.graphics_row.value_label.get_label(), page.t("graphics.summary.console"))
+        page.graphics_row.emit("clicked")
+        # The game's own value is listed by its name.
+        self.assertIn("3x", self.choosers[-1]["options"][1]["subtitle"])
+        self.pick("dolphin_efb_scale")
+        self.pump()
+        self.assertEqual(self.choosers[-1]["current"], "3")
+        self.pick(details_module.CONSOLE_DEFAULT)
+        self.assertEqual(self.store.game_values(self.game["path"]), {})
+        self.choosers[-1]["on_pick"](details_module.CONSOLE_DEFAULT)  # the same again: nothing to do
+        self.assertEqual(self.store.game_values(self.game["path"]), {})
+
+    def test_an_unknown_setting_opens_nothing(self):
+        page = self.open()
+        self.assertFalse(page._open_graphics_values("gone"))
+
+    def test_the_test_starts_stops_and_offers_its_answer(self):
+        page = self.open()
+        page.graphics_row.emit("clicked")
+        self.pick(details_module.GRAPHICS_FIND)
+        self.assertEqual(self.toasts, [page.t("graphics.find.started")])
+        [bench] = self.benches
+        # While it runs, the list offers to stop it, with its progress.
+        page.graphics_row.emit("clicked")
+        self.assertEqual(self.choosers[-1]["options"][0]["subtitle"], page.t("graphics.find.starting"))
+        bench.kwargs["on_progress"](0, 3, "1")
+        self.pump()
+        page.graphics_row.emit("clicked")
+        self.assertIn("3", self.choosers[-1]["options"][0]["subtitle"])
+        self.pick(details_module.GRAPHICS_FIND)
+        self.assertTrue(bench.cancelled)
+
+        recommendation = self.gb.Recommendation("dolphin_efb_scale", "2", "1", self.gb.REASON_SCREEN, {}, {}, True)
+        bench.kwargs["on_done"](recommendation, None)
+        self.pump()
+        self.assertEqual(self.ids(), ["game", "console", "cancel"])
+        self.pick("game")
+        self.assertEqual(self.store.game_values(self.game["path"]), {"dolphin_efb_scale": "2"})
+
+    def test_the_answer_can_go_to_the_console_or_nowhere(self):
+        page = self.open()
+        recommendation = self.gb.Recommendation("dolphin_efb_scale", "2", "1", self.gb.REASON_SCREEN, {}, {}, True)
+        for choice in ("console", "cancel"):
+            page._start_test()
+            self.benches[-1].kwargs["on_done"](recommendation, None)
+            self.pump()
+            self.pick(choice)
+        self.assertEqual(self.store.get_for_console("SFC", self.core), {"dolphin_efb_scale": "2"})
+
+    def test_a_failed_or_stopped_test_says_so(self):
+        page = self.open()
+        page._start_test()
+        self.benches[-1].kwargs["on_done"](None, "graphics.find.error.exit")
+        self.pump()
+        page._start_test()
+        self.benches[-1].kwargs["on_done"](None, None)
+        self.pump()
+        self.assertEqual(self.toasts[1::2], [page.t("graphics.find.error.exit"), page.t("graphics.find.cancelled")])
+
+    def test_a_running_game_keeps_the_test_off(self):
+        page = self.open()
+        with mock.patch.object(self.win.runtime_manager, "is_running", return_value=True):
+            self.assertFalse(page._start_test())
+        self.assertEqual(self.toasts, [page.t("graphics.find.busy")])
+        self.assertEqual(self.benches, [])
+
+    def test_a_core_without_resolution_lists_no_test(self):
+        self.core = "bsnes_libretro.so"
+        page = self.open()
+        page.graphics_row.emit("clicked")
+        self.assertEqual(self.ids(), ["bsnes_mode7_scale"])
+
+    def test_a_core_without_settings_offers_another(self):
+        self.core = "nestopia_libretro.so"
+        with mock.patch.object(self.gd, "other_core", return_value="bsnes_libretro.so"):
+            page = self.open()
+            self.assertTrue(page.graphics_row.get_visible())
+            with mock.patch.object(self.shell, "confirm") as confirm, \
+                    mock.patch.object(page, "_pick_core") as pick_core:
+                page.graphics_row.emit("clicked")
+                confirm.call_args[0][3]()
+            pick_core.assert_called_once_with("bsnes_libretro.so")
+        with mock.patch.object(self.gd, "other_core", return_value=None):
+            self.assertFalse(page._open_graphics())
+            page._sync_graphics()
+            self.assertFalse(page.graphics_row.get_visible())
+        self.core = None
+        with mock.patch.object(self.gd, "other_core", return_value="bsnes_libretro.so"), \
+                mock.patch.object(self.shell, "confirm") as confirm:
+            page._open_graphics()
+        self.assertIn(page.t("context.core.none"), confirm.call_args[0][1])

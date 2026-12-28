@@ -33543,3 +33543,135 @@ Android only (issue 1519).
   dual-core mode deadlocks while saving a state) and the game's `.state` and `.state.auto` files
   appear under `~/.openemux/states/WII/` (`GC/` for the GameCube; inside a `dolphin-emu/` folder when
   RetroArch sorts states by core); suite file `tests/test_wii.py` (`TheSaveStateTests`).
+## Desktop — Graphics settings for the 3D consoles (issue 1530)
+
+The 3D consoles (GameCube, Wii, 3DS, PS2, PSP, Dreamcast, N64, PlayStation, DS, Saturn on Kronos)
+and the SNES' HD Mode 7 get a curated set of "Graphics" settings in plain words: "Resolution" as
+multiples of the original with the screen each one suits, texture filters, widescreen and the few
+others each core offers. A game can have its own values over the console's ("Console default (X)"),
+from "Game details" → "Graphics", Big Picture's details page and the pause menu. "Find the best
+settings" runs the game a few times, muted and in a sandbox, and recommends the highest Resolution
+it holds at full speed; nothing is saved until the player applies it. The graphics API stays OpenGL.
+Android is issue 1529's other part.
+
+### RT-3019 — Every 3D console names its Graphics settings in plain words
+- **Area:** Core options, Graphics
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Settings" → "Cores", pick each 3D console's core in turn and open its "Graphics" row.
+- **Expected:** each console with dolphin, Azahar, PCSX2 (LRPS2), PPSSPP, Flycast, Mupen64Plus-Next,
+  Beetle PSX HW, SwanStation, DeSmuME or melonDS has a "Resolution" setting; its first value is
+  "1x (original)" and the smallest value that reaches each of 720p, 1080p, 1440p and 4K says "for a …
+  screen". Every
+  setting has a line under it saying what it does, and no value is a raw core string. The SNES
+  cores bsnes and Snes9x offer "HD Mode 7".
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core import core_options as co
+  from openemux.i18n import tr
+  pairs = {'GC': 'dolphin', 'WII': 'dolphin', 'N3DS': 'azahar', 'PS2': 'pcsx2', 'PSP': 'ppsspp',
+           'DC': 'flycast', 'N64': 'mupen64plus_next', 'PS': 'mednafen_psx_hw', 'NDS': 'desmume'}
+  t = lambda key, **kw: tr('en', key, **kw)
+  for console, stem in pairs.items():
+      option = co.resolution_option(stem + '_libretro.so', console)
+      assert option is not None, console
+      labels = [co.value_label(v, option, t) for v in option.values]
+      assert labels[0] == '1x (original)', (console, labels)
+      assert any('screen' in label for label in labels[1:]), (console, labels)
+  assert co.graphics_options('bsnes_libretro.so', 'SFC')[0].setting == 'mode7'
+  print('RT-3019 OK')"
+  ```
+
+### RT-3020 — A game keeps its own Graphics values and follows the console for the rest
+- **Area:** Game details, Graphics
+- **Mode:** AUTO-UI
+- **Preconditions:** a GameCube game in the library; dolphin installed.
+- **Steps:**
+  1. Open the game's "Game details" and its "Graphics" row.
+  2. Set "Resolution" to "3x, for a 1080p screen"; close the dialog.
+  3. Open "Settings" → "Cores" → the GameCube's "Graphics" row and set "Resolution" to "2x".
+  4. Open the game's "Graphics" again and press the reset arrow on "Resolution".
+- **Expected:** 1: every setting reads "Console default (…)". 2: the "Graphics" row now says "Its
+  own: Resolution"; the game launches at 3x. 3: the other GameCube games launch at 2x; this game
+  still at 3x. 4: the row goes back to "Console default (2x, for a 720p screen)" and the game
+  follows the console. Renaming the game keeps its values; deleting it removes them.
+- **Check:** `make devbox-tests CMD=tests.test_graphics_dialog` (`TheGameSettingsTests`,
+  `TheWindowTests`); `tests/test_core_options.py` (`GameValuesTests`).
+
+### RT-3021 — "Find the best settings" recommends a resolution and saves nothing until applied
+- **Area:** Game details, Graphics
+- **Mode:** MANUAL
+- **Preconditions:** a 3D game of the player's own (GameCube, PS2 or PSP) with a save state; the
+  real screen's size known.
+- **Steps:**
+  1. Open "Game details" → "Graphics" and press "Find".
+  2. Wait until the result appears (the game opens a few times, muted, in a window).
+  3. Press "Cancel"; start the game.
+  4. Run the test again and press "Apply to this game"; start the game.
+- **Expected:** 1–2: the progress row names each resolution as it is tested ("Testing 2x… (2 of
+  N)"), and the result says "Recommended: …" with the reason ("Runs at full speed at X; Y drops
+  below it." or "…, the most your screen shows."). No resolution above the screen is tried. 3:
+  nothing changed; the save state, the save file, "Continue" and the play time are untouched, and
+  RetroArch's history and its `.opt` file show no trace of the test. 4: the game runs at the
+  recommended resolution. Without a save state the reason adds "measured from its start".
+- **Check:** human only; suite files `tests/test_graphics_bench.py`, `tests/test_graphics_dialog.py`
+  (`TheTestTests`).
+
+### RT-3022 — A test can be stopped, and nothing else starts while it runs
+- **Area:** Graphics
+- **Mode:** AUTO-UI
+- **Preconditions:** a GameCube game.
+- **Steps:**
+  1. Start "Find the best settings", then press "Cancel" on the progress row.
+  2. Start it again and, while it runs, try to play any game; close the dialog.
+  3. With a game running, open another game's "Graphics".
+- **Expected:** 1: the test game closes, the toast says "Test stopped. Nothing was changed.". 2: the
+  launch is refused with "Wait for the graphics test to finish."; closing the dialog stops the test.
+  3: "Find" is greyed out with "Close the running game to test.". Closing OpenEmux during a test
+  leaves no RetroArch running.
+- **Check:** `make devbox-tests CMD=tests.test_graphics_dialog` (`TheTestTests`, `TheWindowTests`).
+
+### RT-3023 — A core without Graphics settings offers one that has them
+- **Area:** Graphics, Cores
+- **Mode:** AUTO-UI
+- **Preconditions:** a PlayStation game set to the "Beetle PSX" (software) core.
+- **Steps:**
+  1. Open its "Game details" → "Graphics".
+- **Expected:** "Beetle PSX HW has graphics settings for this console", with "Save states made with
+  Beetle PSX do not load in it." and "Use for this game"; pressing it gives the game that core
+  (downloading it first when needed) and the settings appear.
+- **Check:** `make devbox-tests CMD=tests.test_graphics_dialog` (`TheOtherCoreTests`).
+
+### RT-3024 — Big Picture: the Graphics list, the test and the pause menu page
+- **Area:** Big Picture, Graphics
+- **Mode:** AUTO-UI
+- **Preconditions:** Big Picture; a GameCube game; a gamepad.
+- **Steps:**
+  1. Open the game's details page, choose "Graphics".
+  2. Choose "Resolution", pick "3x".
+  3. Choose "Find the best settings"; once the result comes, choose "Apply to this game".
+  4. Start the game, open the pause menu, choose "Graphics", press A on "Resolution" twice.
+  5. Choose "Restart and continue".
+  6. Play a game together (Play together) and open the pause menu.
+- **Expected:** 1: "Find the best settings" first, then every setting with its value. 2: the row
+  shows the game's value. 3: a toast says the test started; the result lists "Apply to this game",
+  "Apply to all Nintendo GameCube games" and "Cancel". 4: each press steps to the next value and the
+  game shows it at once ("After a restart" settings wait); "Restart and continue" appears. 5: the
+  game starts again at the same moment with the new values. 6: no "Graphics" tile. "Settings" →
+  the console page lists the console's Graphics settings in a group of their own.
+- **Check:** `make devbox-tests CMD=tests.test_bigpicture_details` (`TheGraphicsRowTests`),
+  `tests.test_bigpicture_pause` (`GraphicsPageTests`), `tests.test_bigpicture_settings`.
+
+### RT-3025 — The game's own values stay out of RetroArch and out of play together
+- **Area:** Graphics, Netplay
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Give a game its own "Resolution", change it from the pause menu, quit the game.
+  2. Host the game with Play together.
+- **Expected:** 1: the change is kept as the game's, and RetroArch's own options file for the core
+  is not rewritten with it. 2: both players run the console's values, never one player's game values.
+- **Check:** `.venv/bin/python scripts/run_tests.py tests.test_retroarch_launcher tests.test_core_options`
+  (`GraphicsLaunchTests`, `OwningAKeyTests`).

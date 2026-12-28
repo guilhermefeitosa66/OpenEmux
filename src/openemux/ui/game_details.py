@@ -42,6 +42,7 @@ from openemux.core.game_metadata import display_title, is_rom_hack
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, resolve_local_art
 from openemux.core.systems import get_system_display_name, resolve_system_id
+from openemux.ui import graphics_dialog
 from openemux.ui.box_art import BoxArt
 from openemux.ui.cheats_dialog import summary as cheats_summary
 from openemux.ui.game_details_artwork import GameDetailsArtwork
@@ -679,6 +680,12 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         group = Adw.PreferencesGroup(title=self.t("details.group.settings"))
         self.core_row = self._combo_row(group, "context.core", self._on_core_selected)
         self.shader_row = self._combo_row(group, "context.shader", self._on_shader_selected)
+        # The game's Graphics settings (issue 1530), in a dialog of their own.
+        self.graphics_row = Adw.ActionRow(title=self.t("graphics.title"), activatable=True)
+        self.graphics_row.add_prefix(Gtk.Image.new_from_icon_name("video-display-symbolic"))
+        self.graphics_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        self.graphics_row.connect("activated", lambda _r: self._on_graphics())
+        group.add(self.graphics_row)
         # The game's cheats (issue 1042): what is on, and the way to the list.
         self.cheats_row = Adw.ActionRow(title=self.t("cheats.title"), activatable=True)
         self.cheats_row.add_prefix(Gtk.Image.new_from_icon_name("applications-games-symbolic"))
@@ -690,6 +697,15 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self._sync_cheats()
         self._sync_settings()
         return group
+
+    def _sync_graphics(self):
+        offered = graphics_dialog.offered(self.win, self.rom)
+        self.graphics_row.set_visible(offered)
+        if offered:
+            self.graphics_row.set_subtitle(graphics_dialog.summary(self.t, self.win, self.rom))
+
+    def _on_graphics(self):
+        return self.win.open_graphics_dialog(rom=self.rom, on_changed=self._sync_graphics)
 
     def _sync_cheats(self):
         self.cheats_row.set_subtitle(
@@ -780,6 +796,8 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             shaders.get_options(show_all=show_all),
             self.config.get_rom_shader_override(path),
         )
+        # The core decides which Graphics settings there are.
+        self._sync_graphics()
 
     def _chosen(self, row):
         """The value a combo row's selection stands for; None for the console default."""

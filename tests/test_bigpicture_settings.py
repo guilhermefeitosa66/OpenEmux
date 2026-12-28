@@ -1010,11 +1010,19 @@ class TheConsoleSection(SettingsCase):
         self.assertEqual(
             self.config.core_options.get_for_console("PS", "mednafen_psx_hw_libretro.so")[key], ids[1]
         )
-        self.assertEqual(cores.rows[option_keys[0]].value_label.get_label(), settings_module.core_options.value_label(ids[1]))
+        # The first is Resolution, a Graphics setting (issue 1530), in its own group.
+        option = settings_module.core_options.option_for_key("mednafen_psx_hw_libretro.so", key, "PS")
+        said = lambda value: settings_module.core_options.value_label(value, option, self.win.t)  # noqa: E731
+        self.assertTrue(option.graphics)
+        self.assertIs(cores.rows[option_keys[0]].get_parent(), cores.graphics_box)
+        self.assertEqual(cores.rows[option_keys[0]].subtitle_label.get_label(),
+                         self.win.t(settings_module.core_options.description_key(option)))
+        self.assertTrue(cores.graphics_group.get_visible())
+        self.assertEqual(cores.rows[option_keys[0]].value_label.get_label(), said(ids[1]))
         # A stored value the core no longer knows falls back to the first.
         self.config.core_options.set_for_console("PS", "mednafen_psx_hw_libretro.so", key, "bogus")
         cores._build_option_rows()
-        self.assertEqual(cores.rows[option_keys[0]].value_label.get_label(), settings_module.core_options.value_label(ids[0]))
+        self.assertEqual(cores.rows[option_keys[0]].value_label.get_label(), said(ids[0]))
 
         # Picking PCSX: stored, the BIOS warning asked for, and no options left.
         row.emit("clicked")

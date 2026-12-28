@@ -155,6 +155,10 @@ class PauseSession:
             return True
         return False
 
+    def set_core_option(self, key, value):
+        """A core option, changed in the running game (issue 1530)."""
+        return self._send(f"SET_CORE_OPTION {key} {value}")
+
     def toggle_mute(self):
         if self._send(MUTE):
             self.muted = not self.muted

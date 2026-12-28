@@ -956,6 +956,9 @@ class CoresSection(Section):
 
     def _build_option_rows(self):
         clear_children(self.options_box)
+        graphics_box = getattr(self, "graphics_box", None)
+        if graphics_box is not None:
+            clear_children(graphics_box)
         self.forget("option:")
         store = self.config.core_options
         for console in self.consoles:
@@ -965,15 +968,21 @@ class CoresSection(Section):
                 continue
             chosen = store.get_for_console(console, core_filename)
             for option in options:
+                if option.graphics and graphics_box is not None:
+                    subtitle, box = self.t(core_options.description_key(option)), graphics_box
+                else:
+                    subtitle, box = console_title(console), self.options_box
                 row = Row(
-                    self.t(option.label_key), console_title(console), kind=ROW_CHOICE,
+                    self.t(option.label_key), subtitle, kind=ROW_CHOICE,
                     value=core_options.value_label(self._option_value(option, chosen), option, self.t),
                     on_activate=lambda console=console, core=core_filename, option=option: self._pick_option(
                         console, core, option
                     ),
                 )
-                self.add(f"option:{console}:{option.key}", row, self.options_box)
+                self.add(f"option:{console}:{option.key}", row, box)
         self.options_group.set_visible(self.options_box.get_first_child() is not None)
+        if graphics_box is not None:
+            self.graphics_group.set_visible(graphics_box.get_first_child() is not None)
 
     @staticmethod
     def _option_value(option, chosen):
@@ -1660,6 +1669,10 @@ class ConsoleSection(VideoSection, CoresSection):
             self.add(f"bezel:{console}", Row(t("prefs.group.bezels"), kind=ROW_CHOICE,
                                              on_activate=lambda: self._pick_bezel(console)), cores_box)
             self._sync_bezel_row(console)
+        # The console's Graphics settings (issue 1530), above the rest.
+        self.graphics_group = self.group(t("graphics.title"), t("graphics.scope.console", console=console_title(console)))
+        self.graphics_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.graphics_group.append(self.graphics_box)
         self.options_group = self.group(t("prefs.group.core_options"), t("prefs.group.core_options.description"))
         self.options_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.options_group.append(self.options_box)

@@ -125,8 +125,8 @@ class TheRulesOfTheConsoleTests(unittest.TestCase):
 
 class TheCoreOptionsTests(unittest.TestCase):
     def test_the_layouts_are_the_dss_four(self):
-        [option] = core_options.options_for_core(AZAHAR, "N3DS")
-        [desmume] = core_options.options_for_core("desmume_libretro.so", "NDS")
+        [option] = core_options.advanced_options(AZAHAR, "N3DS")
+        [desmume] = core_options.advanced_options("desmume_libretro.so", "NDS")
         self.assertEqual(option.key, LAYOUT)
         self.assertEqual(option.label_key, desmume.label_key)
         self.assertEqual(

@@ -28,11 +28,13 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
-from openemux.core import save_states
+from pathlib import Path
+
+from openemux.core import core_options, save_states
 from openemux.core.pause_session import MAX_SLOT, MIN_SLOT, PauseSession
 from openemux.ui.bigpicture.details import shown_title, stamp
 from openemux.ui.bigpicture.splash import core_label
-from openemux.ui.bigpicture.widgets import Row, Tile, once
+from openemux.ui.bigpicture.widgets import ROW_ACTION, ROW_CHOICE, Row, Tile, once
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +79,8 @@ class PauseMenuWindow(Adw.Window):
         self.rom = None
         self.session = None
         self._process = None
+        #: The game process the Graphics page changed something in (issue 1530).
+        self._graphics_changed = None
         self._watchdog = 0
         self.add_css_class("big-picture")
         self.add_css_class("bp-pause-window")
@@ -177,13 +181,16 @@ class PauseMenuWindow(Adw.Window):
                                fit_name=False, on_activate=self._on_mute)
         self.menu_tile = Tile(t("big_picture.pause.retroarch_menu"), icon_name="open-menu-symbolic",
                               fit_name=False, on_activate=self._on_retroarch_menu)
+        # The game's Graphics settings, tried on screen (issue 1530).
+        self.graphics_tile = Tile(t("graphics.title"), icon_name="video-display-symbolic",
+                                  fit_name=False, on_activate=self.show_graphics)
         # The moment on screen, pinned under the game with a name (issue 1215).
         self.point_tile = Tile(t("big_picture.pause.starting_point"), icon_name="starred-symbolic",
                                fit_name=False, on_activate=self._on_starting_point)
         self.quit_tile = Tile(t("big_picture.pause.quit"), icon_name="system-shutdown-symbolic",
                               fit_name=False, on_activate=self._ask_quit, style="bp-danger")
-        for index, tile in enumerate((self.fast_tile, self.slow_tile, self.shot_tile,
-                                      self.audio_tile, self.point_tile, self.menu_tile, self.quit_tile)):
+        for index, tile in enumerate((self.fast_tile, self.slow_tile, self.shot_tile, self.audio_tile,
+                                      self.point_tile, self.graphics_tile, self.menu_tile, self.quit_tile)):
             tiles.attach(tile, index, 0, 1, 1)
         sheet.append(tiles)
         self.note_label = Gtk.Label(xalign=0.5)
@@ -205,6 +212,28 @@ class PauseMenuWindow(Adw.Window):
         states_page.append(self.states_empty)
         self.state_rows = []
         self.stack.add_named(states_page, "states")
+
+        graphics_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        graphics_page.set_valign(Gtk.Align.CENTER)
+        graphics_page.set_halign(Gtk.Align.CENTER)
+        graphics_page.set_size_request(1040, -1)
+        heading = Gtk.Label(label=t("graphics.title"), xalign=0.0)
+        heading.add_css_class("bp-pane-title")
+        graphics_page.append(heading)
+        lead = Gtk.Label(label=t("graphics.pause.lead"), xalign=0.0)
+        lead.add_css_class("bp-pane-meta")
+        lead.set_wrap(True)
+        graphics_page.append(lead)
+        self.graphics_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        graphics_page.append(self.graphics_box)
+        self.graphics_rows = {}
+        self.restart_row = Row(
+            t("graphics.pause.restart"), t("graphics.pause.restart.subtitle"), kind=ROW_ACTION,
+            on_activate=self._restart_for_graphics,
+        )
+        self.restart_row.set_visible(False)
+        graphics_page.append(self.restart_row)
+        self.stack.add_named(graphics_page, "graphics")
 
     # -- opening and closing -------------------------------------------------------
     def session_for(self, rom):
@@ -298,6 +327,10 @@ class PauseMenuWindow(Adw.Window):
             self.stack.set_visible_child_name("main")
             GLib.idle_add(once(self.see_all_button.grab_focus))
             return True
+        if self.stack.get_visible_child_name() == "graphics":
+            self.stack.set_visible_child_name("main")
+            GLib.idle_add(once(self.graphics_tile.grab_focus))
+            return True
         return self.resume()
 
     def step_slot(self, delta):
@@ -333,6 +366,8 @@ class PauseMenuWindow(Adw.Window):
         self.slow_tile.set_sensitive(session.speed_allowed)
         # Hardcore refuses states; a session's other player would be thrown out.
         self.point_tile.set_sensitive(session.speed_allowed)
+        # Never in a game played together (issue 1530).
+        self.graphics_tile.set_visible(session.pause_allowed and bool(self._graphics_options()))
         for tile, on in ((self.fast_tile, session.fast_forward), (self.slow_tile, session.slow_motion),
                          (self.audio_tile, session.muted)):
             if on:
@@ -428,6 +463,76 @@ class PauseMenuWindow(Adw.Window):
     def _on_retroarch_menu(self):
         self.close_menu()
         self.session.retroarch_menu()
+
+    # -- Graphics (issue 1530) --------------------------------------------------------------------
+    def _running_core(self):
+        """The core file the running game was started with, or ``None``."""
+        path = getattr(self._process, "_openemux_core_path", None)
+        return Path(path).name if path else None
+
+    def _graphics_options(self):
+        rom = self.rom or {}
+        core = self._running_core()
+        if not rom or core is None:
+            return []
+        return core_options.graphics_options(core, rom["console"])
+
+    def _graphics_value(self, option):
+        rom, core = self.rom, self._running_core()
+        store = self.win.config_manager.core_options
+        return store.effective(rom["path"], rom["console"], core).get(option.key, option.default)
+
+    def show_graphics(self):
+        """The game's Graphics settings: A on one steps to its next value."""
+        t = self.t
+        child = self.graphics_box.get_first_child()
+        while child is not None:
+            following = child.get_next_sibling()
+            self.graphics_box.remove(child)
+            child = following
+        self.graphics_rows = {}
+        # "Restart and continue" while this game has a change it may not show yet.
+        self.restart_row.set_visible(self._graphics_changed is not None and self._graphics_changed is self._process)
+        for option in self._graphics_options():
+            subtitle = t("graphics.pause.after_restart") if option.restart else t(core_options.description_key(option))
+            row = Row(
+                t(option.label_key), subtitle, kind=ROW_CHOICE,
+                value=core_options.value_label(self._graphics_value(option), option, t),
+                on_activate=lambda option=option: self.step_graphics(option),
+            )
+            self.graphics_box.append(row)
+            self.graphics_rows[option.key] = row
+        self.stack.set_visible_child_name("graphics")
+        first = next(iter(self.graphics_rows.values()), None)
+        if first is not None:
+            GLib.idle_add(once(first.grab_focus))
+        return True
+
+    def step_graphics(self, option):
+        """The next value, kept for this game; a live one reaches the game at once."""
+        rom, core = self.rom, self._running_core()
+        current = self._graphics_value(option)
+        index = option.values.index(current) if current in option.values else -1
+        value = option.values[(index + 1) % len(option.values)]
+        self.win.config_manager.core_options.set_for_rom(rom["path"], rom["console"], core, option.key, value)
+        self.graphics_rows[option.key].set_value(core_options.value_label(value, option, self.t))
+        if not option.restart:
+            written = core_options.expand(core, {option.key: value}, rom["console"])
+            for key, sent in written.items():
+                self.session.set_core_option(key, sent)
+            # The game's own value: not carried into the core's .opt at the end.
+            launch_options = getattr(self._process, "_openemux_core_options", None)
+            if launch_options is not None:
+                launch_options.own(written)
+        self._graphics_changed = self._process
+        self.restart_row.set_visible(True)
+        return value
+
+    def _restart_for_graphics(self):
+        """Save the moment, start the game again with the new values, come back to it."""
+        self.close_menu()
+        self.session.resume()
+        return self.win.game.apply_input_changes(saving_key="graphics.pause.applying")
 
     # -- every state -----------------------------------------------------------------------------
     def show_states(self):

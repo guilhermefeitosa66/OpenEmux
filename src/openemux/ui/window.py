@@ -397,6 +397,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         #: it is showing (issue 957).
         self.pause_menu = None
         self.pause_menu_open = False
+        #: The "Find the best settings" test running now (issue 1530), or None.
+        self.graphics_bench = None
         self.big_picture_shell = None
         # The card transitions follow the desktop's animation setting (issue
         # 915): a class on the window the CSS keys off.
@@ -2736,6 +2738,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """
         # The session's save history copy is taken on the way (issue 1168).
         self.game.stop_for_exit()
+        # A graphics test's game goes too (issue 1530).
+        if self.graphics_bench is not None:
+            self.graphics_bench.cancel()
         return False
 
     def set_input_capture_active(self, active):
@@ -4328,6 +4333,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         from openemux.ui.cheats_dialog import CheatsDialog
 
         dialog = CheatsDialog(self, rom)
+        dialog.present(self)
+        return dialog
+
+    def open_graphics_dialog(self, rom=None, console=None, on_changed=None):
+        """A game's Graphics settings, or a console's (issue 1530)."""
+        from openemux.ui.graphics_dialog import GraphicsDialog
+
+        dialog = GraphicsDialog(self, rom=rom, console=console, on_changed=on_changed)
         dialog.present(self)
         return dialog
 

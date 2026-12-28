@@ -293,8 +293,8 @@ class TheRulesOfTheConsoleTests(unittest.TestCase):
         option = core_options.option_for_key(DOLPHIN, "dolphin_ir_mode", "WII")
         self.assertEqual(option.values, ["1", "2"])
         self.assertEqual(option.default, "1")
-        self.assertEqual([o.key for o in core_options.options_for_core(DOLPHIN, "WII")], ["dolphin_ir_mode"])
-        self.assertEqual(core_options.options_for_core(DOLPHIN, "GC"), [])
+        self.assertEqual([o.key for o in core_options.advanced_options(DOLPHIN, "WII")], ["dolphin_ir_mode"])
+        self.assertEqual(core_options.advanced_options(DOLPHIN, "GC"), [])
 
 
 class TheControllerTableTests(unittest.TestCase):
