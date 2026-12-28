@@ -33277,3 +33277,23 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   Controller's; the D-pad, −, HOME, + and SHAKE where they were; the same in landscape. 3: each
   does what that Wii Remote button does in the game.
 - **Check:** human only; `OwnFormatBundledSkinsTest.everyWiiControllerPackagePressesWhatThatControllerReads`.
+
+### RT-3006 — Every Wii controller reads the D-pad the way it is pressed, in a sideways game and an upright one
+- **Area:** Android — Wii controller in game
+- **Mode:** MANUAL
+- **Preconditions:** Two Wii games of the player's own: one played with the remote on its side (for
+  example Kirby's Return to Dream Land or Kirby's Dream Collection) and one played with it upright
+  (for example Wii Party or Wii Play); a gamepad (or the emulator's virtual one) for step 4.
+- **Steps:**
+  1. Start the sideways game; open the Controller page; pick "Wii Remote" (upright); resume.
+  2. In a level or a menu, press Up, Down, Left and Right on the on-screen D-pad.
+  3. Repeat steps 1–2 with "Wii Remote, sideways", and with "Automatic".
+  4. Connect the gamepad; repeat steps 1–3 with the gamepad's D-pad.
+  5. Quit; start the sideways game again (it starts on the controller picked last); press the four directions.
+  6. In the upright game, repeat steps 1–4 with "Wii Remote" and "Wii Remote, sideways".
+- **Expected:** 2–6: in every controller, game and input, the game moves the way pressed: Up goes
+  up, Down down, Left left, Right right (the upright remote in a sideways game no longer reads Up
+  as Left; the sideways remote in an upright game no longer reads it turned either). The buttons
+  are unchanged: each still does what its label says.
+- **Check:** human only; `WiiControllerTest.theDpadTurnsWhenTheRemoteIsHeldTheOtherWayFromTheGames`,
+  `WiiControllerTest.theTableSaysWhichWayAGameReadsTheRemoteAlone`.
