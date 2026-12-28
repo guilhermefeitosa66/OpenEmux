@@ -44,6 +44,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from openemux.core import gc_ipl
 from openemux.core.core_options import core_stem
 from openemux.core.systems import resolve_system_id
 
@@ -265,13 +266,31 @@ def _place(pack, runtime_dir, system_dir):
         return UPDATED
     if (target / pack.required[0]).exists():
         return USER
+    adopt = pack.keeps_other_files and _only_ipl_copies(target)
     _copy_files(source, target, overwrite=False)
-    if pack.keeps_other_files:
-        # Started by the GameCube IPL copies (or by hand) before the pack
-        # came: marked now, so a newer pack reaches it too. Nothing of what
-        # was there is ever removed or, today, replaced.
+    if adopt:
+        # Started only by the GameCube IPL copies before the pack came:
+        # marked now, so a newer pack reaches it too. A folder with anything
+        # else in it was started by hand and stays the user's.
         write_stamp(target, stamp)
     return FILLED
+
+
+#: What ``gc_ipl`` writes in ``dolphin-emu/``: the IPL copies and their record.
+_IPL_COPIES = frozenset(
+    {f"Sys/GC/{gc_ipl.RECORD_NAME}"}
+    | {f"Sys/GC/{folder}/{gc_ipl.IPL_NAME}" for folder in gc_ipl.FOLDERS}
+)
+
+
+def _only_ipl_copies(target):
+    """Whether every file in ``target`` is one ``gc_ipl`` wrote there."""
+    for folder, _dirs, files in os.walk(target):
+        relative = Path(folder).relative_to(target)
+        for name in files:
+            if (relative / name).as_posix() not in _IPL_COPIES:
+                return False
+    return True
 
 
 def _swap_in(source, target, stamp):

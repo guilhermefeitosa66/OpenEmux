@@ -286,11 +286,22 @@ class PlacingDolphinsPackTests(unittest.TestCase):
         ipl = self.target / "Sys" / "GC" / "USA" / "IPL.bin"
         ipl.parent.mkdir(parents=True)
         ipl.write_bytes(b"copied by gc_ipl")
+        (ipl.parent.parent / ".openemux-ipl").write_bytes(b"USA/IPL.bin\n")
         self.assertEqual(self._place(), system_packs.FILLED)
         self.assertEqual(ipl.read_bytes(), b"copied by gc_ipl")
         self.assertEqual((self.target / "Sys" / "wiitdb-en.txt").read_bytes(), b"new titles")
         self.assertEqual(system_packs.read_stamp(self.target), STAMP)
         self.assertEqual(self._place(), system_packs.CURRENT)
+
+    def test_a_folder_started_by_hand_is_filled_but_stays_the_users(self):
+        # Their edited settings must survive the next, newer pack.
+        ini = self.target / "Sys" / "GameSettings" / "SMNE01.ini"
+        ini.parent.mkdir(parents=True)
+        ini.write_bytes(b"their settings")
+        self.assertEqual(self._place(), system_packs.FILLED)
+        self.assertIsNone(system_packs.read_stamp(self.target))
+        self.assertEqual(ini.read_bytes(), b"their settings")
+        self.assertEqual(self._place(), system_packs.USER)
 
     def test_a_whole_folder_of_the_users_is_left_alone(self):
         (self.target / "Sys").mkdir(parents=True)
