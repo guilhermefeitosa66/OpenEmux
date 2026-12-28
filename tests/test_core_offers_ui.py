@@ -548,12 +548,20 @@ class TheBigPictureBanner(BigPictureCase):
         )
         self.assertEqual(shelf.cores.icon.get_icon_name(), "folder-download-symbolic")
         self.assertTrue(games.cores.get_visible())
+        # The games page's is a chip in its header row (issue 1527): the
+        # action in a word or two, the desktop's sentence as its tooltip.
+        self.assertTrue(games.cores.has_css_class("bp-banner-chip"))
         self.assertEqual(
             games.cores.title_label.get_label(),
+            self.said("big_picture.banner.cores_chip", action=self.said("banner.cores.update")),
+        )
+        self.assertEqual(
+            games.cores.get_tooltip_text(),
             self.said("banner.cores.update.console.one", console=get_system_display_name("FC")),
         )
         self.assertEqual(games.cores.icon.get_icon_name(), "software-update-available-symbolic")
-        self.assertEqual(games.cores.detail_label.get_label(), "· " + self.said("banner.cores.update"))
+        self.assertEqual(games.cores.detail_label.get_label(), "")
+        self.assertFalse(shelf.cores.has_css_class("bp-banner-chip"))
         with mock.patch.object(self.offers, "activate") as activate:
             games.cores.emit("clicked")
         activate.assert_called_once_with(games.cores_offer)

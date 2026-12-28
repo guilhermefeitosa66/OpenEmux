@@ -60,6 +60,7 @@ from openemux.ui.card_layout import (  # noqa: F401  (re-exported)
     columns_and_slack,
     cover_size_for_console,
     cover_size_for_width,
+    FIT_WIDTH_STEP,
     fit_card_width,
     uniform_slot_size,
 )
@@ -131,6 +132,10 @@ def cards_built():
 #: rebuilds its cards at a new size (issue 1000): a window drag allocates
 #: every frame, and the cards are rebuilt once, at the end of it.
 REFIT_DELAY_MS = 150
+
+#: How many rows of games Big Picture keeps on screen at least: its cards
+#: grow to fill the width, but never so tall that fewer show (issue 1527).
+BIG_PICTURE_ROWS = 2
 
 
 #: GTK's own default, for a display that does not say (issue 1040).
@@ -277,6 +282,11 @@ class RomGrid(Gtk.GridView):
         # to settle.
         self._growth = 0
         self._min_card_width = None
+        # ((viewport height, heading), widest card) from the last time the
+        # height was asked about (issue 1527); see _max_fit_card_width.
+        self._height_cap = None
+        self._measured_inset = None
+        self._measured_cell_pad = None
         self._pending_growth = 0
         self._refit_source = None
         self._refitted = False
@@ -1369,8 +1379,88 @@ class RomGrid(Gtk.GridView):
     def _growth_for(self, available):
         """``(columns, growth)`` for ``available`` pixels of cells."""
         return fit_card_width(
-            max(0, available), self._min_card_allocation_width(), spacing=self._spacing
+            max(0, available), self._min_card_allocation_width(), spacing=self._spacing,
+            max_card_width=self._max_fit_card_width(),
         )
+
+    def _cell_metrics(self):
+        """``(top inset, cell padding)``: what the grid adds around its rows.
+
+        The inset is how far below the grid's top the first row starts (its
+        margin and CSS padding), the padding what a cell adds around its
+        card's margins. Both are read off the bound cards -- the inset only
+        while the grid is scrolled to the top, where the first row sits right
+        under the padding -- and kept; until then a gap stands in for the
+        inset and nothing for the padding, and the next layout puts it right.
+        """
+        vadjustment = self.get_vadjustment()
+        at_top = vadjustment is None or vadjustment.get_value() <= 0
+        tops = []
+        for card in self._bound.values():
+            wrapper = card.get_parent()
+            if wrapper is None or wrapper.get_height() <= 0:
+                continue
+            self._measured_cell_pad = max(
+                0, wrapper.get_height() - card.get_height() - 2 * self._card_margin
+            )
+            ok, bounds = wrapper.compute_bounds(self)
+            if ok:
+                tops.append(bounds.get_y())
+        if at_top and tops:
+            self._measured_inset = max(0, int(min(tops)))
+        inset = self._spacing if self._measured_inset is None else self._measured_inset
+        return self._margin + inset, self._measured_cell_pad or 0
+
+    def _max_fit_card_width(self):
+        """The widest card that leaves ``BIG_PICTURE_ROWS`` rows on screen (issue 1527).
+
+        Grown to fill the width, a card on a wide page was so tall that one
+        row filled the screen. The visible height is the scroller's: a whole
+        number of rows of this height (CSS padding and the gaps included, and
+        in "All" the group's heading too) has to fit in it. None while the
+        page has no height yet, which leaves the width alone to decide.
+        """
+        scroller = self.get_ancestor(Gtk.ScrolledWindow)
+        height = scroller.get_height() if scroller is not None else 0
+        if height <= 0:
+            return None
+        heading = 0
+        parent = self.get_parent()
+        if isinstance(parent, GroupedScroll):
+            heading = parent.header_height(self)
+        inset, cell_pad = self._cell_metrics()
+        key = (height, heading, inset, cell_pad)
+        if self._height_cap is not None and self._height_cap[0] == key:
+            return self._height_cap[1]
+        min_width = self._min_card_allocation_width()
+        # What a row takes beyond the card's own size: its padding and gap.
+        extra = self._row_height() - self._card_size[1] + cell_pad
+        budget = (height - heading - inset) // BIG_PICTURE_ROWS - extra
+        step = FIT_WIDTH_STEP
+        base = self._base_artwork_width
+
+        def fits(steps):
+            artwork = base + steps * step
+            cover = self._cover_size_for(self._base_frame_path, artwork)
+            return card_size_for(cover, self.mixed_consoles, compact=self.compact)[1] <= budget
+
+        # The narrowest card considered is a quarter of the zoom's: a window
+        # too short even for that keeps it, and scrolls.
+        low = -((base - base // 4) // step)
+        high = max(0, (height * 4) // step)
+        if not fits(low):
+            best = low
+        else:
+            while low < high:
+                middle = (low + high + 1) // 2
+                if fits(middle):
+                    low = middle
+                else:
+                    high = middle - 1
+            best = low
+        cap = min_width + best * step
+        self._height_cap = (key, cap)
+        return cap
 
     def _fit_columns(self, available):
         """Big Picture's ``(columns, slack)``, and the cards resized to match.

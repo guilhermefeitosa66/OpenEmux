@@ -961,6 +961,36 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 .big-picture .bp-banner progressbar trough {{
     background-color: transparent;
 }}
+/* A banner as a chip, in the games page's header row (issue 1527). */
+.big-picture .bp-banner.bp-banner-chip {{
+    min-height: {s('chip_h')}px;
+    border-radius: 999px;
+    background-color: {p['surface2']};
+    border: none;
+    padding: 0 {s('gap') + 6}px 0 {s('gap')}px;
+}}
+.big-picture .bp-banner-chip .bp-banner-content {{
+    border-spacing: {s('chip_icon_gap')}px;
+}}
+.big-picture .bp-banner-chip .bp-banner-content > image {{
+    -gtk-icon-size: {s('chip_glyph')}px;
+}}
+.big-picture .bp-banner-chip .bp-banner-title,
+.big-picture .bp-banner-chip .bp-banner-detail {{
+    font-size: {s('chip')}px;
+    font-weight: 500;
+}}
+.big-picture .bp-banner-chip progressbar {{
+    margin-top: {max(1, s('gap') // 4)}px;
+}}
+.big-picture .bp-banner-chip progressbar trough,
+.big-picture .bp-banner-chip progressbar progress {{
+    min-height: {max(2, s('gap') // 5)}px;
+}}
+/* The games page's header row: as tall as its round buttons. */
+.big-picture .bp-games-header {{
+    min-height: {s('icon_button')}px;
+}}
 .big-picture .bp-banner progressbar progress,
 .big-picture .bp-row progressbar progress {{
     background-color: {p['accent_bright']};

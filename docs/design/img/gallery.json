@@ -2166,6 +2166,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/games-notices.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-notices",
+   "state": "task and cores chips",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/games-selection.webp": {
    "generator": "gallery",
    "scene": "big-picture/games-selection",

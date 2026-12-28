@@ -444,10 +444,7 @@ class BigPictureTests(BigPictureCase):
         self.shell.open_library(HIDDEN_ID)
         self.pump()
         self.assertEqual(self.win.current_console, HIDDEN_ID)
-        labels = [self.said("sidebar.hidden"), self.said("big_picture.shelf.library").upper()]
-        self.assertEqual(
-            [self.visible_page().title_label.get_label(), self.visible_page().eyebrow_label.get_label()], labels
-        )
+        self.assertEqual(self.visible_page().title_label.get_label(), self.said("sidebar.hidden"))
 
     def test_the_details_row_hides_and_shows_again_in_place(self):
         rom = self.rom("SFC")

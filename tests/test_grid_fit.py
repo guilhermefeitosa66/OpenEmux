@@ -23,6 +23,8 @@ from openemux.ui.card_layout import (
 from tests.gtk_display import HAVE_DISPLAY, needs_display
 
 if HAVE_DISPLAY:
+    from gi.repository import Gtk
+
     from tests.bigpicture_harness import BigPictureCase, GLib
     from openemux.ui import grid as grid_module
     from openemux.ui.grid import REFIT_DELAY_MS, RomGrid
@@ -70,6 +72,31 @@ class FitCardWidthTests(unittest.TestCase):
 
     def test_a_step_of_zero_is_taken_as_one(self):
         self.assertEqual(fit_card_width(cells(3) + 5, CARD, step=0), (3, 1))
+
+
+class TheHeightCapTests(unittest.TestCase):
+    """``max_card_width``: two rows on screen (issue 1527)."""
+
+    def test_no_cap_is_the_width_alone(self):
+        self.assertEqual(fit_card_width(cells(4) - 1, CARD, max_card_width=None),
+                         fit_card_width(cells(4) - 1, CARD))
+
+    def test_a_cap_over_the_growth_changes_nothing(self):
+        self.assertEqual(fit_card_width(cells(4) - 1, CARD, max_card_width=CARD + 1000),
+                         fit_card_width(cells(4) - 1, CARD))
+
+    def test_the_cards_never_grow_past_the_cap(self):
+        columns, growth = fit_card_width(cells(4) - 1, CARD, max_card_width=CARD + 10)
+        self.assertEqual(columns, 3)
+        self.assertEqual(growth, 8)  # whole steps, under the cap
+
+    def test_a_cap_under_the_floor_draws_narrower_cards_in_more_columns(self):
+        columns, growth = fit_card_width(cells(3), CARD, max_card_width=CARD - 150)
+        self.assertLess(growth, 0)
+        self.assertEqual(growth % FIT_WIDTH_STEP, 0)
+        self.assertLessEqual(CARD + growth, CARD - 150)
+        self.assertGreater(columns, 3)
+        self.assertLessEqual(columns * (CARD + growth + GRID_SPACING), cells(3))
 
 
 class CoverSizeForWidthTests(unittest.TestCase):
@@ -138,13 +165,24 @@ class FillingTheRowTests(_FitCase):
         available = grid.get_width()
         columns = grid._column_state[0]
         cell = grid._min_card_allocation_width() + grid._growth + grid._spacing
-        # What is left right of the last column is less than a gap.
-        self.assertLess(available - columns * cell, grid._spacing)
+        cap = grid._max_fit_card_width()
+        if cap is not None and grid._min_card_allocation_width() + grid._growth + FIT_WIDTH_STEP > cap:
+            # Held back by the height (issue 1527): GtkGridView spreads the
+            # rest over the gaps, less than a card's cell in all.
+            self.assertLess(available - columns * cell, cell)
+        else:
+            # What is left right of the last column is less than a gap.
+            self.assertLess(available - columns * cell, grid._spacing)
 
-    def test_the_cards_are_never_smaller_than_the_zoom_s(self):
+    def test_the_cards_are_never_smaller_than_the_zoom_s_unless_the_height_asks(self):
         grid = self.open_grid()
-        self.assertGreaterEqual(grid._card_size[0], grid._base_artwork_width)
-        self.assertGreaterEqual(grid._card_allocation_width(), grid._min_card_allocation_width())
+        cap = grid._max_fit_card_width()
+        floor = grid._min_card_allocation_width()
+        if cap is None or cap >= floor:
+            self.assertGreaterEqual(grid._card_size[0], grid._base_artwork_width)
+            self.assertGreaterEqual(grid._card_allocation_width(), floor)
+        else:
+            self.assertLessEqual(grid._card_allocation_width(), cap)
 
     def test_the_cards_are_built_at_the_grown_size(self):
         grid = self.open_grid()
@@ -187,10 +225,114 @@ class FillingTheRowTests(_FitCase):
         self.assertEqual(grid._growth, 0)
 
 
+class TwoRowsOnScreenTests(_FitCase):
+    """Issue 1527: a card grown to fill the width never hides the second row."""
+
+    def scroller_height(self, grid):
+        return grid.get_ancestor(Gtk.ScrolledWindow).get_height()
+
+    def test_two_rows_fit_in_the_page(self):
+        grid = self.open_grid()
+        self.assertTrue(self.pump_until(lambda: grid._refit_source is None and grid._measured_cell_pad is not None))
+        self.pump()
+        inset, pad = grid._cell_metrics()
+        rows = grid_module.BIG_PICTURE_ROWS * (grid._row_height() + pad)
+        self.assertLessEqual(inset + rows, self.scroller_height(grid))
+
+    def test_a_short_page_draws_smaller_cards(self):
+        grid = self.open_grid()
+        tall = grid._max_fit_card_width()
+        scroller = grid.get_ancestor(Gtk.ScrolledWindow)
+        with mock.patch.object(scroller, "get_height", return_value=self.scroller_height(grid) // 2):
+            short = grid._max_fit_card_width()
+        self.assertLess(short, tall)
+        columns, growth = grid._growth_for(grid.get_width())
+        self.assertLessEqual(grid._min_card_allocation_width() + growth, grid._max_fit_card_width())
+
+    def test_the_cap_is_kept_for_the_same_height(self):
+        grid = self.open_grid()
+        first = grid._max_fit_card_width()
+        with mock.patch.object(grid, "_cover_size_for") as cover:
+            self.assertEqual(grid._max_fit_card_width(), first)
+        cover.assert_not_called()
+
+    def test_a_page_too_short_for_any_row_keeps_the_smallest_card(self):
+        grid = self.open_grid()
+        scroller = grid.get_ancestor(Gtk.ScrolledWindow)
+        with mock.patch.object(scroller, "get_height", return_value=40):
+            cap = grid._max_fit_card_width()
+        step = grid_module.FIT_WIDTH_STEP
+        base = grid._base_artwork_width
+        self.assertEqual(cap, grid._min_card_allocation_width() - ((base - base // 4) // step) * step)
+
+    def test_no_height_yet_leaves_the_width_alone(self):
+        grid = self.open_grid()
+        with mock.patch.object(grid, "get_ancestor", return_value=None):
+            self.assertIsNone(grid._max_fit_card_width())
+        scroller = grid.get_ancestor(Gtk.ScrolledWindow)
+        with mock.patch.object(scroller, "get_height", return_value=0):
+            self.assertIsNone(grid._max_fit_card_width())
+
+    def test_the_inset_is_read_only_at_the_top(self):
+        grid = self.open_grid()
+        grid._cell_metrics()
+        measured = grid._measured_inset
+        self.assertIsNotNone(measured)
+        vadjustment = mock.Mock()
+        vadjustment.get_value.return_value = 300
+        grid._measured_inset = 99
+        with mock.patch.object(grid, "get_vadjustment", return_value=vadjustment):
+            inset, _pad = grid._cell_metrics()
+        self.assertEqual(inset, grid._margin + 99)
+        grid._measured_inset = None
+        with mock.patch.object(grid, "get_vadjustment", return_value=vadjustment), \
+                mock.patch.object(grid, "_bound", {}):
+            inset, pad = grid._cell_metrics()
+        self.assertEqual(inset, grid._margin + grid._spacing)
+        grid._measured_inset = measured
+
+    def test_a_card_not_in_a_cell_is_skipped(self):
+        grid = self.open_grid()
+        loose = mock.Mock()
+        loose.get_parent.return_value = None
+        unsized = mock.Mock()
+        unsized.get_parent.return_value.get_height.return_value = 0
+        grid._measured_cell_pad = None
+        grid._measured_inset = None
+        with mock.patch.object(grid, "_bound", {"a": loose, "b": unsized}):
+            self.assertEqual(grid._cell_metrics(), (grid._margin + grid._spacing, 0))
+        unplaced = mock.Mock()
+        unplaced.get_height.return_value = 10
+        unplaced.get_parent.return_value.get_height.return_value = 50
+        unplaced.get_parent.return_value.compute_bounds.return_value = (False, None)
+        with mock.patch.object(grid, "_bound", {"c": unplaced}):
+            _inset, pad = grid._cell_metrics()
+        self.assertEqual(pad, max(0, 40 - 2 * grid._card_margin))
+        self.assertIsNone(grid._measured_inset)
+
+    def test_all_counts_each_group_s_heading(self):
+        self.show()
+        self.shell.open_library(ALL_CONSOLES_ID)
+        group = self.win.pages.grid_for(ALL_CONSOLES_ID)
+        grid = group.grids()[0]
+        self.assertTrue(self.pump_until(lambda: grid.get_width() > 0))
+        scroll = grid.get_parent()
+        heading = scroll.header_height(grid)
+        self.assertGreater(heading, 0)
+        grid._max_fit_card_width()
+        self.assertEqual(grid._height_cap[0][1], heading)
+        self.assertEqual(scroll.header_height(object()), 0)
+        header = scroll._sections[0][0]
+        header.set_visible(False)
+        self.assertEqual(scroll.header_height(grid), 0)
+        header.set_visible(True)
+
+
 class FitColumnsTests(_FitCase):
     def test_a_new_growth_schedules_a_rebuild(self):
         grid = self.open_grid()
-        with mock.patch.object(grid, "_schedule_refit") as schedule:
+        with mock.patch.object(grid, "_schedule_refit") as schedule, \
+                mock.patch.object(grid, "_max_fit_card_width", return_value=None):
             grid._fit_columns(grid.get_width() + 600)
         schedule.assert_called_once()
 
@@ -326,6 +468,7 @@ class RefittingTests(_FitCase):
         vadj = mock.Mock()
         vadj.get_upper.return_value = 100_000
         vadj.get_page_size.return_value = 100
+        vadj.get_value.return_value = 0
         grid._column_state = None
         columns = grid._columns_for(grid.get_width())
         self.assertGreater(columns, 1)

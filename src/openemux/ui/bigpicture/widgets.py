@@ -525,13 +525,21 @@ class Banner(Gtk.Button):
 
     A on it opens what it is about (``on_activate``); the line under it is
     the progress, hidden while the task does not know its total.
+
+    ``compact`` makes it a chip (issue 1527), for the games page's header
+    row: chip-tall, no chevron, the text cut short with the whole of it as
+    the tooltip, and the progress a thin line along the bottom.
     """
 
-    def __init__(self, icon_name="emblem-synchronizing-symbolic", on_activate=None):
+    #: How many characters a compact banner's text shows before it is cut.
+    COMPACT_CHARS = 32
+
+    def __init__(self, icon_name="emblem-synchronizing-symbolic", on_activate=None, compact=False):
         super().__init__()
         self.add_css_class("bp-banner")
+        self.compact = compact
         self.on_activate = on_activate
-        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0 if compact else 6)
         column.set_valign(Gtk.Align.CENTER)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         row.add_css_class("bp-banner-content")
@@ -543,12 +551,17 @@ class Banner(Gtk.Button):
         row.append(self.title_label)
         self.detail_label = Gtk.Label(xalign=0.0)
         self.detail_label.add_css_class("bp-banner-detail")
-        self.detail_label.set_hexpand(True)
+        self.detail_label.set_hexpand(not compact)
         self.detail_label.set_ellipsize(Pango.EllipsizeMode.END)
         row.append(self.detail_label)
-        chevron = Gtk.Label(label="›")
-        chevron.add_css_class("bp-row-chevron")
-        row.append(chevron)
+        if compact:
+            self.add_css_class("bp-banner-chip")
+            self.set_valign(Gtk.Align.CENTER)
+            self.title_label.set_max_width_chars(self.COMPACT_CHARS)
+        else:
+            chevron = Gtk.Label(label="›")
+            chevron.add_css_class("bp-row-chevron")
+            row.append(chevron)
         column.append(row)
         self.progress = Gtk.ProgressBar()
         self.progress.set_visible(False)
@@ -556,9 +569,12 @@ class Banner(Gtk.Button):
         self.set_child(column)
         self.connect("clicked", lambda _b: self.on_activate() if self.on_activate else None)
 
-    def show(self, title, detail=None, fraction=None):
+    def show(self, title, detail=None, fraction=None, tooltip=None):
         self.title_label.set_label(title or "")
         self.detail_label.set_label(f"· {detail}" if detail else "")
+        if self.compact:
+            whole = " ".join(part for part in (title, self.detail_label.get_label()) if part)
+            self.set_tooltip_text(tooltip or whole or None)
         if fraction is None:
             self.progress.set_visible(False)
         else:
