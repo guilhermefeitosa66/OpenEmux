@@ -1589,6 +1589,7 @@ class RomGrid(Gtk.GridView):
         self._cap_source = None
         if not self._torn_down:
             self.queue_resize()
+            self._fit_while_awake()
             self._schedule_siblings()
         return GLib.SOURCE_REMOVE
 
@@ -1640,6 +1641,20 @@ class RomGrid(Gtk.GridView):
         if growth != self._growth:
             self._size_cards(growth)
 
+    def _fit_while_awake(self):
+        """Rebuild an awake grid's cards if its height cap moved their size (issue 1527).
+
+        Asked for directly, not through a relayout: a grid whose width did
+        not change is not necessarily allocated again, and the new cap
+        would wait for the next resize.
+        """
+        if not self._fit_width or not self._awake or not RomGrid._fit_viewport:
+            return
+        growth = self._growth_for(RomGrid._fit_viewport - 2 * self._margin)[1]
+        if growth != self._growth:
+            self._schedule_refit(growth)
+        self.queue_resize()
+
     def _schedule_siblings(self):
         """Resize the page's sleeping groups once the width stops changing.
 
@@ -1665,9 +1680,8 @@ class RomGrid(Gtk.GridView):
             for grid in parent.grids():
                 if grid is not self and isinstance(grid, RomGrid):
                     grid._fit_while_asleep()
-                    # An awake one lays itself out again, to find its new
-                    # height cap (issue 1527).
-                    grid.queue_resize()
+                    # An awake one takes its new height cap (issue 1527).
+                    grid._fit_while_awake()
             parent.queue_resize()
         return GLib.SOURCE_REMOVE
 

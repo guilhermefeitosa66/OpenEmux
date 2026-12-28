@@ -400,6 +400,7 @@ class TwoRowsOnScreenTests(_FitCase):
             grid._schedule_measure_relayout()  # one waiting already
         idle.assert_called_once()
         with mock.patch.object(grid, "queue_resize") as resize, \
+                mock.patch.object(grid, "_fit_while_awake"), \
                 mock.patch.object(grid, "_schedule_siblings") as siblings:
             self.assertEqual(grid._run_cap_relayout(), GLib.SOURCE_REMOVE)
             self.assertIsNone(grid._cap_source)
@@ -409,6 +410,27 @@ class TwoRowsOnScreenTests(_FitCase):
             grid._run_cap_relayout()
             resize.assert_called_once()
             grid._torn_down = False
+
+    def test_an_awake_grid_takes_a_new_cap_without_waiting_for_a_resize(self):
+        grid = self.open_grid()
+        self.assertTrue(self.pump_until(lambda: RomGrid._fit_viewport is not None))
+        expected = grid._growth_for(RomGrid._fit_viewport - 2 * grid._margin)[1]
+        with mock.patch.object(grid, "_schedule_refit") as refit, \
+                mock.patch.object(grid, "queue_resize") as resize:
+            grid._growth = expected
+            grid._fit_while_awake()
+            refit.assert_not_called()
+            grid._growth = expected + 4
+            grid._fit_while_awake()
+            refit.assert_called_once_with(expected)
+            self.assertEqual(resize.call_count, 2)
+            # Asleep, or not fitted to the width: left alone.
+            with mock.patch.object(grid, "_awake", False):
+                grid._fit_while_awake()
+            with mock.patch.object(grid, "_fit_width", False):
+                grid._fit_while_awake()
+            refit.assert_called_once()
+            self.assertEqual(resize.call_count, 2)
 
     def test_tearing_down_cancels_a_waiting_relayout_and_the_watch(self):
         grid = self.open_grid()
@@ -762,7 +784,14 @@ class AllGamesTests(_FitCase):
                 g._growth == g._growth_for(RomGrid._fit_viewport - 2 * g._margin)[1] for g in grids
             )
 
-        self.assertTrue(self.pump_until(settled, timeout=15.0))
+        settled_in_time = self.pump_until(settled, timeout=15.0)
+        self.assertTrue(settled_in_time, [
+            (g.console, g._awake, g._growth,
+             g._growth_for(RomGrid._fit_viewport - 2 * g._margin)[1] if RomGrid._fit_viewport else None,
+             g._height_cap, g._measured_for, g._measure_attempts, g._refit_source, g._siblings_source,
+             g._cap_source, g._measure_source, g.get_width())
+            for g in grids
+        ] + [RomGrid._fit_cell_metrics, RomGrid._fit_viewport])
         self.pump()
         viewport = RomGrid._fit_viewport
         self.assertIsNotNone(viewport)
