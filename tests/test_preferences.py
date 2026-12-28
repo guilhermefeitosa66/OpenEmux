@@ -2599,6 +2599,26 @@ class TheCoresPageTests(_PreferencesCase):
         self.assertEqual(self.prefs._core_options_rows, [])
 
 
+@needs_display
+class TheConsoleGraphicsRowsTests(_PreferencesCase):
+    """Issue 1530: one "Graphics" row per console whose core has them."""
+
+    def test_a_graphics_console_gets_one_row_and_its_options_stay_advanced(self):
+        self.config.set_console_core_override("SFC", "bsnes_libretro.so")
+        self.prefs._refresh_core_options()
+        [row] = [row for row in self.prefs._graphics_rows if row.console_id == "SFC"]
+        self.assertEqual(row.get_title(), self.prefs.t("graphics.title"))
+        self.assertTrue(self.prefs._core_options_group.get_visible())
+        self.assertFalse(any(r._core_option[0] == "SFC" for r in self.prefs._core_options_rows))
+        with mock.patch("openemux.ui.graphics_dialog.GraphicsDialog") as dialog:
+            row.emit("activated")
+        dialog.assert_called_once_with(self.win, console="SFC")
+        dialog.return_value.present.assert_called_once_with(self.prefs)
+        # A refresh takes the rows away before building them again.
+        self.prefs._refresh_core_options()
+        self.assertEqual(len([r for r in self.prefs._graphics_rows if r.console_id == "SFC"]), 1)
+
+
 def _walk(widget):
     """Every descendant of a widget, depth first."""
     child = widget.get_first_child()
