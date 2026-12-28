@@ -33521,3 +33521,25 @@ Android only (issue 1519).
   `Sys/codehandler.bin`, is left as it was.
 - **Check:** human only; `ls ~/.config/retroarch/system/dolphin-emu/Sys/codehandler.bin`; suite files
   `tests/test_system_packs.py` (`PlacingDolphinsPackTests`), `tests/test_runtime_override_pieces.py`.
+
+### RT-3018 — Saving, loading and closing a Wii or GameCube game never freezes it
+- **Area:** Nintendo Wii, Nintendo GameCube
+- **Mode:** MANUAL
+- **Preconditions:** dolphin installed; a Wii game (Kirby's Return to Dream Land was the reported
+  case) and a GameCube game of the player's own; "Resume where I left off" on.
+- **Steps:**
+  1. Start the Wii game and play past the title screen.
+  2. Save a state (F2 on the keyboard, or the pad's save-state button); play a few seconds and save
+     again; then load it (F4).
+  3. Close the game from RetroArch (Esc, or the in-game bar's quit).
+  4. Start the same game again from OpenEmux.
+  5. Repeat steps 1 to 4 with the GameCube game.
+- **Expected:** 2: each save shows RetroArch's "Saved state" message and the game keeps running; the
+  load puts the game back where the state was taken. 3: the game closes within a few seconds, without
+  OpenEmux having to stop it. 4: the game resumes where it was closed. The game's detail page lists the
+  saved states. Never a frozen picture, and never "game ignored QUIT" in the app log.
+- **Check:** human only; while the game runs, `grep dolphin_main_cpu_thread
+  ~/.openemux/runtime/coreopts_*.cfg | tail -1` prints `"disabled"` (dolphin on one thread: its
+  dual-core mode deadlocks while saving a state) and the game's `.state` and `.state.auto` files
+  appear under `~/.openemux/states/WII/` (`GC/` for the GameCube; inside a `dolphin-emu/` folder when
+  RetroArch sorts states by core); suite file `tests/test_wii.py` (`TheSaveStateTests`).
