@@ -33453,7 +33453,8 @@ Android only (issue 1519).
 - **Steps:**
   1. Look at what each console offers: cheats, RetroAchievements, the handheld shaders, rewind,
      cover art, ScreenScraper, archives on import and the save folders.
-- **Expected:** Neither offers cheats. The Pokémon Mini has RetroAchievements (console 24) and the
+- **Expected:** Neither offers cheats, and neither is checked against the dump list (the shipped
+  list has none of their games). The Pokémon Mini has RetroAchievements (console 24) and the
   handheld shaders; the Wii has neither, rewinds sparingly like the other disc consoles, extracts
   an archive on import and keeps its saves under dolphin's `User/Wii`. Both fetch covers from
   "Nintendo - Wii" / "Nintendo - Pokemon Mini" and ScreenScraper (16 and 211). `.wbfs` files open

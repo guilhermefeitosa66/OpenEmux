@@ -78,7 +78,8 @@ class TheRulesOfTheConsoleTests(unittest.TestCase):
     def test_the_rules_it_shares_with_the_game_boy(self):
         self.assertIn("POKEMINI", shaders.HANDHELD_SHADER_CONSOLES)
         self.assertNotIn("POKEMINI", REWIND_HEAVY_SYSTEMS)
-        self.assertTrue(Identifier.applies_to("POKEMINI"))
+        # Not in the shipped dump list yet: every game would be "Not recognized".
+        self.assertFalse(Identifier.applies_to("POKEMINI"))
         self.assertEqual(CONSOLE_COVER_ASPECTS["POKEMINI"], 0.98)
 
     def test_achievements_by_the_whole_file(self):
