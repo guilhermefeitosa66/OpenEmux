@@ -520,6 +520,14 @@ class TheSaveStateTests(unittest.TestCase):
         self.assertEqual(written["dolphin_main_cpu_thread"], "disabled")
         self.assertEqual(written["dolphin_fastmem"], "disabled")
 
+    def test_a_file_without_the_pointer_option_is_still_dolphins(self):
+        # An older dolphin wrote no dolphin_ir_mode: its settings still carry
+        # over, since every launch now replaces the file RetroArch reads.
+        written = self._options("WII", 'dolphin_efb_scale = "x3"\n')
+        self.assertEqual(written["dolphin_efb_scale"], "x3")
+        self.assertEqual(written["dolphin_main_cpu_thread"], "disabled")
+        self.assertEqual(core_options.options_folder(DOLPHIN), "dolphin-emu")
+
 
 if __name__ == "__main__":
     unittest.main()

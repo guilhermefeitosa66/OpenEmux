@@ -260,6 +260,11 @@ OPTIONS_FOLDERS = {
     "desmume": "DeSmuME",
     "melonds": "melonDS",
     "azahar": "Azahar",
+    # Every Wii and GameCube launch writes an options file (issue 1513), so
+    # dolphin's own must always be found: its one option here, the pointer,
+    # is not in a file an older dolphin wrote. "dolphin-emu" is the core's
+    # library name.
+    "dolphin": "dolphin-emu",
 }
 
 

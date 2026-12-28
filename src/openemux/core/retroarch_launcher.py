@@ -1470,7 +1470,10 @@ class RetroArchLauncher:
             except ValueError as exc:  # not UTF-8: neither read nor rewritten
                 logger.warning("core options: cannot read %s: %s", candidate, exc)
                 continue
-            if any(key.startswith(prefix) for key in values):
+            # A known folder is the core's file whatever it holds: dolphin's
+            # prefix is its one option's whole key, which an older build's
+            # file does not have (issue 1513).
+            if folder is not None or any(key.startswith(prefix) for key in values):
                 return candidate, values
         if fallback is not None and fallback.exists():
             # There, but unreadable: the same as a folder that cannot be
