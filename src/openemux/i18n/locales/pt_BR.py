@@ -788,9 +788,9 @@ TRANSLATIONS = {
     "prefs.group.big_picture": "Big Picture",
     # --- big picture: details ---
     "big_picture.details.continue": "Continuar",
+    "big_picture.details.restart": "Reiniciar",
     "big_picture.details.states.auto_short": "Save automático",
     "big_picture.details.prev_next": "Jogo anterior / próximo",
-    "big_picture.details.start_fresh.subtitle": "Pular o save state automático só desta vez",
     "big_picture.details.playlist.in": "✓ Nesta playlist",
     "big_picture.details.playlist.out": "Ainda não está nela",
     "big_picture.details.playlists.lead": "Escolha uma playlist para colocar este jogo nela, ou para tirá-lo de volta.",
@@ -1706,7 +1706,6 @@ TRANSLATIONS = {
     "big_picture.view.cartridge": "Cartuchos",
     "big_picture.view.cover": "Capas",
     "big_picture.view.list": "Lista",
-    "big_picture.details.back": "‹ Voltar à lista",
     "big_picture.back_to_details": "‹ Voltar aos detalhes do jogo",
     "big_picture.pane.search_artwork": "Buscar arte…",
     "big_picture.pane.states": "Save states",

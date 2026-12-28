@@ -142,7 +142,7 @@ class ThePage(_DetailsCase):
         self.assertEqual(page.path_note.get_label(), self.game["path"])
         self.assertTrue(page.path_note.get_visible())
         self.assertEqual(page.play_label.get_label(), self.said("details.play"))
-        self.assertFalse(page.fresh_row.get_visible())
+        self.assertFalse(page.restart_button.get_visible())
         self.assertFalse(page.states_scroller.get_visible())
         self.assertTrue(page.states_empty.get_visible())
         # Played: the caption takes the place of "never played".
@@ -158,13 +158,16 @@ class ThePage(_DetailsCase):
         self.config.set_rom_core(other["path"], "bsnes_libretro.so")
         self.assertEqual(page._effective_core_label(), "bsnes")
 
-    def test_play_continue_and_start_fresh_follow_the_automatic_state(self):
+    def test_play_continue_and_restart_follow_the_automatic_state(self):
         with mock.patch.object(self.win, "has_auto_state", return_value=True):
             page = self.open()
             hints = page.hints(self.win.navigation.glyphs(), self.win.t)
         self.assertEqual(hints[0][1], self.said("big_picture.details.continue"))
         self.assertEqual(page.play_label.get_label(), self.said("big_picture.details.continue"))
-        self.assertTrue(page.fresh_row.get_visible())
+        self.assertTrue(page.restart_button.get_visible())
+        self.assertEqual(
+            page.restart_button.get_child().get_last_child().get_label(), self.said("big_picture.details.restart")
+        )
         self.assertTrue(page.states_scroller.get_visible())
         self.assertEqual(len(page.state_tiles), 1)
         self.assertIsNone(page.state_tiles[0].slot)
@@ -174,48 +177,69 @@ class ThePage(_DetailsCase):
         self.assertEqual(launch.call_count, 2)
         launch.assert_called_with(self.game)
         with mock.patch.object(self.win.game, "launch") as launch:
-            page.fresh_row.emit("clicked")
+            page.restart_button.emit("clicked")
         launch.assert_called_once_with(self.game, resume=False)
 
-    def test_play_together_follows_the_context_menus_rule(self):
-        """Issue 1258: the button where the context menu offers it, hidden elsewhere."""
-        page = self.open()
-        self.assertTrue(page.play_together_button.get_visible())
-        with mock.patch.object(self.win, "can_play_together", return_value=False):
-            page.load(self.game)
-        self.assertFalse(page.play_together_button.get_visible())
-        # Play keeps its place, first on its line.
-        self.assertIs(page.play_line.get_first_child(), page.play_button)
-
-    def test_play_together_sits_beside_play_as_its_secondary_button(self):
-        """Issue 1274: one line, Play first and primary, Left and Right between them."""
+    def test_the_button_row_is_continue_restart_star_and_options(self):
+        """Issue 1535: one line, Continue first and primary, Left and Right walk it."""
         self.show()
-        page = self.open()
-        self.assertIs(page.play_button.get_parent(), page.play_line)
-        self.assertIs(page.play_together_button.get_parent(), page.play_line)
-        self.assertEqual(page.play_line.get_orientation(), Gtk.Orientation.HORIZONTAL)
-        self.assertIs(page.play_line.get_first_child(), page.play_button)
-        self.assertIs(page.play_button.get_next_sibling(), page.play_together_button)
+        with mock.patch.object(self.win, "has_auto_state", return_value=True):
+            page = self.open()
+        buttons = []
+        child = page.actions.get_first_child()
+        while child is not None:
+            buttons.append(child)
+            child = child.get_next_sibling()
+        self.assertEqual(buttons, [page.play_button, page.restart_button, page.favorite_button, page.options_button])
+        self.assertTrue(page.actions.has_css_class("bp-details-actions"))
         self.assertTrue(page.play_button.has_css_class("bp-play"))
-        self.assertFalse(page.play_together_button.has_css_class("bp-play"))
-        self.assertTrue(page.play_together_button.has_css_class("bp-plain-button"))
-        content = page.play_together_button.get_child()
-        self.assertEqual(content.get_first_child().get_icon_name(), "system-users-symbolic")
-        self.assertEqual(content.get_last_child().get_label(), self.said("netplay.menu.play_together"))
-        # The fresh start stays under the pair.
-        self.assertIs(page.play_line.get_next_sibling(), page.fresh_row)
-        self.wait_for_layout(page.play_button, page.play_together_button)
+        self.assertTrue(page.restart_button.has_css_class("bp-plain-button"))
+        self.assertEqual(page.options_button.get_icon_name(), "view-more-symbolic")
+        self.assertEqual(page.options_button.get_tooltip_text(), self.said("hints.options"))
+        self.assertEqual(page.favorite_button.get_tooltip_text(), self.said("hints.favorite"))
+        with mock.patch.object(page, "open_options") as options:
+            page.options_button.emit("clicked")
+        options.assert_called_once_with()
+        self.wait_for_layout(page.play_button, page.restart_button)
         page.play_button.grab_focus()
         self.pump()
         # Through the navigator, as the pad does.
         self.press("right")
-        self.assertIs(self.focus_widget(), page.play_together_button)
+        self.assertIs(self.focus_widget(), page.restart_button)
         self.press("left")
         self.assertIs(self.focus_widget(), page.play_button)
 
-    def test_on_play_together_the_hint_says_so_and_a_game_without_it_keeps_the_focus(self):
-        """Issue 1274: A reads "Play together" there; LB/RB onto a game that
-        cannot play together puts the focus back on Play."""
+    def test_a_hidden_control_hands_the_focus_back_to_continue(self):
+        """LB/RB onto a game without an automatic state, or that cannot play
+        together: the focus does not vanish with Restart or the row."""
+        self.show()
+        with mock.patch.object(self.win, "has_auto_state", return_value=True):
+            page = self.open()
+            self.pump()
+            page.restart_button.grab_focus()
+            self.pump()
+        page.load(self.game)
+        self.pump()
+        self.assertFalse(page.restart_button.get_visible())
+        self.assertIs(self.focus_widget(), page.play_button)
+        page.play_together_row.grab_focus()
+        self.pump()
+        with mock.patch.object(self.win, "can_play_together", return_value=False):
+            page.load(self.game)
+        self.pump()
+        self.assertIs(self.focus_widget(), page.play_button)
+
+    def test_play_together_follows_the_context_menus_rule(self):
+        """Issues 1258, 1535: a row where the context menu offers it, hidden elsewhere."""
+        page = self.open()
+        self.assertTrue(page.play_together_row.get_visible())
+        self.assertEqual(page.play_together_row.title_label.get_label(), self.said("netplay.menu.play_together"))
+        with mock.patch.object(self.win, "can_play_together", return_value=False):
+            page.load(self.game)
+        self.assertFalse(page.play_together_row.get_visible())
+
+    def test_the_hints_follow_the_focus(self):
+        """Issue 1535: A reads Play on Play, Confirm on any other control."""
         self.show()
         page = self.open()
         g = self.win.navigation.glyphs()
@@ -224,20 +248,20 @@ class ThePage(_DetailsCase):
         self.pump()
         self.assertEqual(page.hints(g, self.win.t)[0], (g["confirm"], self.said("details.play")))
         with mock.patch.object(self.win.navigation, "refresh_hints") as refresh:
-            page.play_together_button.grab_focus()
+            page.favorite_button.grab_focus()
             self.pump()
         refresh.assert_any_call(force=True)
-        self.assertEqual(page.hints(g, self.win.t)[0], (g["confirm"], self.said("netplay.menu.play_together")))
-        with mock.patch.object(self.win, "can_play_together", return_value=False):
-            page.load(self.game)
+        self.assertEqual(page.hints(g, self.win.t)[0], (g["confirm"], self.said("hints.confirm")))
+        page.core_row.grab_focus()
         self.pump()
-        self.assertFalse(page.play_together_button.get_visible())
-        self.assertIs(self.focus_widget(), page.play_button)
-        self.assertEqual(page.hints(g, self.win.t)[0], (g["confirm"], self.said("details.play")))
+        self.assertEqual(page.hints(g, self.win.t)[0], (g["confirm"], self.said("hints.confirm")))
+        # The focus outside the card (nothing of the page focused yet): Play.
+        with mock.patch.object(self.win, "get_focus", return_value=Gtk.Button()):
+            self.assertEqual(page.hints(g, self.win.t)[0], (g["confirm"], self.said("details.play")))
 
     def test_play_together_chooses_host_or_join(self):
         page = self.open()
-        page.play_together_button.emit("clicked")
+        page.play_together_row.emit("clicked")
         chooser = self.choosers[-1]
         self.assertEqual(chooser["title"], self.said("netplay.menu.play_together"))
         self.assertEqual(chooser["back"], self.said("big_picture.back_to_details"))
@@ -311,34 +335,72 @@ class ThePage(_DetailsCase):
         self.assertTrue(self.page.on_pad_action("context"))
         self.assertFalse(self.win.playlist_manager.is_favorite(self.game["path"]))
         self.assertFalse(page.is_favorite())
-        with mock.patch.object(self.win, "share_roms") as share:
-            self.assertTrue(page.on_pad_action("favorite"))
-        share.assert_called_once_with([self.game])
+        # Y opens the options sheet (issue 1535); Share is its first entry.
+        self.assertTrue(page.on_pad_action("favorite"))
+        self.assertEqual(self.ids()[0], "share")
         self.assertFalse(page.on_pad_action("range"))
 
-    def test_the_back_link_goes_back_to_the_list(self):
+    def test_the_card_names_its_console_and_wears_its_colour(self):
+        """Issue 1535: the console's icon and name over the title, its stripe on top."""
         page = self.open()
-        self.assertEqual(page.back_button.get_label(), self.said("big_picture.details.back"))
-        with mock.patch.object(self.shell, "pop") as pop:
-            page.back_button.emit("clicked")
-        pop.assert_called_once()
+        self.assertTrue(page.has_css_class("bp-details-card"))
+        self.assertIs(page.get_first_child(), page.stripe)
+        self.assertTrue(page.stripe.has_css_class("bp-details-stripe"))
+        self.assertTrue(page.stripe.has_css_class("bp-shelf-sfc"))
+        self.assertEqual(page.console_label.get_label(), self.win.sidebar.label_for("SFC").upper())
+        icon = page.console_icon_host.get_first_child()
+        self.assertIsNotNone(icon)
+        # Another game of the same console keeps the icon it has.
+        page.load(self.rom("SFC", 1))
+        self.assertIs(page.console_icon_host.get_first_child(), icon)
+        # Another console swaps both.
+        page.load(self.rom("FC"))
+        self.assertTrue(page.stripe.has_css_class("bp-shelf-fc"))
+        self.assertFalse(page.stripe.has_css_class("bp-shelf-sfc"))
+        self.assertIsNot(page.console_icon_host.get_first_child(), icon)
+        self.assertEqual(page.console_label.get_label(), self.win.sidebar.label_for("FC").upper())
+
+    def test_a_console_without_pixel_art_gets_the_pad_icon(self):
+        with mock.patch.object(details_module, "console_texture", return_value=None):
+            mark = details_module.console_mark("SFC", 24)
+        self.assertIsInstance(mark, Gtk.Image)
+        self.assertEqual(mark.get_icon_name(), "input-gaming-symbolic")
+        self.assertEqual(mark.get_pixel_size(), 24)
+        mark = details_module.console_mark("SFC", 24)
+        self.assertIsInstance(mark, details_module.ConsolePixelArt)
+        self.assertEqual(mark.get_size_request(), (24, 24))
 
     def test_the_art_and_the_facts_sit_side_by_side(self):
-        # Issue 975: the page uses the width, the art in a column of its own
-        # on the left, the title, Play and the rows on the right.
+        # Issues 975, 1535: the art in a column of its own on the left, the
+        # title, the buttons and the rows on the right, in a scroller.
         page = self.open()
         columns = page.cover.get_parent().get_parent()
         self.assertTrue(columns.has_css_class("bp-details-columns"))
         self.assertEqual(columns.get_orientation(), Gtk.Orientation.HORIZONTAL)
-        art, info = columns.get_first_child(), columns.get_last_child()
+        art, scroller = columns.get_first_child(), columns.get_last_child()
         self.assertTrue(art.has_css_class("bp-details-side"))
         self.assertIs(page.artwork_button.get_parent(), art)
-        self.assertTrue(info.get_hexpand())
-        for widget in (page.meta_label, page.play_line, page.fresh_row, page.path_note):
+        self.assertIs(scroller, page.info_scroller)
+        self.assertIsInstance(scroller, Gtk.ScrolledWindow)
+        self.assertFalse(page.cover.is_ancestor(scroller))
+        info = page.meta_label.get_parent()
+        self.assertTrue(info.has_css_class("bp-details-info"))
+        self.assertTrue(info.is_ancestor(scroller))
+        for widget in (page.actions, page.path_note):
             self.assertIs(widget.get_parent(), info)
-        self.assertTrue(page.play_button.is_ancestor(info))
         self.assertTrue(page.title_label.is_ancestor(info))
         self.assertTrue(page.core_row.is_ancestor(info))
+        rows = page.core_row.get_parent()
+        order = []
+        child = rows.get_first_child()
+        while child is not None:
+            order.append(child)
+            child = child.get_next_sibling()
+        self.assertEqual(order, [
+            page.play_together_row, page.status_row, page.core_row, page.shader_row, page.graphics_row,
+            page.color_row, page.playlists_row, page.save_history_row, page.steam_row, page.steam_art_row,
+            page.hide_row,
+        ])
 
     def test_the_achievements_line(self):
         # Issue 1026: "15/40 achievements" at the end of the game's line.
@@ -747,8 +809,8 @@ class ThePlaylistsArtworkAndFileRows(_DetailsCase):
         glyphs = self.win.navigation.glyphs()
         hints = self.page.hints(glyphs, self.win.t)
         self.assertEqual([label for _glyph, label in hints], [
-            self.said("details.play"), self.said("hints.favorite"), self.said("big_picture.hints.share"),
-            self.said("hints.back"), self.said("big_picture.details.prev_next"),
+            self.said("details.play"), self.said("hints.close"), self.said("hints.favorite"),
+            self.said("hints.options"), self.said("big_picture.details.prev_next"),
         ])
         self.show()
         self.assertTrue(self.page.focus_default())
@@ -826,6 +888,84 @@ class TheShoulders(_DetailsCase):
             self.assertFalse(self.page.step_section(1))
         page.rom = None
         self.assertFalse(self.page.step_section(1))
+
+
+@needs_display
+class TheCard(_DetailsCase):
+    """Issue 1535: a card over a still, dimmed image of the page it came from."""
+
+    def test_the_card_stands_over_a_still_of_the_games(self):
+        self.show()
+        self.shell.open_library("SFC")
+        self.pump()
+        games = self.visible_page()
+        self.wait_for_layout(games)
+        page = self.open()
+        backdrop = self.page.backdrop
+        self.assertTrue(backdrop.get_visible())
+        self.assertTrue(backdrop.has_css_class("bp-details-backdrop"))
+        self.assertFalse(backdrop.get_can_target())
+        image = backdrop.get_paintable()
+        self.assertGreater(image.get_intrinsic_width(), 0)
+        # The page draws the image under the card, the card in the safe frame.
+        self.assertIs(self.page.get_child(), self.page.stack)
+        self.assertIs(self.page.stack.get_child(), backdrop)
+        self.assertIs(self.page.frame.get_parent(), self.page.stack)
+        self.assertIs(page.get_parent(), self.page.card)
+        self.assertFalse(self.page.top_bar.get_visible())
+        # LB/RB and a second open on the card keep the image.
+        self.shell.open_details(self.rom("SFC", 1))
+        self.pump()
+        self.assertIs(backdrop.get_paintable(), image)
+        self.assertTrue(self.page.step_section(1))
+        self.assertIs(backdrop.get_paintable(), image)
+
+    def test_a_page_not_drawn_yet_leaves_the_plain_background(self):
+        self.page = self.shell.details_page()
+        self.page.set_backdrop(Gtk.Picture().get_paintable())
+        self.assertFalse(self.page.backdrop.get_visible())
+        self.assertIsNone(details_module.snapshot_of(None))
+        self.assertIsNone(details_module.snapshot_of(Gtk.Box()))
+        drawn = mock.Mock(**{"get_width.return_value": 10, "get_height.return_value": 10})
+        for image in (None, mock.Mock(**{"get_intrinsic_width.return_value": 0})):
+            with mock.patch.object(details_module.Gtk.WidgetPaintable, "new") as new:
+                new.return_value.get_current_image.return_value = image
+                self.assertIsNone(details_module.snapshot_of(drawn))
+        self.open()
+        self.assertIsNone(self.page.backdrop.get_paintable())
+        self.assertFalse(self.page.backdrop.get_visible())
+
+    def test_the_card_takes_its_share_of_the_page(self):
+        child = Gtk.Box()
+        child.set_size_request(200, 100)
+        frame = details_module.CardFrame(child, width=0.5, height=0.5)
+        self.assertEqual(frame.measure(Gtk.Orientation.HORIZONTAL, -1)[:2], (200, 200))
+        self.assertEqual(frame.measure(Gtk.Orientation.VERTICAL, -1)[:2], (100, 100))
+        window = Gtk.Window()
+        self.addCleanup(window.destroy)
+        window.set_child(frame)
+        for (width, height), expected in (
+            ((1000, 800), (250, 200, 500, 400)),   # half of each side, centred
+            ((300, 150), (50, 25, 200, 100)),      # never less than the card's minimum
+        ):
+            frame.size_allocate(_rect(width, height), -1)
+            ok, bounds = child.compute_bounds(frame)
+            self.assertTrue(ok)
+            got = tuple(round(v) for v in (bounds.get_x(), bounds.get_y(), bounds.get_width(), bounds.get_height()))
+            self.assertEqual(got, expected)
+        # Gone with the frame.
+        frame.run_dispose()
+        self.assertIsNone(frame.child)
+        self.assertIsNone(child.get_parent())
+        details_module.CardFrame.do_dispose(frame)
+
+
+def _rect(width, height):
+    from gi.repository import Gdk
+
+    box = Gdk.Rectangle()
+    box.x, box.y, box.width, box.height = 0, 0, width, height
+    return box
 
 
 @needs_display

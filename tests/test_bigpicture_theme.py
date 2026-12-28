@@ -25,12 +25,14 @@ from openemux.ui.bigpicture import theme
 #: the Play pair's radius of issue 1274 (``.bp-play-line .bp-plain-button``)
 #: and the bar in a row of issue 1458 (``.bp-row progressbar``) and the
 #: banner chip and header row of issue 1527 (``.bp-banner-chip``,
-#: ``.bp-games-header``), and nothing else.
+#: ``.bp-games-header``) and the details card of issue 1535 (``.bp-details-*``,
+#: the console stripes, the Play pair's radius moved to ``.bp-details-actions``),
+#: and nothing else.
 FROZEN = {
-    0.6: "840ba7a3d7d7a9fcdaae4a790dd5a71be3df3004dff1f3781825d1d7c43c8ce7",
-    1.0: "06a10a8a6c5e011057b2a15784a6afcfaf90729d615c5458132f3dccccb1f44d",
-    1.333: "00f6a1be39d0dc618f9f9f4f8f53b65d8a99a2852e8d54ef9f176c5dcd647c24",
-    2.2: "44027b06713442b9cab7d75cdc1bd49d1c7e321f602e21fa45289025079d5626",
+    0.6: "3c343dc5b480c4ba810fc42a3f7a8efc64aa083f226fbb4585bf21b4de3bfb74",
+    1.0: "dcc5b2f04426e9e3d95e7f07ac253cbfdf5f163f2aa76f5e272b076b757b3ee0",
+    1.333: "646253538c6b1faea1eeab50973c1631973ace6127686de3b958bc1af45fed4f",
+    2.2: "a9345c9256b77ea9f2e866dc8546afddd2eada1ea8ebbeb370fa7aa7f88fdacf",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST
@@ -104,13 +106,27 @@ class UnchangedTest(unittest.TestCase):
         self.assertIn(theme.FOCUS_FILL, css)
 
     def test_the_play_pair_shares_plays_corners(self):
-        """Issue 1274: the secondary beside Play has Play's radius."""
+        """Issues 1274, 1535: Restart beside Continue has its radius and height."""
         css = theme.stylesheet(1.0)
         radius = f"border-radius: {theme.px('radius', 1.0) + 6}px;"
         play = css[css.index(".big-picture .bp-play {"):]
         self.assertIn(radius, play[:play.index("}")])
-        pair = css[css.index(".big-picture .bp-play-line .bp-plain-button {"):]
+        pair = css[css.index(".big-picture .bp-details-actions .bp-plain-button {"):]
         self.assertIn(radius, pair[:pair.index("}")])
+        self.assertIn(f"min-height: {theme.px('play_h', 1.0)}px;", pair[:pair.index("}")])
+        self.assertNotIn("bp-play-line", css)
+
+    def test_the_details_card_wears_its_consoles_stripe(self):
+        """Issue 1535: one stripe colour per console, the accent where there is none."""
+        css = theme.stylesheet(1.0)
+        self.assertIn(theme.stripe_rules(), css)
+        self.assertIn(".big-picture .bp-details-stripe.bp-shelf-fc { background-color: #7A2E2E; }", css)
+        self.assertEqual(len(theme.stripe_rules().splitlines()), len(theme.SHELF_COLORS))
+        stripe = css[css.index(".big-picture .bp-details-stripe {"):]
+        self.assertIn(f"min-height: {theme.px('details_stripe', 1.0)}px;", stripe[:stripe.index("}")])
+        self.assertIn(f"background-color: {theme.ACCENT};", stripe[:stripe.index("}")])
+        backdrop = css[css.index(".big-picture .bp-details-backdrop {"):]
+        self.assertIn(f"opacity: {theme.DETAILS_BACKDROP_OPACITY};", backdrop[:backdrop.index("}")])
 
     def test_the_shelf_colors_stay(self):
         palette = theme.palette_for(defaults("light"), "light")

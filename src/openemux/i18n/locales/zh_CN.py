@@ -786,9 +786,9 @@ TRANSLATIONS = {
     "prefs.group.big_picture": "Big Picture",
     # --- big picture: details ---
     "big_picture.details.continue": "继续",
+    "big_picture.details.restart": "重新开始",
     "big_picture.details.states.auto_short": "自动存档",
     "big_picture.details.prev_next": "上一个 / 下一个游戏",
-    "big_picture.details.start_fresh.subtitle": "仅这一次跳过自动即时存档",
     "big_picture.details.playlist.in": "✓ 已在此列表中",
     "big_picture.details.playlist.out": "尚未加入",
     "big_picture.details.playlists.lead": "选择一个自定义列表，把这款游戏加入其中，或从中移除。",
@@ -1700,7 +1700,6 @@ TRANSLATIONS = {
     "big_picture.view.cartridge": "卡带",
     "big_picture.view.cover": "封面",
     "big_picture.view.list": "列表",
-    "big_picture.details.back": "‹ 返回列表",
     "big_picture.back_to_details": "‹ 返回游戏详情",
     "big_picture.pane.search_artwork": "搜索封面…",
     "big_picture.pane.states": "即时存档",
