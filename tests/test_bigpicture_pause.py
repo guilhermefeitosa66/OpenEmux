@@ -13,7 +13,7 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 if HAVE_DISPLAY:
     from gi.repository import Gdk, GdkPixbuf, GLib
 
-    from openemux.core import pause_session
+    from openemux.core import core_options, pause_session
     from openemux.ui.bigpicture import pause_menu as pause_module
     from openemux.ui.bigpicture import splash as splash_module
     from openemux.ui.navigation import CTX_BP_PAUSE, CTX_DIALOG
@@ -558,3 +558,103 @@ class StartingPointTileTests(ThePauseMenu):
         menu.session.hardcore = True
         menu._sync()
         self.assertFalse(menu.point_tile.get_sensitive())
+
+
+@needs_display
+class GraphicsPageTests(BigPictureCase):
+    """The game's Graphics settings, tried from the pause menu (issue 1530)."""
+
+    BSNES = "bsnes_libretro.so"
+    MODE7 = "bsnes_mode7_scale"
+
+    open = ThePauseMenu.open
+
+    def setUp(self):
+        super().setUp()
+        ThePauseMenu.start_a_game(self)
+        process = self.win.runtime_manager.active_process
+        process._openemux_core_path = f"/cores/{self.BSNES}"
+        process._openemux_core_options = mock.Mock()
+
+    def test_the_tile_opens_the_games_settings_at_their_values(self):
+        self.config.core_options.set_for_console("SFC", self.BSNES, self.MODE7, "2x")
+        menu = self.open()
+        self.assertTrue(menu.graphics_tile.get_visible())
+        menu.graphics_tile.emit("clicked")
+        self.assertEqual(menu.stack.get_visible_child_name(), "graphics")
+        self.assertEqual(list(menu.graphics_rows), [self.MODE7])
+        self.assertEqual(menu.graphics_rows[self.MODE7].value_label.get_label(), "2x")
+        self.assertFalse(menu.restart_row.get_visible())
+        # B goes back to the tiles.
+        self.assertTrue(menu.handle_back())
+        self.assertEqual(menu.stack.get_visible_child_name(), "main")
+
+    def test_a_step_is_the_games_own_and_reaches_the_game_at_once(self):
+        menu = self.open()
+        menu.show_graphics()
+        menu.graphics_rows[self.MODE7].emit("clicked")
+        self.assertEqual(self.config.core_options.game_values(self.rom_["path"]), {self.MODE7: "2x"})
+        self.assertIn(f"SET_CORE_OPTION {self.MODE7} 2x", self.sent)
+        process = self.win.runtime_manager.active_process
+        process._openemux_core_options.own.assert_called_once_with({self.MODE7: "2x"})
+        self.assertTrue(menu.restart_row.get_visible())
+        # Shown again: the restart is still offered for this game.
+        menu.show_graphics()
+        self.assertTrue(menu.restart_row.get_visible())
+        for _ in range(3):
+            menu.step_graphics(menu._graphics_options()[0])
+        self.assertEqual(self.config.core_options.game_values(self.rom_["path"]), {self.MODE7: "1x"})
+
+    def test_a_restart_setting_waits_for_the_restart(self):
+        import copy
+
+        option = copy.copy(core_options.option_for_key(self.BSNES, self.MODE7, "SFC"))
+        option.restart = True
+        menu = self.open()
+        with mock.patch.object(pause_module.core_options, "graphics_options", return_value=[option]):
+            menu.show_graphics()
+            self.assertEqual(
+                menu.graphics_rows[self.MODE7].subtitle_label.get_label(), self.said("graphics.pause.after_restart")
+            )
+            menu.step_graphics(option)
+        self.assertFalse(any(cmd.startswith("SET_CORE_OPTION") for cmd in self.sent))
+        with mock.patch.object(self.win.game, "apply_input_changes", return_value=True) as relaunch:
+            menu.restart_row.emit("clicked")
+        relaunch.assert_called_once_with(saving_key="graphics.pause.applying")
+        self.assertFalse(self.win.pause_menu_open)
+
+    def test_a_value_the_core_no_longer_lists_steps_to_the_first(self):
+        menu = self.open()
+        menu.show_graphics()
+        with mock.patch.object(menu, "_graphics_value", return_value="gone"):
+            self.assertEqual(menu.step_graphics(menu._graphics_options()[0]), "1x")
+
+    def test_a_game_without_its_options_file_is_still_changed(self):
+        self.win.runtime_manager.active_process._openemux_core_options = None
+        menu = self.open()
+        menu.show_graphics()
+        menu.step_graphics(menu._graphics_options()[0])
+        self.assertIn(f"SET_CORE_OPTION {self.MODE7} 2x", self.sent)
+
+    def test_a_core_without_settings_has_no_tile(self):
+        self.win.runtime_manager.active_process._openemux_core_path = "/cores/nestopia_libretro.so"
+        menu = self.open()
+        self.assertFalse(menu.graphics_tile.get_visible())
+        menu.show_graphics()  # reached anyway: an empty page
+        self.assertEqual(menu.graphics_rows, {})
+
+    def test_no_core_or_no_game_has_no_settings(self):
+        menu = self.open()
+        menu._process._openemux_core_path = None
+        self.assertEqual(menu._graphics_options(), [])
+        menu.rom = None
+        self.assertEqual(menu._graphics_options(), [])
+
+    def test_a_session_played_together_has_no_tile(self):
+        from openemux.core.netplay import NetplayLaunch
+
+        runtime = self.win.runtime_manager
+        runtime.active_netplay = NetplayLaunch("host", "K7MQ2P", "pc", self.BSNES)
+        self.addCleanup(setattr, runtime, "active_netplay", None)
+        menu = self.open()
+        self.assertFalse(menu.graphics_tile.get_visible())
