@@ -66,6 +66,7 @@
     <mediatype>application/x-sg1000-rom</mediatype>
     <mediatype>application/x-sms-rom</mediatype>
     <mediatype>application/x-virtual-boy-rom</mediatype>
+    <mediatype>application/x-wii-rom</mediatype>
     <mediatype>application/x-wonderswan-color-rom</mediatype>
     <mediatype>application/x-wonderswan-rom</mediatype>
   </provides>

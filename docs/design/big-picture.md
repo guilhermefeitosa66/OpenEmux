@@ -255,6 +255,8 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 ![Shelf, first card focused](img/big-picture/shelf.webp)
 ![Shelf with Nintendo 3DS games, its card focused](img/big-picture/shelf-3ds.webp)
 ![Shelf with PlayStation 2 games, its card focused](img/big-picture/shelf-ps2.webp)
+![Shelf with Nintendo Wii games, its card focused](img/big-picture/shelf-wii.webp)
+![Shelf with Pokémon Mini games, its card focused](img/big-picture/shelf-pokemini.webp)
 ![Shelf with the Trophy Case card focused](img/big-picture/shelf-trophies.webp)
 ![The Trophy Case on the games page](img/big-picture/trophy-case.webp)
 > **Gap BP-05.** Card text is hard-coded white (`color: #ffffff`, eyebrow and count `rgba(255,255,255,…)`) while Favorites and playlist cards have no console color and sit on `surface2`. Under a light custom theme `surface2` is the theme's `popover_bg`, so those cards get white text on a light background (no contrast floor is applied to them). **Recommended:** derive the card ink from the card's background (`readable_on`), as the palette already does for the other roles.

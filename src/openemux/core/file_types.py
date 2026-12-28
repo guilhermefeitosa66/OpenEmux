@@ -61,13 +61,15 @@ REGISTERED = {
     ".ws": "application/x-wonderswan-rom",
     ".wsc": "application/x-wonderswan-color-rom",
     ".gcm": "application/x-gamecube-rom",
+    # shared-mime-info knows a WBFS file by its magic only (issue 1513).
+    ".wbfs": "application/x-wii-rom",
 }
 
 #: Extensions shared-mime-info has no glob for: the app's MIME definitions
 #: (``packaging/common/io.github.guilhermefeitosa66.OpenEmux.xml``) add them.
 #: ``application/x-atari-5200-rom`` is the one type it defines outright; the
 #: others are globs added to types freedesktop already has.
-OWN_GLOBS = (".a52", ".cxi", ".gcm", ".sgx", ".vboy", ".z3dsx", ".zcci", ".zcxi")
+OWN_GLOBS = (".a52", ".cxi", ".gcm", ".sgx", ".vboy", ".wbfs", ".z3dsx", ".zcci", ".zcxi")
 
 #: The one type the app defines itself, rather than adding a glob to.
 OWN_TYPES = ("application/x-atari-5200-rom",)
@@ -87,6 +89,7 @@ EXCLUDED = {
     ".col": "a short generic name (colour tables, spreadsheets) with no MIME type of its own",
     ".int": "a short generic name (intermediate files, compilers) with no MIME type of its own",
     ".vec": "a short generic name (vector data) with no MIME type of its own",
+    ".min": "a short generic name (minified files, minutes) with no MIME type of its own",
     ".rvz": "typed as a Wii disc too: registering it would claim Dolphin's Wii games",
     ".cso": "typed as a generic compressed ISO, which PS2 tools use as well",
     ".ciso": "a compressed-ISO format shared with PSP and PS2 tools",

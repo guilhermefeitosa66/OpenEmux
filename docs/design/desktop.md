@@ -203,6 +203,9 @@ A console's frame is the shape of its real cartridge, with no logo or wordmark, 
 ![Nintendo 3DS cartridges in four shell colors, the console's icon in the sidebar](img/desktop/cartridge-grid-3ds.webp)
 A **game case** is a frame whose window shows the box art instead of a label (`cartridge_render.COVER_FRAME_CONSOLES`, the Android app's `CartFrame.cover`): the PlayStation 2's DVD case (issue 1415). Its games have no label to choose, drop or fetch; the card, Game details, the shell color dialog and Big Picture all draw the cover inside it. Below, default, blue, white and Clear.
 ![PlayStation 2 game cases in four shell colors, the box art in each window](img/desktop/cartridge-grid-ps2.webp)
+The Wii's keep case (issue 1513) is a game case too; the Pokémon Mini's small square cartridge has a label. Below, default, black, red and Clear; then default, blue, green and Clear.
+![Nintendo Wii keep cases in four shell colors, the box art in each window](img/desktop/cartridge-grid-wii.webp)
+![Pokémon Mini cartridges in four shell colors, a label in each window](img/desktop/cartridge-grid-pokemini.webp)
 
 ### Table
 **For:** a dense list with sortable, resizable metadata columns. **Use when / not when:** the layout for large libraries and metadata work; not a separate widget from the grid.
@@ -435,6 +438,11 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 ![Preferences, Input page scrolled to the PlayStation 2 drawing, with L3 and R3 beside Select and Start](img/desktop/prefs-input-ps2.webp)
 A console whose core boots any BIOS file of its folder (the PS2's pcsx2, issue 1415) has one row naming the files it is known by, then "another BIOS file of your own" and the folder; "Open BIOS settings" brings the console's row into view, opened.
 ![Preferences, BIOS page with the PlayStation 2 row open](img/desktop/prefs-bios-ps2.webp)
+A console whose controller depends on the game (the Wii, issue 1513) starts its "Controller type" row on "Automatic", which picks each game's controller at launch; the subtitle says so and names the controller the drawing shows. The Wii Remote and Nunchuk drawing has no key under the menu key: on Android that key opens the in-game controller sheet, which the desktop does not have.
+![Preferences, Input page scrolled to the Nintendo Wii drawing: the Wii Remote and Nunchuk](img/desktop/prefs-input-wii.webp)
+![Preferences, Input page scrolled to the Pokémon Mini drawing, with A, B and C over the POWER and SHAKE keys](img/desktop/prefs-input-pokemini.webp)
+A BIOS the core can do without (the Pokémon Mini's `bios.min`) is listed as optional, and its console never shows the missing-BIOS warning.
+![Preferences, BIOS page with the Pokémon Mini row open, its BIOS optional](img/desktop/prefs-bios-pokemini.webp)
 
 ### Adding a setting
 The order: a row in an existing group before a new group, a new group before a new page. In practice:

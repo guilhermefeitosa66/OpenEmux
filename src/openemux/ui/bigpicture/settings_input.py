@@ -44,6 +44,7 @@ from openemux.core.input_profiles import (
     TURBO_DUTY_RANGE,
     TURBO_MODES,
     TURBO_PERIOD_RANGE,
+    controller_type_text_keys,
     controller_types_for,
     device_type_for,
     player_for_device,
@@ -471,9 +472,12 @@ class InputSection:
             self._controller_type_options = []
             return
         # None first: "whatever the core boots with", the default and the only
-        # honest option for a core nobody has verified.
+        # honest option for a core nobody has verified -- or, for the Wii,
+        # "Automatic", the controller each game plays with.
+        default_key, subtitle_key = controller_type_text_keys(console)
+        self.controller_type_row.subtitle_label.set_label(self.t(subtitle_key))
         self._controller_type_options = [
-            (CORE_DEFAULT, self.t("input.controller_type.core_default"))
+            (CORE_DEFAULT, self.t(default_key))
         ] + [(str(ident), label) for ident, label in types]
         self.controller_type_row.set_value(
             dict(self._controller_type_options)[self._controller_type_current()]

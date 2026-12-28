@@ -178,6 +178,21 @@ class TheRows(InputSectionCase):
         self.assertEqual(self.current(), "257")
         self.pick(CORE_DEFAULT)
         self.assertIsNone(self.config.input_profiles.get_controller_type("SFC"))
+        self.assertEqual(row.subtitle_label.get_label(), self.said("input.controller_type.subtitle"))
+
+    def test_the_wii_offers_automatic_first(self):
+        # Issue 1513: no choice is the game's own controller, never the core's.
+        section = self.section
+        section.select_console("WII")
+        row = section.controller_type_row
+        self.assertTrue(row.get_visible())
+        self.assertEqual(self.value_of(row), self.said("input.controller_type.automatic"))
+        self.assertEqual(row.subtitle_label.get_label(), self.said("input.controller_type.subtitle.wii"))
+        row.emit("clicked")
+        self.assertEqual(self.options(), [CORE_DEFAULT, "769", "513", "1", "1025", "1537"])
+        self.pick("513")
+        self.assertEqual(self.config.input_profiles.get_controller_type("WII"), 513)
+        self.assertEqual(self.value_of(row), "WiiMote (sideways)")
 
     def test_the_stick_rows_write_the_profile_as_they_change(self):
         section = self.section

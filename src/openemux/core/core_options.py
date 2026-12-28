@@ -206,6 +206,24 @@ CORE_OPTIONS = {
             },
         ),
     ],
+    # The Wii Remote's pointer (issue 1513): the right stick, absolute (the
+    # core's default), or the mouse. dolphin takes one or the other, never
+    # both. Key and values read from the buildbot's dolphin_libretro.so
+    # ("Right Stick controls pointer (absolute)", "Mouse controls pointer");
+    # its relative stick mode is left out. The GameCube has no pointer.
+    "dolphin": [
+        CoreOption(
+            "dolphin_ir_mode",
+            "core_options.wii_pointer",
+            ["1", "2"],
+            "1",
+            consoles=("WII",),
+            value_label_keys={
+                "1": "core_options.wii_pointer.stick",
+                "2": "core_options.wii_pointer.mouse",
+            },
+        ),
+    ],
 }
 
 

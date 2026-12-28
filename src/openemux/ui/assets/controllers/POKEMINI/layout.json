@@ -1,0 +1,97 @@
+{
+  "background": "background.png",
+  "console": "POKEMINI",
+  "elements": [
+    {
+      "bind": "menu",
+      "height": 54,
+      "id": "menu",
+      "images": {
+        "button": "menu.png"
+      },
+      "type": "button",
+      "width": 78,
+      "x": 231,
+      "y": 12
+    },
+    {
+      "bind": "dpad",
+      "height": 216,
+      "id": "dpad",
+      "images": {
+        "pad": "dpad.png"
+      },
+      "type": "dpad",
+      "width": 210,
+      "x": 30,
+      "y": 193
+    },
+    {
+      "bind": "b",
+      "height": 89,
+      "id": "b",
+      "images": {
+        "button": "b.png"
+      },
+      "type": "button",
+      "width": 84,
+      "x": 290,
+      "y": 295
+    },
+    {
+      "bind": "a",
+      "height": 89,
+      "id": "a",
+      "images": {
+        "button": "a.png"
+      },
+      "type": "button",
+      "width": 84,
+      "x": 392,
+      "y": 241
+    },
+    {
+      "bind": "c",
+      "height": 65,
+      "id": "c",
+      "images": {
+        "button": "c.png"
+      },
+      "type": "button",
+      "width": 60,
+      "x": 442,
+      "y": 175
+    },
+    {
+      "bind": "power",
+      "height": 30,
+      "id": "power",
+      "images": {
+        "button": "power.png"
+      },
+      "type": "button",
+      "width": 82,
+      "x": 160,
+      "y": 612
+    },
+    {
+      "bind": "shake",
+      "height": 30,
+      "id": "shake",
+      "images": {
+        "button": "shake.png"
+      },
+      "type": "button",
+      "width": 82,
+      "x": 298,
+      "y": 612
+    }
+  ],
+  "format": 1,
+  "scale": 0.5,
+  "size": {
+    "height": 712,
+    "width": 540
+  },
+  "source": "phone-portrait"
+}

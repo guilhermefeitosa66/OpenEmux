@@ -86,9 +86,12 @@ CONSOLE_COVER_ASPECTS = {
     "FC": 0.73,
     "FDS": 0.98,
     "GB": 1.00,
+    "POKEMINI": 0.98,
     "GBA": 1.00,
     "GBC": 1.00,
     "GC": 0.71,
+    # Measured on the Android side (issue 1511): the keep case's insert.
+    "WII": 0.71,
     "GG": 0.71,
     "INTV": 0.72,
     "LYNX": 1.12,

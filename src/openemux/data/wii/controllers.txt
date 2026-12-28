@@ -1,0 +1,94 @@
+# The controller each Wii game is played with (issue 1519): Automatic picks the first one, and a game takes the others too.
+# One game per line: the first three letters of its game id (the fourth is the region), then the controllers.
+#   classic   Wii Remote + Classic Controller       gamecube  GameCube controller
+#   nunchuk   Wii Remote + Nunchuk                  sideways  Wii Remote held sideways
+#   remote    Wii Remote held upright (sideways and remote are the same to the game: no extension plugged in)
+# Automatic prefers the Classic Controller, then the GameCube controller, then the sideways remote for the platformers
+# that take no Classic, then the Nunchuk, then the remote alone. A game not listed plays with the Nunchuk.
+# Written by hand from public facts (each game's Wikipedia article and its page at https://www.gametdb.com/Wii/<id>;
+# the sources are in OpenEmux issue 1519). Our own file, offered under the MIT licence as well, for the desktop.
+
+# The Classic Controller and the GameCube controller
+RSB classic gamecube nunchuk sideways   # Super Smash Bros. Brawl
+RMC classic gamecube nunchuk sideways   # Mario Kart Wii
+RB4 classic gamecube nunchuk            # Resident Evil 4: Wii Edition
+STK classic gamecube sideways           # Tatsunoko vs. Capcom: Ultimate All-Stars
+RF7 classic gamecube sideways           # Tatsunoko vs. Capcom: Cross Generation of Heroes
+R2V classic gamecube nunchuk            # Sin & Punishment: Star Successor
+SJB classic gamecube nunchuk            # GoldenEye 007
+SNC classic gamecube nunchuk sideways   # Sonic Colors
+S72 classic gamecube sideways           # Kirby's Dream Collection
+SVM classic gamecube sideways           # Super Mario All-Stars 25th Anniversary Edition
+R3N classic gamecube nunchuk            # Guilty Gear XX Accent Core Plus
+RG2 classic gamecube nunchuk            # Guilty Gear XX Accent Core
+RDS classic gamecube nunchuk            # Dragon Ball Z: Budokai Tenkaichi 3
+RDB classic gamecube nunchuk            # Dragon Ball Z: Budokai Tenkaichi 2
+RDG classic gamecube nunchuk            # Castlevania Judgment
+RFE classic gamecube sideways           # Fire Emblem: Radiant Dawn
+RSF classic gamecube nunchuk            # Muramasa: The Demon Blade
+RE4 classic gamecube nunchuk sideways   # Resident Evil Archives: Resident Evil
+RBH classic gamecube nunchuk            # Resident Evil Archives: Resident Evil Zero
+RSV classic gamecube nunchuk            # Sonic Unleashed
+R7E classic gamecube nunchuk            # NiGHTS: Journey of Dreams
+RKM classic gamecube nunchuk            # Mortal Kombat: Armageddon
+R2T classic gamecube nunchuk            # TMNT: Smash-Up
+RNX classic gamecube nunchuk sideways   # Naruto: Clash of Ninja Revolution
+RNY classic gamecube nunchuk sideways   # Naruto: Clash of Ninja Revolution 2
+RNE classic gamecube nunchuk sideways   # Naruto Shippuden: Clash of Ninja Revolution 3
+R96 classic gamecube nunchuk sideways   # Klonoa
+RML classic gamecube nunchuk sideways   # Metal Slug Anthology
+RNC classic gamecube nunchuk            # SNK Arcade Classics Vol. 1
+RKF classic gamecube nunchuk sideways   # The King of Fighters Collection: The Orochi Saga
+RKA classic gamecube nunchuk            # Ultimate Shooting Collection
+S59 classic gamecube nunchuk            # Samurai Warriors 3
+
+# The Classic Controller, no GameCube controller
+SX4 classic nunchuk                     # Xenoblade Chronicles
+SLS classic nunchuk                     # The Last Story
+SX3 classic nunchuk                     # Pandora's Tower
+RMH classic nunchuk                     # Monster Hunter Tri
+RUY classic nunchuk                     # No More Heroes 2: Desperate Struggle
+SC2 classic nunchuk                     # Conduit 2
+SC7 classic nunchuk                     # Call of Duty: Black Ops
+SM8 classic nunchuk                     # Call of Duty: Modern Warfare 3
+SOJ classic nunchuk sideways            # Rayman Origins
+RUF classic nunchuk                     # Rune Factory: Frontier
+R84 classic nunchuk                     # Harvest Moon: Tree of Tranquility
+RBI classic nunchuk                     # Harvest Moon: Animal Parade
+RPO classic nunchuk                     # Opoona
+SB3 classic nunchuk                     # Sengoku Basara: Samurai Heroes
+RSS classic nunchuk                     # Samurai Shodown Anthology
+RGL classic nunchuk                     # Geometry Wars: Galaxies
+SVT classic nunchuk sideways            # Bit.Trip Complete
+R3R classic nunchuk                     # Sonic & Sega All-Stars Racing
+STE classic nunchuk sideways            # Tetris Party Deluxe
+RBM classic nunchuk sideways            # Bust-a-Move Bash!
+SNJ classic nunchuk                     # NBA Jam
+R4E classic nunchuk sideways            # Endless Ocean: Blue World
+SP7 classic nunchuk sideways            # Pac-Man Party
+SNM classic nunchuk                     # Namco Museum Megamix
+
+# The Wii Remote held sideways
+SMN sideways nunchuk                    # New Super Mario Bros. Wii (upright with the Nunchuk)
+SUK sideways                            # Kirby's Return to Dream Land
+SF8 sideways nunchuk                    # Donkey Kong Country Returns
+RK5 sideways nunchuk                    # Kirby's Epic Yarn
+R8P sideways                            # Super Paper Mario
+RWL sideways                            # Wario Land: Shake It!
+REX sideways                            # Excite Truck
+RX3 sideways                            # Excitebots: Trick Racing
+R7P sideways nunchuk                    # Punch-Out!!
+R3O sideways                            # Metroid: Other M
+SSQ sideways                            # Mario Party 9 (sideways or upright, minigame by minigame)
+RM8 sideways                            # Mario Party 8 (sideways or upright, minigame by minigame)
+RMB sideways nunchuk                    # Mario Super Sluggers
+
+# The Nunchuk is needed
+RKD nunchuk                             # Trauma Center: Second Opinion
+RSP nunchuk                             # Wii Sports (Boxing)
+ROD nunchuk                             # WarioWare: Smooth Moves (some microgames)
+
+# The Wii Remote alone, upright
+SOM remote                              # Rhythm Heaven Fever
+SUP remote                              # Wii Party
+RHA remote nunchuk                      # Wii Play (Tanks takes the Nunchuk)

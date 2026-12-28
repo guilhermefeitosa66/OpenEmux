@@ -69,6 +69,10 @@ CONSOLE_ICON_FILES = {
     # OpenEmux's own drawing: OpenEmu has no 3DS icon (see ATTRIBUTION.md).
     "N3DS": "nintendo_3ds__n3ds_library@2x.png",
     "GC": "gamecube__gamecube_library@2x.png",
+    # OpenEmux's own drawings: OpenEmu has no Wii or Pokémon Mini icon (see
+    # ATTRIBUTION.md).
+    "WII": "nintendo_wii__wii_library@2x.png",
+    "POKEMINI": "pokemon_mini__pokemini_library@2x.png",
     "O2": "odyssey2__odyssey2_library@2x.png",
     "SG1000": "sg_1000__sg1000_library@2x.png",
     "S32X": "sega_32x__32x_na_library@2x.png",

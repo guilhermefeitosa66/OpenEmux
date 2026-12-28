@@ -56,6 +56,14 @@ CONSOLE_BINDS = {
     # Beetle Saturn: A on B, B on A, C on R, X on Y, Y on X, Z on L; its L and R on L2 and R2.
     "SATURN": {"a": "b", "b": "a", "c": "r", "x": "y", "y": "x", "z": "l", "l": "l2", "r": "r2"},
     "GC": {"z": "r", "l": "l2", "r": "r2"},
+    # dolphin's Wii Remote and Nunchuk (issue 1513): C on X, Z on Y, - and +
+    # on L and R, 1 on Start, 2 on Select, HOME on R3, a shake on R2.
+    "WII": {
+        "c": "x", "z": "y", "minus": "l", "plus": "r", "one": "start", "two": "select",
+        "home": "r3", "shake": "r2",
+    },
+    # PokeMini reads C from R, the shock sensor from L and Power from Select.
+    "POKEMINI": {"c": "r", "power": "select", "shake": "l"},
     # Nestopia turns the disk over on L.
     "FDS": {"disk": "l"},
     # Beetle Lynx has Option 1 on R and Option 2 on L.

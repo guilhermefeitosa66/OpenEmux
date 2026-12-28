@@ -10,6 +10,7 @@ from openemux.core.input_actions import (
     get_actions_for_console,
     normalize_bindings,
 )
+from openemux.core import wii_controllers
 from openemux.core.systems import resolve_system_id
 
 PROFILE_VERSION = 7
@@ -50,7 +51,7 @@ ANALOG_DPAD_MODES = (
 #: D-pad there would steal the stick from the game, so they default to off.
 #: Everything else defaults to the left stick -- a digital-only console has
 #: no analog input to lose, and "the stick also moves" is what players expect.
-ANALOG_NATIVE_CONSOLES = {"N64", "PS", "PS2", "PSP", "GC", "SATURN", "DC", "N3DS"}
+ANALOG_NATIVE_CONSOLES = {"N64", "PS", "PS2", "PSP", "GC", "WII", "SATURN", "DC", "N3DS"}
 
 #: The controller types a console's core actually publishes, and the labels it
 #: publishes them under (issue #151).
@@ -85,7 +86,28 @@ CONSOLE_CONTROLLER_TYPES = {
         (2, "SNES Mouse"),
         (257, "Multitap"),
     ),
+    # dolphin on a Wii disc (issue 1513). The one console whose device is
+    # written even when none is chosen: no choice is "Automatic", the device
+    # the game table gives each game (core/wii_controllers.py), never the
+    # core's own upright remote.
+    "WII": wii_controllers.DEVICES,
 }
+
+#: Consoles whose "no choice" is not the core's default but a pick of the
+#: app's own, per game; the pickers name it "Automatic".
+AUTOMATIC_CONTROLLER_CONSOLES = frozenset({"WII"})
+
+
+def controller_default_is_automatic(console):
+    """Whether no controller choice means "Automatic" for ``console``."""
+    return resolve_system_id(console) in AUTOMATIC_CONTROLLER_CONSOLES
+
+
+def controller_type_text_keys(console):
+    """The i18n keys of the controller row's "no choice" entry and subtitle."""
+    if controller_default_is_automatic(console):
+        return "input.controller_type.automatic", "input.controller_type.subtitle.wii"
+    return "input.controller_type.core_default", "input.controller_type.subtitle"
 
 
 def controller_types_for(console):
