@@ -277,11 +277,16 @@ class TheGameCubeIplPieceTests(unittest.TestCase):
         # Dolphin's system folder is still RetroArch's own.
         self.assertNotIn("system_directory", text)
 
-    def test_with_no_ipl_no_core_options_file_is_written(self):
+    def test_with_no_ipl_the_skip_stays_the_cores(self):
         (self.config.get_console_bios_dir("GC") / "IPL.bin").unlink()
         with self.assertLogs("openemux.core.gc_ipl", "INFO"):
-            path = self.launcher._write_runtime_override("GC", core_filename="dolphin_libretro.so")
-        self.assertNotIn("core_options_path", Path(path).read_text(encoding="utf-8"))
+            self.launcher._write_runtime_override("GC", core_filename="dolphin_libretro.so")
+        # The options file is still written, for dolphin's single thread
+        # (issue 1513), but it says nothing about the IPL.
+        options = Path(self.launcher.last_runtime_overrides["core_options_path"].strip('"'))
+        text = options.read_text(encoding="utf-8")
+        self.assertNotIn("dolphin_skip_gc_bios", text)
+        self.assertIn('dolphin_main_cpu_thread = "disabled"', text)
         self.assertFalse(self.sys_gc.exists())
 
 
