@@ -353,6 +353,19 @@ class ThePPSSPPSystemFilesPieceTests(unittest.TestCase):
         self.assertTrue((self.target / "compat.ini").is_file())
         self.assertTrue((self.target / "ppge_atlas.zim").is_file())
 
+    def test_dolphins_files_land_in_dolphin_emu_for_the_wii_and_the_gamecube(self):
+        # "codehandler.bin missing!" when they do not (issue 1513).
+        pack = system_packs.pack_dir(self.config.get_runtime_dir(), system_packs.DOLPHIN)
+        for name in system_packs.DOLPHIN.required:
+            (pack / name).parent.mkdir(parents=True, exist_ok=True)
+            (pack / name).write_bytes(b"x")
+        system_packs.write_stamp(pack, "a" * 64)
+        target = self.user_cfg.parent / "system" / "dolphin-emu"
+        with self.assertLogs("openemux.core.retroarch_launcher", "INFO"):
+            self.assertEqual(self.place("WII", "dolphin_libretro.so"), system_packs.INSTALLED)
+            self.assertEqual(self.place("GC", "dolphin_libretro.so"), system_packs.CURRENT)
+        self.assertTrue((target / "Sys" / "codehandler.bin").is_file())
+
     def test_nothing_for_another_console_or_core(self):
         self.assertIsNone(self.place(console="GBA"))
         self.assertIsNone(self.place(core="other_libretro.so"))

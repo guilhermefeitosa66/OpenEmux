@@ -4130,10 +4130,27 @@ class TheDeferredAssetDownloadTests(WindowCase):
         self.assertFalse(self.win._start_deferred_asset_download())
         self.assertEqual(len(self.win.tasks), 0)
 
-    def test_inside_a_flatpak_nothing_starts(self):
+    def test_inside_a_flatpak_the_cores_are_not_fetched(self):
         self.config.mark_deferred_assets_pending()
-        with mock.patch.object(window_module, "is_running_in_flatpak", return_value=True):
+        with mock.patch.object(window_module, "is_running_in_flatpak", return_value=True), \
+                mock.patch.object(window_module, "owed_packs", return_value=[]):
             self.assertFalse(self.win._start_deferred_asset_download())
+
+    def test_inside_a_flatpak_the_system_files_are(self):
+        # The RetroArch Flatpak brings no Dolphin Sys files (issue 1513).
+        self.config.mark_deferred_assets_pending()
+        fake = mock.Mock()
+        fake.download_menu_assets.return_value = {"assets_only": True, "failed": 0, "cancelled": False}
+        with mock.patch.object(window_module, "is_running_in_flatpak", return_value=True), \
+                mock.patch.object(window_module, "owed_packs", return_value=["Dolphin"]), \
+                mock.patch.object(window_module, "FirstBootBootstrapper", return_value=fake), \
+                mock.patch.object(window_module, "Thread") as thread:
+            self.assertTrue(self.win._start_deferred_asset_download())
+            self.assertEqual(self.win.banner.get_title(), self.said("status.system_files.downloading"))
+            thread.call_args.kwargs["target"]()
+        fake.download_menu_assets.assert_called_once()
+        fake.download_deferred_assets.assert_not_called()
+        self.assertTrue(self.pump_until(lambda: not self.win._core_job_running))
 
     def test_a_second_start_while_one_runs_is_refused(self):
         self.config.mark_deferred_assets_pending()

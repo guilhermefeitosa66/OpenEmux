@@ -1076,7 +1076,6 @@ class PPSSPPsSystemFilesTests(unittest.TestCase):
         stack = ExitStack()
         stack.enter_context(patch("openemux.core.first_boot.IS_WINDOWS", False))
         stack.enter_context(patch("openemux.core.first_boot.is_running_in_flatpak", return_value=flatpak))
-        stack.enter_context(patch("openemux.core.system_packs.is_running_in_flatpak", return_value=flatpak))
         stack.enter_context(
             patch("openemux.core.first_boot.vendored_retroarch_present", return_value=vendored)
         )
@@ -1117,18 +1116,17 @@ class PPSSPPsSystemFilesTests(unittest.TestCase):
         self.assertTrue(result["cancelled"])
         self.assertTrue(cfg.deferred_assets_pending())
 
-    def test_a_sweep_cancelled_earlier_or_inside_flatpak_does_not_ask(self):
+    def test_a_sweep_cancelled_earlier_does_not_ask(self):
         cancel = threading.Event()
         cancel.set()
-        for flatpak, event in ((False, cancel), (True, None)):
-            with self.subTest(flatpak=flatpak), TemporaryDirectory() as tmp_dir:
-                cfg, bootstrapper = self._bootstrapper(tmp_dir)
-                cfg.mark_deferred_assets_pending()
-                recorder = _RecordingUpdater(bootstrapper.updater)
-                with self._where(flatpak=flatpak), self.assertNoLogs("openemux.core.system_packs"):
-                    result = bootstrapper.download_deferred_assets(cancel_event=event)
-                self.assertNotIn("packs", recorder.calls)
-                self.assertEqual(result["packs"]["failed"], 0)
+        with TemporaryDirectory() as tmp_dir:
+            cfg, bootstrapper = self._bootstrapper(tmp_dir)
+            cfg.mark_deferred_assets_pending()
+            recorder = _RecordingUpdater(bootstrapper.updater)
+            with self._where(), self.assertNoLogs("openemux.core.system_packs"):
+                result = bootstrapper.download_deferred_assets(cancel_event=cancel)
+            self.assertNotIn("packs", recorder.calls)
+            self.assertEqual(result["packs"]["failed"], 0)
 
     def test_the_start_up_pass_fetches_them_where_menu_assets_do_not_apply(self):
         with TemporaryDirectory() as tmp_dir:
@@ -1148,14 +1146,24 @@ class PPSSPPsSystemFilesTests(unittest.TestCase):
                 result = bootstrapper.download_menu_assets()
         self.assertTrue(result["cancelled"])
 
-    def test_the_start_up_pass_stops_at_a_cancelled_asset_fetch_and_inside_flatpak(self):
-        for flatpak, assets in ((False, _clean(cancelled=1)), (True, _clean())):
-            with self.subTest(flatpak=flatpak), TemporaryDirectory() as tmp_dir:
-                _, bootstrapper = self._bootstrapper(tmp_dir)
-                recorder = _RecordingUpdater(bootstrapper.updater, assets=assets)
-                with self._where(flatpak=flatpak):
-                    bootstrapper.download_menu_assets()
-                self.assertNotIn("packs", recorder.calls)
+    def test_the_start_up_pass_stops_at_a_cancelled_asset_fetch(self):
+        with TemporaryDirectory() as tmp_dir:
+            _, bootstrapper = self._bootstrapper(tmp_dir)
+            recorder = _RecordingUpdater(bootstrapper.updater, assets=_clean(cancelled=1))
+            with self._where():
+                bootstrapper.download_menu_assets()
+            self.assertNotIn("packs", recorder.calls)
+
+    def test_the_start_up_pass_inside_flatpak_fetches_only_the_packs(self):
+        # The RetroArch Flatpak brings its cores, not their system files
+        # (issue 1513): Dolphin's Sys and PPSSPP's come from here.
+        with TemporaryDirectory() as tmp_dir:
+            _, bootstrapper = self._bootstrapper(tmp_dir)
+            recorder = _RecordingUpdater(bootstrapper.updater, packs=_clean(downloaded=2))
+            with self._where(flatpak=True):
+                result = bootstrapper.download_menu_assets()
+        self.assertEqual(list(recorder.calls), ["packs"])
+        self.assertEqual(result["packs"]["downloaded"], 2)
 
     def test_a_launch_fetches_its_consoles_pack_when_owed(self):
         cancel = threading.Event()
@@ -1211,13 +1219,23 @@ class PPSSPPsSystemFilesTests(unittest.TestCase):
             with self._where():
                 self.assertEqual(bootstrapper.download_system_pack("GBA", "mgba_libretro.so"), "ready")
                 self.assertEqual(bootstrapper.download_system_pack("PSP", "other_libretro.so"), "ready")
-            with self._where(flatpak=True):
-                self.assertEqual(bootstrapper.download_system_pack("PSP", "ppsspp_libretro.so"), "ready")
             _, off = self._bootstrapper(tmp_dir, enabled=False)
             _RecordingUpdater(off.updater)
             with self._where():
                 self.assertEqual(off.download_system_pack("PSP", "ppsspp_libretro.so"), "ready")
         self.assertEqual(recorder.calls, {})
+
+    def test_a_wii_or_gamecube_launch_fetches_dolphins_pack_inside_flatpak_too(self):
+        # "codehandler.bin missing!" on the first Wii game (issue 1513).
+        for console, flatpak in (("WII", False), ("GC", True)):
+            with self.subTest(console=console), TemporaryDirectory() as tmp_dir:
+                _, bootstrapper = self._bootstrapper(tmp_dir)
+                recorder = _RecordingUpdater(bootstrapper.updater, packs=_clean(downloaded=1))
+                with self._where(flatpak=flatpak):
+                    state = bootstrapper.download_system_pack(console, "dolphin_libretro.so")
+                self.assertEqual(state, "ready")
+                self.assertEqual(recorder.calls["packs"]["packs"], [system_packs.DOLPHIN])
+
 
 if __name__ == "__main__":
     unittest.main()

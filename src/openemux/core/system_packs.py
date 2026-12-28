@@ -20,9 +20,19 @@ folder without the marker is the user's: one that has ``compat.ini`` is left
 exactly as it is; one that has not (empty, or started by hand) only gets the
 files missing from it, nothing overwritten, and stays without the marker.
 
-Inside the OpenEmux Flatpak nothing is downloaded, as for the cores (the
-RetroArch Flatpak brings its own); with no pack downloaded, a launch places
-nothing. No GTK.
+Dolphin's pack (issue 1513) is the buildbot's ``Dolphin.zip``, whose top
+folder is ``dolphin-emu/``: ``Sys/`` holds the Gecko code handler
+(``codehandler.bin``, without which RetroArch stops a Wii or GameCube game
+with "Core file codehandler.bin missing!"), the game settings and title
+databases, and Dolphin's own free stand-ins for the GameCube DSP ROMs and
+fonts. No Nintendo file is in it. The same folder holds the GameCube IPL the
+launch copies there (``gc_ipl``) and whatever the user adds, so a newer
+Dolphin pack is copied over the old one instead of replacing the folder.
+
+The OpenEmux Flatpak downloads the packs too: the RetroArch Flatpak it runs
+brings its cores but not these files, and the sandbox may write its system
+folder (``~/.var/app/org.libretro.RetroArch/config/retroarch/system``, in the
+manifest). With no pack downloaded, a launch places nothing. No GTK.
 """
 
 import hashlib
@@ -35,7 +45,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from openemux.core.core_options import core_stem
-from openemux.core.paths import is_running_in_flatpak
 from openemux.core.systems import resolve_system_id
 
 logger = logging.getLogger(__name__)
@@ -71,14 +80,24 @@ _launch_failures = {}
 @dataclass(frozen=True)
 class SystemPack:
     """One pack: the buildbot's ``assets/system/<name>.zip``, whose single
-    top folder ``<name>/`` the core reads from its system folder."""
+    top folder (``folder``, ``<name>/`` when not given) the core reads from
+    its system folder."""
 
     name: str
     consoles: tuple
     core_stem: str
-    #: The files a whole pack has; the first one is also what makes a
-    #: folder without the marker the user's own.
+    #: The files a whole pack has, inside its folder; the first one is also
+    #: what makes a folder without the marker the user's own.
     required: tuple
+    folder: str = ""
+    #: A newer pack is copied over the old copy, which keeps the files that
+    #: are not the pack's, instead of replacing the folder whole.
+    keeps_other_files: bool = False
+
+    @property
+    def top(self):
+        """The folder of the zip, and of the core's system folder, it fills."""
+        return self.folder or self.name
 
 
 PPSSPP = SystemPack(
@@ -88,7 +107,16 @@ PPSSPP = SystemPack(
     required=("compat.ini", "ppge_atlas.zim"),
 )
 
-PACKS = (PPSSPP,)
+DOLPHIN = SystemPack(
+    name="Dolphin",
+    consoles=("GC", "WII"),
+    core_stem="dolphin",
+    required=("Sys/codehandler.bin", "Sys/GC/font_western.bin"),
+    folder="dolphin-emu",
+    keeps_other_files=True,
+)
+
+PACKS = (PPSSPP, DOLPHIN)
 
 
 def packs_dir(runtime_dir):
@@ -112,20 +140,13 @@ def pack_ready(runtime_dir, pack):
     return has_pack(directory, pack) and read_stamp(directory) is not None
 
 
-def packs_apply():
-    """Whether this install downloads packs: everywhere but inside Flatpak."""
-    return not is_running_in_flatpak()
-
-
 def owed_packs(config_manager):
-    """The packs still to download: none inside Flatpak or with the updater off.
+    """The packs still to download: none with the updater off.
 
     An install that predates them owes them too, and so does one whose copy
     was deleted: the start-up pass brings them down, like RetroArch's menu
     assets (issue 1108). A few ``stat`` calls, cheap enough for the main loop.
     """
-    if not packs_apply():
-        return []
     if not config_manager.get_retroarch_updater_settings().get("enabled", True):
         return []
     runtime_dir = config_manager.get_runtime_dir()
@@ -140,6 +161,12 @@ def pack_for(console, core_filename):
         if system_id in pack.consoles and stem == pack.core_stem:
             return pack
     return None
+
+
+def packs_of_cores(core_filenames):
+    """The packs the cores named read, in :data:`PACKS` order."""
+    stems = {core_stem(name) for name in core_filenames}
+    return [pack for pack in PACKS if pack.core_stem in stems]
 
 
 def launch_fetch_due(pack, now=None):
@@ -216,7 +243,7 @@ def _place(pack, runtime_dir, system_dir):
     stamp = read_stamp(source)
     if stamp is None or not has_pack(source, pack):
         return ABSENT
-    target = system_dir / pack.name
+    target = system_dir / pack.top
     if not target.exists():
         _swap_in(source, target, stamp)
         return INSTALLED
@@ -226,6 +253,12 @@ def _place(pack, runtime_dir, system_dir):
     if current == stamp:
         return CURRENT
     if current is not None:
+        if pack.keeps_other_files:
+            # Ours, but with files that are not the pack's (Dolphin's: the
+            # IPL copies, the user's own): the new pack over the old one.
+            _copy_files(source, target, overwrite=True)
+            write_stamp(target, stamp)
+            return UPDATED
         # Ours, from an older pack: replaced whole, so a file the new pack
         # dropped goes with the old copy.
         _swap_in(source, target, stamp)
@@ -233,6 +266,11 @@ def _place(pack, runtime_dir, system_dir):
     if (target / pack.required[0]).exists():
         return USER
     _copy_files(source, target, overwrite=False)
+    if pack.keeps_other_files:
+        # Started by the GameCube IPL copies (or by hand) before the pack
+        # came: marked now, so a newer pack reaches it too. Nothing of what
+        # was there is ever removed or, today, replaced.
+        write_stamp(target, stamp)
     return FILLED
 
 

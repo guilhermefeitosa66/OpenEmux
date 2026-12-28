@@ -431,6 +431,25 @@ class TheLaunchTests(unittest.TestCase):
         self.assertIn('input_libretro_device_p2 = "513"', text)
         self.assertIn('input_player1_up = "up"', text)
 
+    def test_the_devices_go_where_retroarch_reads_them(self):
+        # RetroArch reads a port's device from a remap file only: from the
+        # appended config alone dolphin kept the upright remote, and the
+        # D-pad of New Super Mario Bros. Wii went Up = Left (Human QA).
+        text = self._override(rom="Mario.wbfs", data=_wbfs(b"SMNE01"))
+        folder = self.base / "runtime" / "remaps"
+        self.assertIn(f'input_remapping_directory = "{folder}"', text)
+        self.assertIn('auto_remaps_enable = "true"', text)
+        self.assertIn('input_remap_sort_by_controller_enable = "false"', text)
+        rmp = folder / "dolphin-emu" / "dolphin-emu.rmp"
+        self.assertEqual(
+            rmp.read_text(encoding="utf-8"),
+            'input_libretro_device_p1 = "513"\ninput_libretro_device_p2 = "513"\n',
+        )
+
+    def test_another_consoles_launch_keeps_retroarchs_remaps(self):
+        text = self._override(console="GC")
+        self.assertNotIn("input_remapping_directory", text)
+
     def test_an_unlisted_or_unreadable_game_gets_the_nunchuk(self):
         self.assertIn('input_libretro_device_p1 = "769"', self._override(rom="Other.iso", data=_plain(b"ZZZE01")))
         self.assertIn('input_libretro_device_p1 = "769"', self._override())

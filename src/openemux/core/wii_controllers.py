@@ -47,6 +47,10 @@ DEVICE_IDS = frozenset(ident for ident, _label in DEVICES)
 #: What a game not in the table plays with.
 FALLBACK = NUNCHUK
 
+#: dolphin's own name (``retro_get_system_info``): the folder RetroArch looks
+#: for its remap file in, which is where the device has to be (``port_remap``).
+LIBRARY_NAME = "dolphin-emu"
+
 #: The table's names for the devices.
 NAMES = {
     "classic": CLASSIC,

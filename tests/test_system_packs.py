@@ -1,4 +1,4 @@
-"""PPSSPP's system files, placed where the core reads them (issue 1359)."""
+"""The system files of PPSSPP (issue 1359) and Dolphin (issue 1513), placed where the core reads them."""
 
 import unittest
 from pathlib import Path
@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from openemux.core import system_packs
-from openemux.core.system_packs import PPSSPP
+from openemux.core.system_packs import DOLPHIN, PPSSPP
 
 STAMP = "a" * 64
 
@@ -23,9 +23,16 @@ class _Config:
         return {"enabled": self.enabled}
 
 
-def _download(runtime_dir, stamp=STAMP, files=None):
+DOLPHIN_FILES = {
+    "Sys/codehandler.bin": b"new handler",
+    "Sys/GC/font_western.bin": b"new font",
+    "Sys/wiitdb-en.txt": b"new titles",
+}
+
+
+def _download(runtime_dir, stamp=STAMP, files=None, pack=PPSSPP):
     """A downloaded pack, as the updater leaves it."""
-    root = system_packs.pack_dir(runtime_dir, PPSSPP)
+    root = system_packs.pack_dir(runtime_dir, pack)
     files = files or {
         "compat.ini": b"new compat",
         "ppge_atlas.zim": b"new atlas",
@@ -51,6 +58,19 @@ class WhichPackALaunchNeedsTests(unittest.TestCase):
     def test_the_ppsspp_core_on_psp(self):
         self.assertIs(system_packs.pack_for("PSP", "ppsspp_libretro.so"), PPSSPP)
         self.assertIs(system_packs.pack_for("psp", "/cores/ppsspp_libretro.dll"), PPSSPP)
+
+    def test_the_dolphin_core_on_gamecube_and_wii(self):
+        self.assertIs(system_packs.pack_for("GC", "dolphin_libretro.so"), DOLPHIN)
+        self.assertIs(system_packs.pack_for("WII", "dolphin_libretro.so"), DOLPHIN)
+        self.assertEqual(DOLPHIN.top, "dolphin-emu")
+        self.assertEqual(PPSSPP.top, "PPSSPP")
+
+    def test_the_packs_of_updated_cores(self):
+        self.assertEqual(
+            system_packs.packs_of_cores(["dolphin_libretro.so", "mgba_libretro.so", "ppsspp_libretro.so"]),
+            [PPSSPP, DOLPHIN],
+        )
+        self.assertEqual(system_packs.packs_of_cores(["mgba_libretro.so"]), [])
 
     def test_any_other_core_or_console_needs_none(self):
         self.assertIsNone(system_packs.pack_for("PSP", "other_libretro.so"))
@@ -79,24 +99,23 @@ class ALaunchThatFailedWaitsTests(unittest.TestCase):
 
 class WhatIsOwedTests(unittest.TestCase):
     def test_owed_until_whole_and_marked(self):
-        with TemporaryDirectory() as tmp_dir, patch.object(
-            system_packs, "is_running_in_flatpak", return_value=False
-        ):
+        with TemporaryDirectory() as tmp_dir:
             config = _Config(tmp_dir)
-            self.assertEqual(system_packs.owed_packs(config), [PPSSPP])
+            self.assertEqual(system_packs.owed_packs(config), [PPSSPP, DOLPHIN])
             _download(tmp_dir, stamp=None)
-            self.assertEqual(system_packs.owed_packs(config), [PPSSPP])
+            self.assertEqual(system_packs.owed_packs(config), [PPSSPP, DOLPHIN])
             system_packs.write_stamp(system_packs.pack_dir(tmp_dir, PPSSPP), STAMP)
+            self.assertEqual(system_packs.owed_packs(config), [DOLPHIN])
+            _download(tmp_dir, pack=DOLPHIN, files=DOLPHIN_FILES)
             self.assertEqual(system_packs.owed_packs(config), [])
 
-    def test_nothing_is_owed_inside_flatpak_or_with_the_updater_off(self):
-        with TemporaryDirectory() as tmp_dir:
-            with patch.object(system_packs, "is_running_in_flatpak", return_value=True):
-                self.assertFalse(system_packs.packs_apply())
-                self.assertEqual(system_packs.owed_packs(_Config(tmp_dir)), [])
-            with patch.object(system_packs, "is_running_in_flatpak", return_value=False):
-                self.assertTrue(system_packs.packs_apply())
-                self.assertEqual(system_packs.owed_packs(_Config(tmp_dir, enabled=False)), [])
+    def test_owed_inside_flatpak_too_but_not_with_the_updater_off(self):
+        # The RetroArch Flatpak brings no system files (issue 1513).
+        with TemporaryDirectory() as tmp_dir, patch(
+            "openemux.core.paths.is_running_in_flatpak", return_value=True
+        ):
+            self.assertEqual(system_packs.owed_packs(_Config(tmp_dir)), [PPSSPP, DOLPHIN])
+            self.assertEqual(system_packs.owed_packs(_Config(tmp_dir, enabled=False)), [])
 
 
 class TheStampTests(unittest.TestCase):
@@ -230,6 +249,54 @@ class PlacingThePackTests(unittest.TestCase):
         )
         self._place()
         self.assertEqual((self.target / "lang" / ".openemux-pack").read_bytes(), b"not the marker")
+
+
+class PlacingDolphinsPackTests(unittest.TestCase):
+    """Dolphin's ``dolphin-emu/`` also holds the IPL copies and the user's files."""
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.runtime = Path(self._tmp.name) / "runtime"
+        self.system = Path(self._tmp.name) / "system"
+        self.target = self.system / "dolphin-emu"
+        _download(self.runtime, pack=DOLPHIN, files=DOLPHIN_FILES)
+
+    def _place(self):
+        return system_packs.place(DOLPHIN, self.runtime, self.system)
+
+    def test_it_goes_into_dolphin_emu(self):
+        self.assertEqual(self._place(), system_packs.INSTALLED)
+        self.assertEqual(sorted(p.name for p in self.system.iterdir()), ["dolphin-emu"])
+        self.assertEqual((self.target / "Sys" / "codehandler.bin").read_bytes(), b"new handler")
+
+    def test_a_newer_pack_keeps_the_files_that_are_not_its(self):
+        self._place()
+        ipl = self.target / "Sys" / "GC" / "USA" / "IPL.bin"
+        ipl.parent.mkdir(parents=True)
+        ipl.write_bytes(b"the user's IPL")
+        (self.target / "Sys" / "codehandler.bin").write_bytes(b"old handler")
+        system_packs.write_stamp(self.target, "b" * 64)
+        self.assertEqual(self._place(), system_packs.UPDATED)
+        self.assertEqual(ipl.read_bytes(), b"the user's IPL")
+        self.assertEqual((self.target / "Sys" / "codehandler.bin").read_bytes(), b"new handler")
+        self.assertEqual(system_packs.read_stamp(self.target), STAMP)
+
+    def test_a_folder_the_ipl_started_is_filled_and_taken_over(self):
+        ipl = self.target / "Sys" / "GC" / "USA" / "IPL.bin"
+        ipl.parent.mkdir(parents=True)
+        ipl.write_bytes(b"copied by gc_ipl")
+        self.assertEqual(self._place(), system_packs.FILLED)
+        self.assertEqual(ipl.read_bytes(), b"copied by gc_ipl")
+        self.assertEqual((self.target / "Sys" / "wiitdb-en.txt").read_bytes(), b"new titles")
+        self.assertEqual(system_packs.read_stamp(self.target), STAMP)
+        self.assertEqual(self._place(), system_packs.CURRENT)
+
+    def test_a_whole_folder_of_the_users_is_left_alone(self):
+        (self.target / "Sys").mkdir(parents=True)
+        (self.target / "Sys" / "codehandler.bin").write_bytes(b"theirs")
+        self.assertEqual(self._place(), system_packs.USER)
+        self.assertEqual(_tree(self.target), {"Sys/codehandler.bin": b"theirs"})
 
 
 if __name__ == "__main__":
