@@ -305,6 +305,19 @@ FIXED_OPTIONS = {
     "pcsx2": {
         "PS2": {"pcsx2_renderer": "OpenGL"},
     },
+    # Dolphin runs on one thread (issue 1513). In its dual-core mode the
+    # frontend's thread is the GPU thread, and the core's
+    # ``retro_serialize_size`` waits for a job on the CPU thread without
+    # declaring itself as that thread, as ``retro_serialize`` does: the CPU
+    # thread then waits for the GPU, which is the waiting thread, and saving
+    # a state (or the auto-save when a game closes) froze RetroArch for good.
+    # On one thread the frontend's thread is the CPU thread and the state is
+    # written in place. Fixed, not a default: a freeze on closing costs the
+    # player the progress since the last save.
+    "dolphin": {
+        "GC": {"dolphin_main_cpu_thread": "disabled"},
+        "WII": {"dolphin_main_cpu_thread": "disabled"},
+    },
 }
 
 

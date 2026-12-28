@@ -25,6 +25,7 @@ from openemux.core import (
     screenscraper,
     wii_controllers,
 )
+from openemux.core.core_options import CoreOptionsStore
 from openemux.core.identity import Identifier
 from openemux.core.input_actions import ANALOG_STICK_CONSOLES, RIGHT_STICK_CONSOLES, get_actions_for_console
 from openemux.core.input_profiles import (
@@ -472,6 +473,52 @@ class TheLaunchTests(unittest.TestCase):
 
     def test_other_consoles_get_nothing_of_it(self):
         self.assertEqual(self.launcher._wii_controller_overrides("GC", "/tmp/x.iso", {}), {})
+
+
+class TheSaveStateTests(unittest.TestCase):
+    """Saving a state froze a Wii game for good (issue 1513, Human QA)."""
+
+    def setUp(self):
+        self._dir = TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.base = Path(self._dir.name)
+        for patcher in (
+            patch("openemux.core.retroarch_launcher.IS_WINDOWS", False),
+            patch("openemux.core.retroarch_launcher.IS_MACOS", False),
+            patch.dict("openemux.core.retroarch_launcher.os.environ", {}, clear=True),
+            patch.object(Path, "home", classmethod(lambda _cls: self.base)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _options(self, console, opt_text=None):
+        if opt_text is not None:
+            opt = self.base / ".config" / "retroarch" / "config" / "dolphin-emu" / "dolphin-emu.opt"
+            opt.parent.mkdir(parents=True)
+            opt.write_text(opt_text, encoding="utf-8")
+        cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / DOLPHIN)
+        cfg.core_options = CoreOptionsStore(self.base / "core_options.config")
+        runtime = self.base / "runtime"
+        runtime.mkdir(exist_ok=True)
+        path = RetroArchLauncher(self.base, cfg)._write_core_options(console, DOLPHIN, runtime, "stamp")
+        return core_options.read_options_file(path)
+
+    def test_dolphin_runs_on_one_thread_for_both_consoles(self):
+        # Dual core deadlocks in the core's retro_serialize_size: the state
+        # is only safe when the frontend's thread is dolphin's CPU thread.
+        for console in ("WII", "GC", "wii"):
+            self.assertEqual(
+                core_options.fixed_options(DOLPHIN, console), {"dolphin_main_cpu_thread": "disabled"})
+
+    def test_every_launch_says_so_with_nothing_chosen(self):
+        self.assertEqual(self._options("WII")["dolphin_main_cpu_thread"], "disabled")
+        self.assertEqual(self._options("GC")["dolphin_main_cpu_thread"], "disabled")
+
+    def test_dual_core_picked_in_retroarch_is_overruled(self):
+        written = self._options(
+            "WII", 'dolphin_ir_mode = "1"\ndolphin_main_cpu_thread = "enabled"\ndolphin_fastmem = "disabled"\n')
+        self.assertEqual(written["dolphin_main_cpu_thread"], "disabled")
+        self.assertEqual(written["dolphin_fastmem"], "disabled")
 
 
 if __name__ == "__main__":
