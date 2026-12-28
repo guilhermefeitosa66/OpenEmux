@@ -33675,3 +33675,101 @@ Android is issue 1529's other part.
   is not rewritten with it. 2: both players run the console's values, never one player's game values.
 - **Check:** `.venv/bin/python scripts/run_tests.py tests.test_retroarch_launcher tests.test_core_options`
   (`GraphicsLaunchTests`, `OwningAKeyTests`).
+
+## Android — Graphics settings for the 3D consoles (issue 1531)
+
+The 3D consoles' graphics options are set per console (Settings › Consoles › a console › "Graphics")
+and per game (the game's details › "Graphics", falling back to the console's), and while playing
+(the pause sheet's "Graphics" tile). Only what the current core offers is listed: the resolution,
+texture filtering and upscaling, sharper distant textures, edge smoothing, smoother 3D, blending
+accuracy, shader compilation, widescreen and auto frame skip. "Find the best settings", on the pause
+page, measures the running game at a few resolutions and recommends the sharpest that keeps full
+speed with room to spare, then puts the game back where it was. A setting never set writes nothing
+to the launch, so the core's own default stays. The runner has no Android device and no game may be
+used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTest --no-daemon` in
+`openemux-android` (`GraphicsSettingsTest.kt`, `GraphicsPicksTest.kt`, `BestSettingsTest.kt`,
+`GameGraphicsTest.kt`, `PauseTilesTest.kt`).
+
+### RT-3026 — A console's Graphics lists only what its core offers
+- **Area:** Android — Graphics settings
+- **Mode:** MANUAL
+- **Preconditions:** the emulators downloaded for Nintendo DS, PSP, Nintendo GameCube and Super
+  Nintendo.
+- **Steps:**
+  1. Settings › Consoles › "Nintendo GameCube"; scroll to "Graphics".
+  2. Open "Resolution" and pick "3x, for a 1080p screen".
+  3. Do the same on "PSP" and "Nintendo DS".
+  4. Open "Super Nintendo".
+- **Expected:** 1: a "Graphics" section with "Resolution", "Sharper distant textures", "Shader
+  compilation" and "Widescreen", each row showing its value under its name ("Default: Original",
+  "Default: Off"...). 2: the list says what the setting does ("How sharp the 3D picture is drawn.
+  Higher values cost speed.") and offers "Default", "Original", "2x, for a 720p screen"... with the
+  picked one marked; the row then shows "3x, for a 1080p screen". 3: PSP lists its own resolutions
+  (960x544 and up) and its filters; the DS only "Resolution". 4: no "Graphics" section.
+- **Check:** human only; `GraphicsSettingsTest`.
+
+### RT-3027 — A game's Graphics follows the console's until it has its own
+- **Area:** Android — Graphics settings
+- **Mode:** MANUAL
+- **Preconditions:** RT-3026 done (GameCube at 3x); a GameCube game of the player's own.
+- **Steps:**
+  1. Open the game's details; tap "Graphics".
+  2. Open "Resolution"; pick "2x, for a 720p screen"; start the game and look at the picture.
+  3. Back in the details › "Graphics", press "Reset to the console's settings".
+- **Expected:** 1: the row reads "Console default: 3x, for a 1080p screen", with a hint that "Find
+  the best settings" is in the pause menu. 2: the row now shows "2x, for a 720p screen" and the game
+  is drawn at it. 3: back to "Console default: 3x, for a 1080p screen".
+- **Check:** human only; `GraphicsPicksTest`, `GraphicsSettingsTest`.
+
+### RT-3028 — The pause sheet's Graphics page changes a setting while playing
+- **Area:** Android — Graphics settings in game
+- **Mode:** MANUAL
+- **Preconditions:** a Nintendo DS or PSP game of the player's own, and a GameCube or PS2 one.
+- **Steps:**
+  1. Start the DS (or PSP) game; open the pause sheet; tap the "Graphics" tile (after "Shader").
+  2. Pick a higher "Resolution"; resume.
+  3. Start the GameCube game; pause › "Graphics" › "Widescreen" › "On".
+  4. Press "Restart now".
+  5. Host or join a game with Play together; open the pause sheet.
+- **Expected:** 1: a "Graphics" page with the game's settings and "Find the best settings". 2: the
+  picture is sharper at once, with no restart; the game's details later show the new value. 3: a
+  note: "This setting applies after a restart. The game comes back where you are.", with "Restart
+  now". 4: the game is saved,
+  closes and opens again where it was, in widescreen. 5: no "Graphics" tile.
+- **Check:** human only; `GameGraphicsTest`, `PauseTilesTest`.
+
+### RT-3029 — "Find the best settings" recommends a resolution and puts the game back
+- **Area:** Android — Graphics settings in game
+- **Mode:** MANUAL
+- **Preconditions:** a Nintendo DS, PSP, Dreamcast or GameCube game of the player's own, past its
+  title screen; sound on; achievements off.
+- **Steps:**
+  1. Pause › "Graphics" › "Find the best settings"; watch the game behind the sheet.
+  2. Wait for the result.
+  3. Press "Cancel"; resume.
+  4. Run it again and press "Apply to this game" (or "Apply to all <console> games").
+  5. Turn achievements on (signed in, not hardcore) and open the page again.
+- **Expected:** 1: "Getting ready…", then "Testing 1 of N…" counts up while the game runs fast and muted, with
+  a "Cancel" button. 2: "Recommended: …", "Now: …" and the reason ("Runs at full speed at 2x; 3x
+  drops below it.", or "Not even the original resolution keeps full speed here." on a slow device,
+  where only "Close" is offered when nothing would change). 3: the game is exactly where it was
+  before the test, paused, with its sound, at the resolution it had; no save state, save slot or
+  play time changed. 4: a toast names the applied resolution and the row shows it. 5: the test is
+  off, saying why (achievements on).
+- **Check:** human only; `BestSettingsTest`. When the test fails, logcat has `OpenEmux: Find the
+  best settings: <command>: <reply>`.
+
+### RT-3030 — PlayStation offers its hardware renderer, never switches to it
+- **Area:** Android — Graphics settings
+- **Mode:** MANUAL
+- **Preconditions:** a PlayStation game of the player's own, on the console's default core.
+- **Steps:**
+  1. Open the game's details › "Graphics".
+  2. Press "Use Beetle PSX HW for this game"; let it download.
+  3. Open "Graphics" again.
+- **Expected:** 1: no settings; the note "Beetle PSX, the PlayStation's default emulator, always
+  draws at the console's resolution. Beetle PSX HW can draw it sharper.", the button "Use Beetle PSX
+  HW for this game" and "Save states made with one Beetle PSX do not load in the other: the game's
+  battery saves carry over." 2: the game's core becomes Beetle PSX HW,
+  for this game only. 3: its "Resolution", "Texture filter", "Smoother 3D" and "Widescreen" rows.
+- **Check:** human only; `GraphicsSettingsTest` (`thePlayStationOnItsSoftwareCoreIsOfferedTheHardwareOne`).

@@ -606,6 +606,186 @@
    "surface": "android",
    "theme": "dark"
   },
+  "android/graphics-choices.light.webp": {
+   "component": "GraphicsChoices",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/GraphicsRows.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-choices.webp": {
+   "component": "GraphicsChoices",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/GraphicsRows.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.achievements.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "achievements",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.achievements.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "achievements",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.failed.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "failed",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.failed.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "failed",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.restart.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "restart",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.restart.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "restart",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.result-none.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "result-none",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.result-none.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "result-none",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.result.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "result",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.result.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "result",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.testing.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "testing",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.testing.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "testing",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-rows.console.light.webp": {
+   "component": "GraphicsRows",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/GraphicsRows.kt",
+   "state": "console",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-rows.console.webp": {
+   "component": "GraphicsRows",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/GraphicsRows.kt",
+   "state": "console",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-rows.game.light.webp": {
+   "component": "GraphicsRows",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/GraphicsRows.kt",
+   "state": "game",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-rows.game.webp": {
+   "component": "GraphicsRows",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/GraphicsRows.kt",
+   "state": "game",
+   "surface": "android",
+   "theme": "dark"
+  },
   "android/hint-bar.light.webp": {
    "component": "HintBar",
    "generator": "compose",

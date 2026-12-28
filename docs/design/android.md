@@ -310,8 +310,8 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 **Built from:** `RomDetail` (`ui/DetailScreen.kt:115`), four styles (`DetailStyle`): Phone (one column), Pane (beside the library), TwoColumns (roomy windows), Landscape (phone on its side: art left, actions right).
 - Top bar: back (touch only), console name, the title once off Summary, expand (pane), favorite (star, `Star` when on), share. Icon buttons on `Control` at 80%.
 - Tabs (`DetailTabRow`, `ui/GameDetailTabs.kt:83`, issue 1146): Summary, Info, Artwork, File, Personal; each min 44dp, label `Small` SemiBold 13sp, active in `AccentText` with a 2dp underline at 80% width, 1dp `Divider` below.
-- Summary: the cartridge with a soft shadow ellipse and a violet radial glow behind it (`Glow`, `#7C3AED` at 38% to 0), title (tap opens Info to rename), "CODE · core" and time played, Play or Continue + Restart, Play together (consoles that support it), achievements, a patch's base ROM, save states (up to 3 or 4 `StateTile`s, "See all"), and a settings `Card` (Core, Shader, Artwork, Controller skin, Cheats) with a "Default" tag where the console's value applies.
-- Sheets: Core, Shader (108 x 76dp `ShaderTile`s), States, Skin, Achievements, Play together, Wrong core, Cartridge color.
+- Summary: the cartridge with a soft shadow ellipse and a violet radial glow behind it (`Glow`, `#7C3AED` at 38% to 0), title (tap opens Info to rename), "CODE · core" and time played, Play or Continue + Restart, Play together (consoles that support it), achievements, a patch's base ROM, save states (up to 3 or 4 `StateTile`s, "See all"), and a settings `Card` (Core, Shader, Graphics on the 3D consoles, Artwork, Controller skin, Cheats) with a "Default" tag where the console's value applies.
+- Sheets: Core, Shader (108 x 76dp `ShaderTile`s), Graphics, States, Skin, Achievements, Play together, Wrong core, Cartridge color.
 **States:** states still being listed: the play row keeps its height and shows nothing (never Play then Continue); hardcore on: no Continue, a toast when a state is tapped; focus: Play takes focus first.
 ![Game details, Summary, phone portrait](img/android/detail-phone.webp)
 ![Game details on a phone held sideways](img/android/detail-landscape.webp)
@@ -332,6 +332,15 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 
 ### Achievements setup hint (issue 1261)
 Signed in to RetroAchievements without a Web API key, the achievements slot shows `AchievementsSetupCard` (`ui/AchievementsViews.kt`): the Trophy header of `AchievementsSection`, one `Small` line, and a compact 40dp `SecondaryButton` "Set Up…" that opens Accounts. Signed out: nothing. Visible in the starting points capture above.
+
+### Graphics (issue 1531)
+**For:** the 3D consoles' graphics options (resolution, texture filter and upscaling, sharper distant textures, edge smoothing, smoother 3D, blending accuracy, shader compilation, widescreen, frame skip), for a console and for one game. **Use when:** the console's current core has any (`GraphicsSettings.of`); nothing is shown otherwise.
+**Built from:** `GraphicsRows` (`ui/GraphicsRows.kt`): one `ListRow` per setting, its name over the value in effect (the value sits under the name, not beside it: some are long, and translations longer), divided rows in a `Card`. A row opens an `OeSheet` with `GraphicsChoices`: a `Small` line saying what the setting does ("…Higher values cost speed." on a resolution), then `RadioCard`s, the first one "Default: …" (a console) or "Console default: …" (a game), which clears the value. A resolution reads "3x, for a 1080p screen" (the screen it is for), never a bare number.
+- A console: `ConsoleGraphics` (`ui/ConsoleExtras.kt`), a `SectionHeader` "Graphics" after the console's options in its settings page.
+- A game: the Summary's settings card row "Graphics" (the values set, or "Default"), opening `GraphicsSheet` (`ui/DetailScreen.kt`): the rows, a `Small` hint that "Find the best settings" is in the pause menu, and "Reset to the console's settings" when the game has its own. PlayStation on its software core: a note, "Use Beetle PSX HW for this game" (changes the game's core, never on its own) and the save-states note.
+![A console's Graphics rows](img/android/graphics-rows.console.webp)
+![A game's rows: its own value and the console's](img/android/graphics-rows.game.webp)
+![A resolution's list](img/android/graphics-choices.webp)
 
 > **Gap A-07.** The glow behind the cartridge on Summary is a literal `#7C3AED` (`Glow`, `ui/DetailScreen.kt:603`), not `Oe.Accent`, so a user or ready-made theme with another accent still shows a violet halo. **Recommended:** draw it from `Oe.Accent` (or the theme's accent token) at the same alpha.
 
@@ -408,9 +417,21 @@ Signed in to RetroAchievements without a Web API key, the achievements slot show
 **Built from:** `PauseSheet` (`game/PauseSheet.kt:298`), layouts from `pauseLayout` (`game/PauseLayout.kt`): PHONE (a bottom sheet under the game, dragged by its handle), LANDSCAPE (full screen, two columns), PANEL (tablet: a side panel, the game visible), TABLETOP (bottom half).
 - Header card over the game: title (`Title` 17sp white), "playing for", on a `#99000000` 20dp-radius card; save states strip.
 - Big buttons 56dp, 16dp radius: Continue (`Accent`), Restart (`Raised`); Save / Load row with a slot slider.
-- Action tiles (`pauseTiles`, `game/PauseTiles.kt:32`), 4 columns upright, 5 otherwise: Fast forward, Slow motion, Screenshot, Shader, Screens (NDS), Audio, Controller (Wii), Change skin, Edit skin, Touch controls, RetroArch menu, Quit (no speed, skin edit or RetroArch menu while playing together). Each `ActionTile` (`:1116`): a 60dp face, 18dp radius, `Surface2` (on: `AccentSoft` + 1.5dp `AccentBright`; warn, muted audio or Quit: `DangerBg` + `Danger`), 22dp icon, a label on up to two lines that shrinks to 8sp rather than break a word.
-- Sub-pages: States, state options and delete, Shader, Screens, Skin, Controller (Wii). Warnings (hardcore, netplay pause off) in `WarnBg` banners.
+- Action tiles (`pauseTiles`, `game/PauseTiles.kt:32`), 4 columns upright, 5 otherwise: Fast forward, Slow motion, Screenshot, Shader, Graphics (3D consoles), Screens (NDS), Audio, Controller (Wii), Change skin, Edit skin, Touch controls, RetroArch menu, Quit (no speed, skin edit or RetroArch menu while playing together). Each `ActionTile` (`:1116`): a 60dp face, 18dp radius, `Surface2` (on: `AccentSoft` + 1.5dp `AccentBright`; warn, muted audio or Quit: `DangerBg` + `Danger`), 22dp icon, a label on up to two lines that shrinks to 8sp rather than break a word.
+- Sub-pages: States, state options and delete, Shader, Graphics, Screens, Skin, Controller (Wii). Warnings (hardcore, netplay pause off) in `WarnBg` banners.
 *No screenshot: the pause sheet needs a game running, which the capture emulator (an x86_64 AVD running the release build's ARM cores through translation) could not start. Capture it on a device when this entry is next touched.*
+
+### Graphics page (issue 1531)
+**For:** the game's graphics settings while it runs, and *Find the best settings*. **Use when:** the console's core has graphics settings and the game is not played together (both players must run the same).
+**Built from:** `GraphicsPage` (`game/GraphicsPage.kt`), state in `GameGraphics`: subtitle "Saved for this game", the `GraphicsRows` of the game (falling back to the console's), each opening `GraphicsChoices` in place. A value the core applies live changes the picture at once; one that needs a restart shows a `WarnBg` note with "Restart now" (the game is saved and comes back where it was) or, when it cannot resume (hardcore, a starting point), "applies the next time".
+- *Find the best settings*: a `Section` title, a `Small` description and a `PrimaryButton`. Running: "Testing 1 of 3…" and Cancel. Result: "Recommended: …" (Body 15sp), "Now: …" and the reason (`Small`), then "Apply to this game" (`PrimaryButton`), "Apply to all <console> games" and Cancel, each apply button only when it would change something (nothing would: Close alone). Failed: one line in `WarnText` and Close. Off (hardcore, achievements on, a core whose resolution needs a restart): the reason in `Small` instead of the button.
+![The Graphics page](img/android/graphics-page.webp)
+![A change that needs a restart](img/android/graphics-page.restart.webp)
+![Testing](img/android/graphics-page.testing.webp)
+![The result](img/android/graphics-page.result.webp)
+![Nothing to apply](img/android/graphics-page.result-none.webp)
+![Off while achievements are on](img/android/graphics-page.achievements.webp)
+![Failed](img/android/graphics-page.failed.webp)
 
 ### Wii controller (issue 1519)
 
