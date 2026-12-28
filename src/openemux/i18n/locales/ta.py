@@ -2647,6 +2647,7 @@ TRANSLATIONS = {
     "graphics.find.error.launch": "சோதனையால் விளையாட்டைத் தொடங்க முடியவில்லை.",
     "graphics.find.error.timeout": "விளையாட்டு ஒரு சோதனைச் சுற்றை நேரத்தில் முடிக்கவில்லை.",
     "graphics.find.error.exit": "சோதனையின்போது விளையாட்டு நின்றுவிட்டது.",
+    "graphics.find.error.other": "ஒரு பிழையால் சோதனை நின்றது. எதுவும் மாற்றப்படவில்லை.",
     "graphics.other_core.title": "{core}-இல் இந்தக் கன்சோலுக்கான வரைகலை அமைப்புகள் உள்ளன",
     "graphics.other_core.subtitle": "{current} மூலம் சேமித்த நிலைகள் அதில் ஏறாது.",
     "graphics.other_core.use": "இந்த விளையாட்டுக்குப் பயன்படுத்து",

@@ -209,6 +209,28 @@ class TheTestRunTests(unittest.TestCase):
         self.bench(launch=lambda bench, entry: (_Process(code=1), None)).run()
         self.assertEqual(self.done, [(None, "graphics.find.error.exit")])
 
+    def test_an_unexpected_error_still_answers(self):
+        # Code review of PR 1537: the window waits for on_done to free launches.
+        def _launch(bench, entry):
+            raise OSError("disk full")
+
+        with self.assertLogs("openemux.core.graphics_bench", "ERROR"):
+            self.bench(launch=_launch).run()
+        self.assertEqual(self.done, [(None, graphics_bench.ERROR_OTHER)])
+        self.assertFalse((self.tmp / "sandbox").exists())
+
+    def test_an_unexpected_error_after_a_cancel_reports_nothing(self):
+        holder = {}
+
+        def _launch(bench, entry):
+            holder["bench"].cancel()
+            raise OSError("gone")
+
+        holder["bench"] = bench = self.bench(launch=_launch)
+        with self.assertLogs("openemux.core.graphics_bench", "ERROR"):
+            bench.run()
+        self.assertEqual(self.done, [(None, None)])
+
     def test_a_run_that_never_ends_is_stopped(self):
         hung = _Process(hang=True)
         self.bench(launch=lambda bench, entry: (hung, None), timeout=0.01).run()

@@ -181,6 +181,10 @@ def newest_state(states_dir, rom_path):
     return newest
 
 
+#: The answer of a test that stopped on something unexpected.
+ERROR_OTHER = "graphics.find.error.other"
+
+
 class BenchFailed(Exception):
     """A run did not start or did not end well: ``key`` says which, for the UI."""
 
@@ -248,6 +252,13 @@ class GraphicsBench:
         except BenchFailed as exc:
             logger.warning("graphics test failed: %s %s", exc.key, exc.detail)
             self._on_done(None, None if self.cancelled else exc.key)
+            return
+        except Exception:
+            # Anything else (a sandbox copy on a full disk, a process that
+            # would not die): still an answer, or the window keeps waiting
+            # for a test that is gone and refuses every launch.
+            logger.exception("graphics test stopped on an error")
+            self._on_done(None, None if self.cancelled else ERROR_OTHER)
             return
         finally:
             self.sandbox.discard()

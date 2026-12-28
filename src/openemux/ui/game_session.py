@@ -316,8 +316,13 @@ class GameSession:
         not start; ``prepare=False`` skips fetching the console's core.
         """
         if getattr(self.win, "graphics_bench", None) is not None:
-            # A graphics test is running its own game (issue 1530).
-            self.win._toast(self.win.t("graphics.find.wait"), timeout=4)
+            # A graphics test is running its own game (issue 1530). A caller
+            # waiting for the answer (Play together) gets it.
+            message = self.win.t("graphics.find.wait")
+            if on_failed is not None:
+                on_failed(message)
+            else:
+                self.win._toast(message, timeout=4)
             return
         self._settle_ended_game(starting_netplay=bool(kwargs.get("netplay_launch")))
         self._launching = rom

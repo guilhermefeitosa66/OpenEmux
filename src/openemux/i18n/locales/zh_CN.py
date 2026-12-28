@@ -2641,6 +2641,7 @@ TRANSLATIONS = {
     "graphics.find.error.launch": "测试无法启动游戏。",
     "graphics.find.error.timeout": "游戏未能及时完成一轮测试。",
     "graphics.find.error.exit": "游戏在测试期间停止了。",
+    "graphics.find.error.other": "测试因错误而停止。没有做任何更改。",
     "graphics.other_core.title": "{core} 提供此主机的图形设置",
     "graphics.other_core.subtitle": "用 {current} 保存的即时存档无法在其中加载。",
     "graphics.other_core.use": "用于此游戏",

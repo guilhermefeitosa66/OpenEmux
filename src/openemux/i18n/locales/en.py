@@ -2647,6 +2647,7 @@ TRANSLATIONS = {
     "graphics.find.error.launch": "The test could not start the game.",
     "graphics.find.error.timeout": "The game did not finish a test run in time.",
     "graphics.find.error.exit": "The game stopped during the test.",
+    "graphics.find.error.other": "The test stopped on an error. Nothing was changed.",
     "graphics.other_core.title": "{core} has graphics settings for this console",
     "graphics.other_core.subtitle": "Save states made with {current} do not load in it.",
     "graphics.other_core.use": "Use for this game",

@@ -348,6 +348,12 @@ class TheTestTests(_GraphicsCase):
         self.assertEqual(_FakeBench.made, [])
         self.assertIsNone(dialog.controller)
 
+    def test_a_game_still_starting_keeps_the_test_off(self):
+        # Code review of PR 1537: it would share the launcher with the test.
+        self.win.game._launching = self.game
+        self.addCleanup(setattr, self.win.game, "_launching", None)
+        self.assertEqual(BenchController(self.win, self.game).available(), "graphics.find.busy")
+
     def test_a_core_without_resolution_has_no_test(self):
         self.core = "bsnes_libretro.so"
         controller = BenchController(self.win, self.rom("SFC"))
@@ -427,6 +433,15 @@ class TheWindowTests(_GraphicsCase):
             self.assertIsNone(self.win.game._start(self.game, {}))
         settle.assert_not_called()
         self.assertEqual(self.toasts, [self.win.t("graphics.find.wait")])
+
+    def test_a_caller_waiting_for_the_launch_is_told(self):
+        # Code review of PR 1537: Play together waits on on_failed.
+        self.win.graphics_bench = mock.Mock()
+        self.addCleanup(setattr, self.win, "graphics_bench", None)
+        failed = []
+        self.win.game._start(self.game, {}, on_failed=failed.append)
+        self.assertEqual(failed, [self.win.t("graphics.find.wait")])
+        self.assertEqual(self.toasts, [])
 
 
 if __name__ == "__main__":

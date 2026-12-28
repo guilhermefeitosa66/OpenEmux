@@ -2641,6 +2641,7 @@ TRANSLATIONS = {
     "graphics.find.error.launch": "テストでゲームを起動できませんでした。",
     "graphics.find.error.timeout": "ゲームがテストの1回分を時間内に終えませんでした。",
     "graphics.find.error.exit": "テスト中にゲームが止まりました。",
+    "graphics.find.error.other": "エラーのためテストが止まりました。何も変更されていません。",
     "graphics.other_core.title": "{core} にはこの本体のグラフィック設定があります",
     "graphics.other_core.subtitle": "{current} で保存したステートは読み込めません。",
     "graphics.other_core.use": "このゲームで使う",

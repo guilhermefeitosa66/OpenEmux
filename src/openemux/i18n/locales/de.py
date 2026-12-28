@@ -2641,6 +2641,7 @@ TRANSLATIONS = {
     "graphics.find.error.launch": "Der Test konnte das Spiel nicht starten.",
     "graphics.find.error.timeout": "Das Spiel hat einen Testlauf nicht rechtzeitig beendet.",
     "graphics.find.error.exit": "Das Spiel wurde während des Tests beendet.",
+    "graphics.find.error.other": "Der Test wurde wegen eines Fehlers beendet. Es wurde nichts geändert.",
     "graphics.other_core.title": "{core} hat Grafikeinstellungen für diese Konsole",
     "graphics.other_core.subtitle": "Mit {current} gespeicherte Stände laden darin nicht.",
     "graphics.other_core.use": "Für dieses Spiel verwenden",

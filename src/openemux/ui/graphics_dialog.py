@@ -124,7 +124,9 @@ class BenchController:
         """Why the test cannot run now (an i18n key), or ``None``."""
         if self.option is None:
             return "graphics.find.no_resolution"
-        if self.win.runtime_manager.is_running() or BenchController.running(self.win):
+        # A game still starting has no process yet, but it will share the launcher.
+        starting = getattr(getattr(self.win, "game", None), "_launching", None) is not None
+        if starting or self.win.runtime_manager.is_running() or BenchController.running(self.win):
             return "graphics.find.busy"
         return None
 

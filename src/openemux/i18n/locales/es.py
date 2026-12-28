@@ -2641,6 +2641,7 @@ TRANSLATIONS = {
     "graphics.find.error.launch": "La prueba no pudo abrir el juego.",
     "graphics.find.error.timeout": "El juego no terminó una ronda de la prueba a tiempo.",
     "graphics.find.error.exit": "El juego se detuvo durante la prueba.",
+    "graphics.find.error.other": "La prueba se detuvo por un error. No se cambió nada.",
     "graphics.other_core.title": "{core} tiene ajustes de gráficos para esta consola",
     "graphics.other_core.subtitle": "Los estados guardados con {current} no cargan en él.",
     "graphics.other_core.use": "Usar en este juego",
