@@ -136,8 +136,10 @@ class ExportControllerArtTests(unittest.TestCase):
     def test_only_the_wii_has_it_covered(self):
         skin = skin_json(console="WII")
         skin["layouts"]["phone-portrait"]["elements"].append(
-            {"id": "menu", "type": "button", "bind": "menu", "image": "pill", "x": 80, "y": 150, "width": 30, "height": 10})
-        self.make_zip("WII.zip", skin=skin)
+            {"id": "menu", "type": "button", "bind": "menu", "x": 80, "y": 150, "width": 30, "height": 10})
+        images = default_images()
+        images["menu.png"] = png((30, 10), (90, 90, 90, 255))
+        self.make_zip("WII.zip", skin=skin, images=images)
         code, _out, err = self.run_tool("WII")
         self.assertEqual(code, 0, err)
         self.assertTrue((self.out / "WII" / "background.png").exists())
