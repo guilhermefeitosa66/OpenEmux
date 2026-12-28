@@ -45,6 +45,17 @@ Comment: The PlayStation 2 icon (issues 1415 and 1515), OpenEmux's own drawing i
  style of OpenEmu's, which has none. Drawn by tools/draw_console_icons.py, the
  same art as the Android app's console_ps2.png.
 
+Files: src/openemux/ui/assets/icons/systems/nintendo_wii__wii_library.png
+ src/openemux/ui/assets/icons/systems/nintendo_wii__wii_library@2x.png
+ src/openemux/ui/assets/icons/systems/pokemon_mini__pokemini_library.png
+ src/openemux/ui/assets/icons/systems/pokemon_mini__pokemini_library@2x.png
+Copyright: 2024-2026 Guilherme Feitoza de Sousa Lima
+License: MIT
+Comment: The Nintendo Wii and Pokémon Mini icons (issue 1513), OpenEmux's own
+ drawings in the style of OpenEmu's, which has neither. Drawn by
+ tools/draw_console_icons.py, the same art as the Android app's console_wii.png
+ and console_pokemini.png.
+
 Files: src/openemux/ui/assets/icons/symbolic/*
 Copyright: GNOME adwaita-icon-theme contributors
 License: LGPL-3 or CC-BY-SA-3.0

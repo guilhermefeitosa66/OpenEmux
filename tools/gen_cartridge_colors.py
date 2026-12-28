@@ -58,7 +58,7 @@ PALETTE = [
 BASE_FRAMES = [
     "FC", "SFC", "GBA", "GB", "GBC", "MD", "N64", "NDS", "N3DS", "PS2", "SMS",
     "A2600", "A5200", "A7800", "CV", "GG", "INTV", "LYNX", "NGP", "O2",
-    "PCE", "S32X", "SG1000", "VB", "VECTREX", "WS",
+    "PCE", "S32X", "SG1000", "VB", "VECTREX", "WS", "WII", "POKEMINI",
 ]
 
 # Where the normalised plastic should sit: mid-tone times the flood colour is

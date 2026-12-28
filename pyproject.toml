@@ -124,6 +124,9 @@ openemux = [
     # Offline game info (issue 1217), from libretro-database under CC BY-SA
     # 4.0; the license and attribution are in the file's header.
     "data/game_facts.tsv",
+    # The controller each Wii game is played with (issue 1513), our own table
+    # shared with the Android app.
+    "data/wii/*.txt",
     # The in-game control bar: RetroArch overlay pages, their images and the
     # margin shader that keeps the bottom of the screen clear for them.
     "data/overlay/*.cfg",

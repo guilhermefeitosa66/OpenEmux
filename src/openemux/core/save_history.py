@@ -100,6 +100,9 @@ KIND_SHARED = "shared"
 #: system folder, not here.
 SHARED_SAVE_DIRS = {
     "GC": ("User/GC",),
+    # The Wii's saves live in the NAND Dolphin makes under its user folder
+    # (issue 1513), one folder per title, never per game file.
+    "WII": ("User/Wii",),
     "N3DS": ("Azahar/sdmc/Nintendo 3DS",),
     "PS2": ("pcsx2/memcards",),
 }

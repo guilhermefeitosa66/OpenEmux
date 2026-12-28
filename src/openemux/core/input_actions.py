@@ -123,7 +123,7 @@ ANALOG_STICK_DIRECTION_ACTIONS = ["l_up", "l_down", "l_left", "l_right"]
 
 #: Consoles whose core actually reads an analog stick. Elsewhere the rows
 #: would be a dead end: the core has no analog input for them to reach.
-ANALOG_STICK_CONSOLES = {"N64", "PS", "PS2", "PSP", "GC", "SATURN", "DC", "N3DS"}
+ANALOG_STICK_CONSOLES = {"N64", "PS", "PS2", "PSP", "GC", "WII", "SATURN", "DC", "N3DS"}
 
 #: The right stick, the same way (issue 816). Never auto-filled: see
 #: OPTIONAL_ACTIONS.
@@ -133,7 +133,7 @@ RIGHT_STICK_DIRECTION_ACTIONS = ["r_up", "r_down", "r_left", "r_right"]
 #: GameCube's C stick, the New 3DS's C-stick (which also moves Azahar's touch
 #: pointer), and the Nintendo 64, whose four C buttons Mupen64Plus reads from
 #: it. Without these a keyboard cannot press a C button at all.
-RIGHT_STICK_CONSOLES = {"N64", "PS", "PS2", "GC", "N3DS"}
+RIGHT_STICK_CONSOLES = {"N64", "PS", "PS2", "GC", "WII", "N3DS"}
 
 GAMEPLAY_ACTIONS_FULL = [
     "up",
@@ -196,6 +196,8 @@ CONSOLE_GAMEPLAY_ACTIONS = {
     # Beetle VB reads L and R, and the right D-pad from L2, L3, R2 and R3.
     "VB": _gameplay("a", "b", "l1", "r1", "l2", "l3", "r2", "r3"),
     "GBA": GAMEPLAY_ACTIONS_2BTN_SHOULDER,
+    # PokeMini: C on R, the shock sensor (a shake) on L, Power on Select.
+    "POKEMINI": GAMEPLAY_ACTIONS_2BTN_SHOULDER,
     "LYNX": GAMEPLAY_ACTIONS_2BTN_SHOULDER,
     # The six-button pad (Genesis Plus GX, PicoDrive): A on Y, B on B, C on A,
     # X on L, Y on X, Z on R. The 32X and the Mega-CD play with the same pad.
@@ -217,6 +219,12 @@ CONSOLE_GAMEPLAY_ACTIONS = {
     "PS2": _gameplay("a", "b", "x", "y", "l1", "r1", "l2", "r2", "l3", "r3"),
     # Dolphin: Z on R, the analog L and R on L2 and R2.
     "GC": GAMEPLAY_ACTIONS_4BTN_TRIGGERS,
+    # Dolphin's Wii controllers (issue 1513), all of them on one row since the
+    # controller is picked per game: the Wii Remote and Nunchuk reads C on X,
+    # Z on Y, - and + on L and R, 1 and 2 on Start and Select; the Classic
+    # Controller its own a b x y, L R, ZL ZR on L2 R2; a shake is R2 and HOME
+    # is R3 on every Wii Remote.
+    "WII": _gameplay("a", "b", "x", "y", "l1", "r1", "l2", "r2", "r3"),
     # Mupen64Plus: the Z trigger on L2.
     "N64": _gameplay("a", "b", "x", "y", "l1", "r1", "l2"),
     "NDS": GAMEPLAY_ACTIONS_4BTN_SHOULDER,

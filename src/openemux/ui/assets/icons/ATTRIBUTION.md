@@ -52,6 +52,15 @@ which OpenEmux wrote; the `@2x` file is the Android app's `console_ps2.png`
 pixel for pixel, and the 16 px file is the same drawing reduced with its
 coloured detail placed again. No logo and no wordmark. MIT.
 
+The Nintendo Wii, `nintendo_wii__wii_library.png`, and the Pokémon Mini,
+`pokemon_mini__pokemini_library.png`, with their `@2x` (issue 1513), are drawn
+the same way: OpenEmu has neither. The Wii stands on its stand with its disc
+slot glowing; the Pokémon Mini is the blue handheld from the front. They port
+`gen-console-wii.py` and `gen-console-pokemini.py` from the Android app, which
+OpenEmux wrote; the `@2x` files are its `console_wii.png` and
+`console_pokemini.png` pixel for pixel, and the 16 px files the same drawings
+reduced. No logo and no wordmark. MIT.
+
 The Arcade icon (issue 1142) is OpenEmu's own: `arcade__arcade_library.png` is
 `OpenEmu/SystemPlugins/Arcade/Images.xcassets/arcade_library.imageset/arcade_library.png`
 at the commit above, byte for byte. OpenEmu ships it at 16 px only, so its

@@ -55,6 +55,7 @@ from openemux.core.input_profiles import (
     TURBO_PERIOD_RANGE,
     DEVICE_IDS,
     EXTRA_PORT_DEVICE_IDS,
+    controller_type_text_keys,
     controller_types_for,
     device_type_for,
     player_for_device,
@@ -1518,11 +1519,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             self._controller_type_ids = []
             return
         # None first: "whatever the core boots with", which is the default and
-        # the only honest option for a core we have not verified.
+        # the only honest option for a core we have not verified -- or, for
+        # the Wii, "Automatic", the controller each game plays with.
+        default_key, subtitle_key = controller_type_text_keys(console)
         self._controller_type_ids = [None] + [ident for ident, _label in types]
-        labels = [self.t("input.controller_type.core_default")] + [
+        labels = [self.t(default_key)] + [
             label for _ident, label in types
         ]
+        self._controller_type_row.set_subtitle(self.t(subtitle_key))
         self._controller_type_guard = True
         self._controller_type_row.set_model(Gtk.StringList.new(labels))
         current = self.config.input_profiles.get_controller_type(console)

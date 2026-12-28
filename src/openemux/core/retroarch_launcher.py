@@ -7,13 +7,14 @@ from pathlib import Path
 import logging
 
 from openemux.core import bezels, cheats, core_options, gc_ipl, hw_driver, overlay_bar, retroachievements
-from openemux.core import rom_patches, system_packs
+from openemux.core import rom_patches, system_packs, wii_controllers
 from openemux.core.appimage_env import host_env
 from openemux.core.arcade import is_arcade
 from openemux.core.audio_driver import resolve_audio_driver
 from openemux.core.bios_catalog import core_reads_bios_folder
 from openemux.core.bios_manager import find_missing_required_for_core, get_console_bios_dir
 from openemux.core.cores import CoreCatalog, core_search_dirs
+from openemux.core.disc_header import read_wii_game_id
 from openemux.core import input_baseline, input_tuning
 from openemux.core.input_actions import (
     conflicting_stock_hotkeys,
@@ -136,7 +137,7 @@ DEFAULT_NOTIFICATION_OVERRIDES = {
 #: rewind, which on these costs frames and memory. Rewind is left as the
 #: user's retroarch.cfg has it there (off unless they turned it on). Flycast
 #: (DC) cannot rewind at all, so turning it on there would only cost memory.
-REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "PS2", "SATURN", "DC", "GC", "PSP", "NDS", "N3DS"})
+REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "PS2", "SATURN", "DC", "GC", "WII", "PSP", "NDS", "N3DS"})
 
 
 def x11_display_available(env=None):
@@ -577,6 +578,7 @@ class RetroArchLauncher:
         # every layer below wins over it (issue #759).
         overrides = input_baseline.baseline_overrides()
         overrides.update(self._input_overrides(console))
+        overrides.update(self._wii_controller_overrides(console, rom_path, overrides))
         overrides.update(self._joypad_driver_overrides())
         overrides.update(self._desktop_ui_overrides())
         overrides.update(DEFAULT_NOTIFICATION_OVERRIDES)
@@ -789,6 +791,32 @@ class RetroArchLauncher:
         # without it Select feels unresponsive in games that use it.
         overrides["input_hotkey_block_delay"] = '"5"'
         return overrides
+
+    def _wii_controller_overrides(self, console, rom_path, overrides):
+        """The Wii controller dolphin is given, and the D-pad it needs.
+
+        Unlike every other console, the Wii's device is always written, even
+        when the profile names none (issue 1513): the core's own default is
+        the upright Wii Remote, which a game played on its side or with a
+        Nunchuk reads wrong. No choice means Automatic, the device the game
+        table gives the disc's game id (``wii_controllers``). A remote held
+        the other way from the game's has its D-pad turned in the binds this
+        launch writes, so the keyboard and every pad press what they show.
+        """
+        if resolve_system_id(console) != "WII":
+            return {}
+        profile = self.config_manager.get_input_profile(console)
+        game_id = read_wii_game_id(rom_path) if rom_path else None
+        device = wii_controllers.device(profile.get("controller_type"), game_id)
+        result = {"input_libretro_device_p1": f'"{device}"'}
+        devices = profile.get("devices", {}) or {}
+        for device_id in EXTRA_PORT_DEVICE_IDS:
+            if (devices.get(device_id) or {}).get("enabled"):
+                result[f"input_libretro_device_p{player_for_device(device_id)}"] = f'"{device}"'
+        result.update(
+            wii_controllers.turned_dpad(overrides, wii_controllers.dpad_turn(device, game_id))
+        )
+        return result
 
     def _asset_overrides(self, launch_prefix=None):
         """Point RetroArch at the fonts and icons OpenEmux downloaded.

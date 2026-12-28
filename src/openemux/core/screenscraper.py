@@ -99,6 +99,7 @@ SYSTEM_ID_MAP = {
     "VB": 11,
     "GBA": 12,
     "GC": 13,
+    "WII": 16,
     "N64": 14,
     "NDS": 15,
     "N3DS": 17,
@@ -124,6 +125,7 @@ SYSTEM_ID_MAP = {
     "SG1000": 109,
     "PCECD": 114,
     "INTV": 115,
+    "POKEMINI": 211,
     # ScreenScraper's arcade system ("Mame"), where FinalBurn Neo sets are
     # found by their file name (issue 1142).
     "ARCADE": 75,
