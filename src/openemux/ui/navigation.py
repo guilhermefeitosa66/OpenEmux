@@ -881,8 +881,6 @@ class NavigationController:
         mover = self._pad_mover(focus)
         if mover is not None and mover(direction, focus):
             return
-        if self._leave_tab_bar_down(direction, focus):
-            return
         scope.child_focus(_GTK_DIRECTIONS[direction])
         if self._cross_group_if_stuck(direction, focus):
             # The next group may take the focus only in an idle (a card not
@@ -899,30 +897,22 @@ class NavigationController:
         shell = self.window.big_picture_shell
         return not shell.search_open and not shell.splash.shown
 
-    def _leave_tab_bar_down(self, direction, focus):
-        """Big Picture: Down from the tab bar lands on the page's own first place (issue 1534)."""
-        if direction != "down" or not self._big_picture_page_focus(focus, self._focus_root()):
-            return False
-        shell = self.window.big_picture_shell
-        if not shell.in_tab_bar(focus):
-            return False
-        shell.focus_page()
-        return True
-
     def _reach_tab_bar_if_stuck(self, direction, previous_focus, scope):
-        """Big Picture: Up from a page's top row reaches the tab bar (issue 1534).
+        """Big Picture: Up from a page's top row reaches the tab on screen (issue 1534).
 
-        Only when the move landed nowhere, and not in multi-select, which
-        stays on the games.
+        When the move landed nowhere, or landed in the bar on whichever tab
+        GTK's geometry found above; never in multi-select, which stays on
+        the games.
         """
         if direction != "up" or not self._big_picture_page_focus(previous_focus, scope):
             return
         if getattr(self.window, "selection_mode_active", False):
             return
-        if self._focus_widget() is not previous_focus:
-            return
         shell = self.window.big_picture_shell
-        if not shell.in_tab_bar(previous_focus):
+        if shell.in_tab_bar(previous_focus):
+            return
+        now = self._focus_widget()
+        if now is previous_focus or shell.in_tab_bar(now):
             shell.focus_tabs()
 
     @staticmethod

@@ -883,8 +883,8 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 
 /* Home's console carousel: the same cards, stood up (issue 1534). */
 .big-picture .bp-shelf-card.bp-vertical {{
-    min-width: {s('console_card_w')}px;
-    min-height: {s('console_card_h')}px;
+    min-width: {s('console_card_w') - 2 * s('gap')}px;
+    min-height: {s('console_card_h') - 2 * s('gap')}px;
     padding: {s('gap')}px;
 }}
 .big-picture .bp-shelf-card.bp-vertical > box {{

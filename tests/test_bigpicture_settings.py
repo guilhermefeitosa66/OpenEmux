@@ -197,19 +197,19 @@ class ThePage(SettingsCase):
         self.press("back")
         self.assertIs(self.focus_widget(), page.entries["theme"])
         self.assertIs(self.visible_page(), page)
-        # On the list, B goes to the Library tab, never out of the mode.
+        # On the list, B goes Home, never out of the mode.
         self.press("back")
-        self.assertIs(self.visible_page(), self.shell.shelf)
+        self.assertIs(self.visible_page(), self.shell.home)
         self.assertTrue(self.win.big_picture)
-        # The way out is on the rail now (issue 978), not in the list.
+        # The way out is on the tab bar (issues 978, 1534), not in the list.
         self.assertFalse(hasattr(page, "desktop_row"))
         self.assertIs(list(_children(page.entry_column))[-1], page.entries["about"])
 
     def test_the_shoulders_walk_the_tabs_from_the_list(self):
         page = self.open_settings()
-        self.assertTrue(self.shell.step_console(1))
+        self.assertTrue(self.shell.step_console(1))  # wraps to Home
         self.pump()
-        self.assertEqual(self.shell.tab, "library")
+        self.assertEqual(self.shell.tab, "home")
         self.shell.open_settings()
         self.pump()
         self.assertTrue(self.shell.step_console(-1))

@@ -208,6 +208,8 @@ class NoScrollbarInTheMode(BigPictureCase):
             shell.open_details(game)
             self.pump()
         shell.open_recent()
+        shell.switch_tab("collections")
+        self.pump()
         shell.open_import()
         shell.open_browser("files", lambda _path: None)
         shell.open_chooser("Pick", [{"id": "a", "label": "A"}], "a", lambda _id: None)
@@ -231,8 +233,20 @@ class NoScrollbarInTheMode(BigPictureCase):
                 continue  # the desktop's own page, borrowed
             self.assertTrue(scroller.has_css_class("bp-scroller"), scroller)
 
+    def collections(self):
+        """Collections with a full row of cards."""
+        self.win._toggle_favorite_from_ui(self.rom("SFC"))
+        for name in ("Couch", "Party"):
+            slug = self.win.collection_manager.create(name)
+            self.win.collection_manager.add(slug, [self.rom("SFC")["path"]])
+        self.win.refresh_library(force=True)
+        self.pump()
+        self.shell.switch_tab("collections")
+        self.pump()
+        return self.shell.collections_page()
+
     def test_the_focus_mat_of_a_card_at_the_row_end_is_inside_the_clip(self):
-        page = self.shell.shelf
+        page = self.collections()
         self.assertTrue(self.pump_until(lambda: page.scroller.get_width() > 0))
         mat = theme.px("focus_mat", self.shell.scale())
         viewport = page.scroller.get_child()
@@ -251,7 +265,7 @@ class NoScrollbarInTheMode(BigPictureCase):
         self.assertEqual(page.grid.get_width(), page.body.get_width())
 
     def test_the_shell_reveals_the_mat_of_the_new_focus(self):
-        page = self.shell.shelf
+        page = self.collections()
         card = page.cards[-1]
         with mock.patch("openemux.ui.bigpicture.shell.reveal_whole") as reveal:
             card.grab_focus()

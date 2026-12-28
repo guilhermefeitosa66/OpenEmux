@@ -535,18 +535,18 @@ class TheBigPictureBanner(BigPictureCase):
         self.offers.active = True
         self.offers._check = (CHECK_OK, None, [])
 
-    def test_the_shelf_speaks_for_the_library_and_the_games_for_their_scope(self):
+    def test_home_speaks_for_the_library_and_the_games_for_their_scope(self):
         self.offers.state = CoreOfferState(missing={"SFC": ["a"]}, outdated=["x"], outdated_by_console={"FC": ["x"]})
         self.shell.open_library("FC")
         self.offers.sync()
-        shelf = self.shell.shelf.banners
+        home = self.shell.home.banners
         games = self.shell.library.banners
-        self.assertTrue(shelf.cores.get_visible())
+        self.assertTrue(home.cores.get_visible())
         self.assertEqual(
-            shelf.cores.title_label.get_label(),
+            home.cores.title_label.get_label(),
             self.said("banner.cores.missing.library.one", console=get_system_display_name("SFC")),
         )
-        self.assertEqual(shelf.cores.icon.get_icon_name(), "folder-download-symbolic")
+        self.assertEqual(home.cores.icon.get_icon_name(), "folder-download-symbolic")
         self.assertTrue(games.cores.get_visible())
         # The games page's is a chip in its header row (issue 1527): the
         # action in a word or two, the desktop's sentence as its tooltip.
@@ -561,7 +561,7 @@ class TheBigPictureBanner(BigPictureCase):
         )
         self.assertEqual(games.cores.icon.get_icon_name(), "software-update-available-symbolic")
         self.assertEqual(games.cores.detail_label.get_label(), "")
-        self.assertFalse(shelf.cores.has_css_class("bp-banner-chip"))
+        self.assertFalse(home.cores.has_css_class("bp-banner-chip"))
         with mock.patch.object(self.offers, "activate") as activate:
             games.cores.emit("clicked")
         activate.assert_called_once_with(games.cores_offer)
@@ -569,8 +569,8 @@ class TheBigPictureBanner(BigPictureCase):
     def test_nothing_to_offer_hides_it(self):
         self.offers.state = CoreOfferState()
         self.offers.sync()
-        self.assertFalse(self.shell.shelf.banners.cores.get_visible())
-        self.assertFalse(self.shell.shelf.banners.get_visible())
+        self.assertFalse(self.shell.home.banners.cores.get_visible())
+        self.assertFalse(self.shell.home.banners.get_visible())
 
 
 if __name__ == "__main__":

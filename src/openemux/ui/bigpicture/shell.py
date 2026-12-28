@@ -156,6 +156,7 @@ class BigPictureShell(Gtk.Box):
         # or off one redraws them (issue 978).
         for button in (self.tab_bar.desktop_button, self.tab_bar.search_button):
             button.connect("notify::has-focus", lambda *_a: self.win.navigation.refresh_hints(force=True))
+        self.tab_bar.on_down = self.focus_page
         content.append(self.tab_bar)
         self.nav = Adw.NavigationView()
         self.nav.set_vexpand(True)
@@ -491,13 +492,7 @@ class BigPictureShell(Gtk.Box):
 
     def open_library(self, scope_id=None):
         """A console card: the Library tab on ``scope_id`` (or on the scope it last showed)."""
-        if scope_id is not None:
-            if self.tab == TAB_LIBRARY and self.is_root():
-                # Already on the Library: switch_tab must not put back the old scope.
-                self.tab = None
-            self._library_scope = scope_id
-        self.switch_tab(TAB_LIBRARY)
-        return True
+        return self.switch_tab(TAB_LIBRARY, scope=scope_id)
 
     def open_collection(self, scope_id):
         """A Collections card: its games, pushed over Collections with a way back."""
@@ -550,13 +545,23 @@ class BigPictureShell(Gtk.Box):
             self.nav.add(self._roots[tab])
         return self._roots[tab]
 
-    def switch_tab(self, tab, focus=True):
-        """Show a tab's first page; the pages pushed over the last one go."""
+    def collections_page(self):
+        """The Collections tab's page, built the first time it is asked for."""
+        return self._root_for(TAB_COLLECTIONS)
+
+    def switch_tab(self, tab, focus=True, scope=None):
+        """Show a tab's first page; the pages pushed over the last one go.
+
+        ``scope`` is the Library's console to open on, instead of the one
+        it last showed.
+        """
         if tab not in TAB_IDS:
             return False
         win = self.win
         if self.tab == TAB_LIBRARY and self.is_root() and self._active:
             self._library_scope = win.current_console
+        if scope is not None:
+            self._library_scope = scope
         root = self._root_for(tab)
         self.tab = tab
         self.tab_bar.mark(tab)
@@ -597,7 +602,7 @@ class BigPictureShell(Gtk.Box):
             GLib.idle_add(self._focus_visible)
             return
         self._watch_page(page)
-        if page in self._pushed:
+        if page in self._pushed or self.is_root(page):
             self.nav.pop_to_page(page)
         else:
             self._pushed.add(page)
@@ -941,18 +946,21 @@ class BigPictureShell(Gtk.Box):
         return True
 
     # -- the pieces every page borrows ---------------------------------------
-    def open_chooser(self, title, options, current, on_pick, crumbs=None, lead=None, back=None):
+    def open_chooser(self, title, options, current, on_pick, crumbs=None, lead=None, back=None,
+                     multi=False, is_on=None):
         """A full-page list to pick one option from.
 
         ``options`` are ``{"id", "label", "subtitle"?}`` dicts; A on one
         calls ``on_pick(id)`` and pops the page, B keeps ``current``. With
-        ``back``, a back link so labelled does what B does.
+        ``back``, a back link so labelled does what B does. With ``multi``,
+        A toggles the option and the page stays, ``is_on(id)`` marking each.
         """
         from openemux.ui.bigpicture.chooser import ChooserPage
 
         if self._chooser is None:
             self._chooser = ChooserPage(self)
-        self._chooser.open(title, options, current, on_pick, crumbs=crumbs, lead=lead, back=back)
+        self._chooser.open(title, options, current, on_pick, crumbs=crumbs, lead=lead, back=back,
+                           multi=multi, is_on=is_on)
         self.push(self._chooser)
         return self._chooser
 

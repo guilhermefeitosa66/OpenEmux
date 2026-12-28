@@ -39,7 +39,8 @@ class CollectionsPage(BigPage):
         column.append(self.grid)
         self.empty = empty_state("view-list-symbolic", t("big_picture.collections.empty"))
         column.append(self.empty)
-        self.body.append(self.scrolled(column))
+        self.scroller = self.scrolled(column)
+        self.body.append(self.scroller)
 
     def scopes(self):
         from openemux.ui.bigpicture.shell import scope_kind

@@ -52,7 +52,6 @@ class TabButton(Gtk.Button):
         pill.add_css_class("bp-tab-pill")
         self.label = Gtk.Label(label=label)
         self.label.add_css_class("bp-tab-label")
-        self.label.set_hexpand(True)
         pill.append(self.label)
         self.set_child(pill)
 
@@ -113,6 +112,15 @@ class TabBar(Gtk.Box):
         self._sync_accessible(t)
         self.append(self.desktop_button)
         self.mark(TAB_HOME)
+        #: Down from the bar: the page's own first place (the shell sets it).
+        self.on_down = None
+
+    def pad_move(self, direction, _focus):
+        """Down leaves the bar for the page; Up stays (nothing is above it)."""
+        if direction == "down" and self.on_down is not None:
+            self.on_down()
+            return True
+        return direction == "up"
 
     def _sync_accessible(self, t):
         for widget, key in ((self.search_button, SEARCH[0]), (self.desktop_button, DESKTOP[1])):

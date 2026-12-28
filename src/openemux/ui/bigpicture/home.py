@@ -146,7 +146,8 @@ class HomePage(BigPage):
         self.empty.append(self.import_button)
         column.append(self.empty)
         column.set_margin_bottom(24)
-        self.body.append(self.scrolled(column))
+        self.scroller = self.scrolled(column)
+        self.body.append(self.scroller)
 
     # -- what it shows ------------------------------------------------------------
     def refresh(self):

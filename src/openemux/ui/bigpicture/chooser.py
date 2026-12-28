@@ -65,6 +65,7 @@ class OptionRow(Gtk.Button):
         text.set_valign(Gtk.Align.CENTER)
         title = Gtk.Label(label=label, xalign=0.0)
         title.add_css_class("bp-row-title")
+        self.title_label = title
         title.set_ellipsize(Pango.EllipsizeMode.END)
         text.append(title)
         if subtitle:

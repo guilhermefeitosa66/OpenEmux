@@ -29,64 +29,63 @@ class TheGamesPage(BigPictureCase):
         self.pump()
         return self.shell.library
 
-    def test_the_heading_the_chips_and_the_view(self):
+    def test_the_heading_the_strip_and_the_view(self):
         games = self.open("SFC")
         self.assertEqual(games.title_label.get_label(), self.win.sidebar.label_for("SFC"))
         self.assertEqual(games.count_label.get_label(), self.said("header.subtitle.games", count=2))
-        self.assertNotIn(RECENT_ID, games.console_chips)
-        self.assertEqual(games.console_chips[ALL_CONSOLES_ID].get_label(), self.said("big_picture.games.all"))
-        self.assertEqual(games.console_chips["SFC"].get_label(), "SNES")
-        self.assertTrue(games.console_chips["SFC"].has_css_class("bp-current"))
+        # The strip: All, then the consoles; never Recent nor a collection.
+        self.assertEqual(games.strip_scopes()[0], ALL_CONSOLES_ID)
+        self.assertNotIn(RECENT_ID, games.strip_tiles)
+        self.assertEqual(games.strip_tiles[ALL_CONSOLES_ID].label.get_label(),
+                         self.said("big_picture.games.all").upper())
+        self.assertEqual(games.strip_tiles["SFC"].label.get_label(), "SNES")
+        self.assertTrue(games.strip_tiles["SFC"].has_css_class("bp-current"))
+        self.assertFalse(games.strip_tiles["FC"].has_css_class("bp-current"))
         self.assertTrue(games.segments.buttons["cartridge"].has_css_class("bp-current"))
         games.select_scope(ALL_CONSOLES_ID)
         self.pump()
         self.assertEqual(games.title_label.get_label(), self.said("big_picture.shelf.all_games"))
-        games.select_scope("FC")
+        self.assertTrue(games.strip_tiles[ALL_CONSOLES_ID].has_css_class("bp-current"))
+        games.strip_tiles["FC"].emit("clicked")
         self.pump()
+        self.assertEqual(self.win.current_console, "FC")
         self.assertEqual(games.count_label.get_label(), self.said("header.subtitle.one_game"))
         self.assertTrue(games.select_scope("FC"))  # already there
 
-    def test_one_header_row_then_the_chips_beside_the_view_switch(self):
-        # Issue 1527: no empty band over the games. The header is one row --
-        # back, title, count, the filters, the tasks, search, the toggle --
-        # and the console chips share theirs with the view switch.
+    def test_one_header_row_then_the_strip_then_the_games(self):
+        # Issue 1527's single header row, issue 1534's strip under it: back
+        # (from Collections only), title, count, Sort, Filter, the view
+        # switch, the tasks; then the strip between the triggers' names.
         games = self.open("SFC")
         header = games.header
         for widget in (games.back_button, games.title_label, games.count_label, games.search_label,
-                       games.facets_scroller, games.banners, games.search_button, games.filter_button):
+                       games.sort_chip, games.filter_chip, games.segments, games.banners):
             self.assertIs(widget.get_parent(), header)
         self.assertTrue(header.has_css_class("bp-games-header"))
         self.assertTrue(games.title_label.has_css_class("bp-title"))
-        self.assertFalse(hasattr(games, "eyebrow_label"))
-        self.assertFalse(hasattr(games, "view_label"))
-        self.assertIs(games.chips_scroller.get_parent(), games.segments.get_parent())
+        self.assertFalse(hasattr(games, "facet_chips"))
+        self.assertFalse(hasattr(games, "console_chips"))
         self.assertTrue(games.banners.compact)
         self.assertEqual(games.banners.get_orientation(), Gtk.Orientation.HORIZONTAL)
-        # The filters sit right under the header's top, the chips under them.
+        self.assertIs(games.prev_glyph.get_parent(), games.strip)
+        self.assertIs(games.next_glyph.get_parent(), games.strip)
+        self.wait_for_layout(games.strip, header)
         ok, header_bounds = header.compute_bounds(games.body)
-        ok2, chips_bounds = games.chips_scroller.compute_bounds(games.body)
-        self.assertTrue(ok and ok2)
-        self.assertGreaterEqual(chips_bounds.get_y(), header_bounds.get_y() + header_bounds.get_height())
+        ok2, strip_bounds = games.strip.compute_bounds(games.body)
+        ok3, games_bounds = games.content_host.compute_bounds(games.body)
+        self.assertTrue(ok and ok2 and ok3)
+        self.assertGreaterEqual(strip_bounds.get_y(), header_bounds.get_y() + header_bounds.get_height())
+        self.assertGreaterEqual(games_bounds.get_y(), strip_bounds.get_y() + strip_bounds.get_height())
+        # Not pushed from Collections: no way back but B.
+        self.assertFalse(games.back_button.get_visible())
 
-    def test_up_from_the_chips_reaches_the_header_row(self):
-        games = self.open("SFC")
-        chip = games.console_chips["SFC"]
-        self.assertTrue(chip.grab_focus())
-        self.pump()
-        self.win.child_focus(Gtk.DirectionType.UP)
-        focus = self.win.get_focus()
-        self.assertIsNotNone(focus)
-        self.assertTrue(focus.is_ancestor(games.header))
-
-    def test_every_chip_shows_an_icon_beside_its_name(self):
+    def test_every_strip_tile_shows_its_art(self):
         from openemux.ui.bigpicture.widgets import PixelIcon
 
         games = self.open("SFC")
-        chip = games.console_chips["SFC"]
-        self.assertIsInstance(chip.icon, PixelIcon)
-        self.assertEqual([t.get_width() for t in chip.icon.textures], [32, 16])
-        self.assertEqual(chip.get_label(), "SNES")
-        glyph = games.console_chips[ALL_CONSOLES_ID].icon
+        art = games.strip_tiles["SFC"].get_child().get_first_child()
+        self.assertIsInstance(art, PixelIcon)
+        glyph = games.strip_tiles[ALL_CONSOLES_ID].get_child().get_first_child()
         self.assertIsInstance(glyph, Gtk.Image)
         self.assertEqual(glyph.get_icon_name(), "view-grid-symbolic")
         self.assertTrue(glyph.has_css_class("bp-chip-glyph"))
@@ -96,73 +95,152 @@ class TheGamesPage(BigPictureCase):
         from openemux.ui.bigpicture import games as games_module
 
         games = self.open("SFC")
-        games._chip_ids = None  # the chips are rebuilt, this time with no art
+        games._strip_ids = None  # the strip is rebuilt, this time with no art
         with mock.patch.object(games_module, "console_art_textures", return_value=[]):
             games.sync()
-        icon = games.console_chips["SFC"].icon
+        icon = games.strip_tiles["SFC"].get_child().get_first_child()
         self.assertIsInstance(icon, Gtk.Image)
         self.assertEqual(icon.get_icon_name(), get_icon_name("SFC"))
 
-    def test_favorites_and_playlists_have_their_own_heading(self):
+    def test_a_collection_has_its_own_heading_and_a_way_back(self):
         self.win._toggle_favorite_from_ui(self.rom("SFC"))
         self.pump()
         slug = self.win.collection_manager.create("Couch")
         self.win.collection_manager.add(slug, [self.rom("SFC")["path"]])
         self.win.refresh_library(force=True)
         self.pump()
-        games = self.open(FAVORITES_ID)
-        self.assertEqual(games.console_chips[FAVORITES_ID].icon.get_icon_name(), "starred-symbolic")
+        self.show()
+        shell = self.shell
+        shell.switch_tab("collections")
+        self.pump()
+        shell.open_collection(FAVORITES_ID)
+        self.pump()
+        games = shell.library
+        self.assertIs(self.visible_page(), games)
+        self.assertEqual(shell.tab, "collections")
         self.assertEqual(games.title_label.get_label(), self.win.sidebar.label_for(FAVORITES_ID))
-        playlist = next(scope for scope in games.chip_scopes() if scope.startswith("col:"))
+        self.assertTrue(games.back_button.get_visible())
+        self.assertEqual(games.back_button.get_label(), self.said("big_picture.games.back_collections"))
+        # A collection is not on the strip: no tile is current.
+        self.assertFalse(any(tile.has_css_class("bp-current") for tile in games.strip_tiles.values()))
+        g = dict(self.win.navigation.glyphs(), sort="Menu", select="A", triggers="LT/RT")
+        self.assertEqual(games.grid_hints(g, self.win.t)[-1][1], self.said("big_picture.hints.collections"))
+        playlist = next(scope for scope in shell.library_scopes() if scope.startswith("col:"))
         games.select_scope(playlist)
         self.pump()
         self.assertEqual(games.title_label.get_label(), "Couch")
-        self.assertEqual(games.console_chips[playlist].get_label(), "Couch")
-        self.assertEqual(games.console_chips[playlist].icon.get_icon_name(), "user-bookmarks-symbolic")
+        # The back link pops to Collections; the page forgets where it came from.
+        games.back_button.emit("clicked")
+        self.pump()
+        self.assertIs(self.visible_page(), shell._collections)
+        self.assertFalse(games.back_button.get_visible())
+        # From a collection, RT goes to the first console, LT to the last.
+        shell.open_collection(FAVORITES_ID)
+        self.pump()
+        self.assertTrue(games.step_strip(-1))
+        self.assertEqual(self.win.current_console, games.strip_scopes()[-1])
+        games.select_scope(FAVORITES_ID)
+        self.assertTrue(games.step_strip(1))
+        self.assertEqual(self.win.current_console, ALL_CONSOLES_ID)
 
-    def test_the_shoulders_walk_the_chips_and_the_focus_stays_in_the_grid(self):
+    def test_the_triggers_walk_the_strip_and_the_focus_stays_in_the_grid(self):
         games = self.open("SFC")
-        ids = games.chip_scopes()
+        ids = games.strip_scopes()
         index = ids.index("SFC")
         grid = self.win.pages.grid_for("SFC")
         self.pump_until(lambda: grid.card_for(grid.entries()[0]) is not None)
         grid.focus_first_card()
         self.pump()
         with mock.patch.object(self.win.navigation, "_cmd_focus_grid") as focus_grid:
-            self.assertTrue(self.shell.step_console(1))
+            self.assertTrue(self.shell.step_strip(1))
             self.pump()
         focus_grid.assert_called()
         self.assertEqual(self.win.current_console, ids[(index + 1) % len(ids)])
-        self.assertTrue(games.console_chips[self.win.current_console].has_css_class("bp-current"))
-        self.assertTrue(self.shell.step_console(-1))
+        self.assertTrue(games.strip_tiles[self.win.current_console].has_css_class("bp-current"))
+        self.assertTrue(self.shell.step_strip(-1))
         self.pump()
         self.assertEqual(self.win.current_console, "SFC")
-        with mock.patch.object(games, "chip_scopes", return_value=["SFC"]):
-            self.assertFalse(games.step_section(1))
-        with mock.patch.object(games, "chip_scopes", return_value=[]):
-            self.assertFalse(games.step_section(1))
-        games.console_chips["FC"].emit("clicked")
-        self.pump()
-        self.assertEqual(self.win.current_console, "FC")
+        # The press reaches the strip through the navigator, from the grid.
+        self.press("next_section")
+        self.assertEqual(self.win.current_console, ids[(index + 1) % len(ids)])
+        self.press("prev_section")
+        self.assertEqual(self.win.current_console, "SFC")
+        # Off the grid the focus is left where it is.
+        games.sort_chip.grab_focus()
+        with mock.patch.object(self.win.navigation, "_cmd_focus_grid") as focus_grid:
+            self.assertTrue(games.step_strip(1))
+            self.pump()
+        focus_grid.assert_not_called()
+        with mock.patch.object(games, "strip_scopes", return_value=[self.win.current_console]):
+            self.assertFalse(games.step_strip(1))
+        with mock.patch.object(games, "strip_scopes", return_value=[]):
+            self.assertFalse(games.step_strip(1))
         unallocated = mock.Mock()
         unallocated.get_allocation.return_value = mock.Mock(width=0)
-        self.assertIsNone(games._scroll_chip_into_view(unallocated))
+        self.assertIsNone(games._scroll_tile_into_view(unallocated))
+        # The shoulders still walk the tabs from the Library.
+        self.assertTrue(self.shell.step_console(1))
+        self.pump()
+        self.assertEqual(self.shell.tab, "collections")
+        # And the triggers do nothing off the Library.
+        self.assertFalse(self.shell.step_strip(1))
 
-    def test_the_filter_chips_count_and_filter(self):
+    def test_the_sort_chip_opens_the_desktops_orders(self):
+        games = self.open("SFC")
+        self.assertEqual(
+            games.sort_chip.get_label(),
+            self.said("big_picture.games.sort", name=self.win.metadata.sort_label(self.win._sort_order)),
+        )
+        games.sort_chip.emit("clicked")
+        self.pump()
+        chooser = self.shell._chooser
+        self.assertIs(self.visible_page(), chooser)
+        ids = [row.option_id for row in chooser.rows]
+        self.assertEqual(ids, list(self.win._sort_orders_for_scope()))
+        other = next(order for order in ids if order != self.win._sort_order)
+        next(row for row in chooser.rows if row.option_id == other).emit("clicked")
+        self.pump()
+        self.assertEqual(self.win._sort_order, other)
+        self.assertIs(self.visible_page(), games)
+        self.assertEqual(
+            games.sort_chip.get_label(),
+            self.said("big_picture.games.sort", name=self.win.metadata.sort_label(other)),
+        )
+        # Menu (Start) on the games lands on the chip.
+        self.assertTrue(games.focus_header())
+        self.assertIs(self.focus_widget(), games.sort_chip)
+
+    def test_the_filter_chooser_counts_and_filters(self):
         games = self.open("SFC")
         rom = self.rom("SFC")
         self.win._toggle_favorite_from_ui(rom)
         self.pump()
         games.sync()
-        chip = games.facet_chips[library_facets.FAVORITES]
+        self.assertEqual(games.filter_chip.get_label(),
+                         self.said("big_picture.games.filter", name=self.said("big_picture.games.all")))
+        self.assertFalse(games.filter_chip.is_on())
+        self.assertIsNone(games.facet_filter())
+        games.filter_chip.emit("clicked")
+        self.pump()
+        chooser = self.shell._chooser
+        self.assertIs(self.visible_page(), chooser)
+        rows = {row.option_id: row for row in chooser.rows}
+        self.assertEqual(list(rows)[0], "all")
+        self.assertNotIn(library_facets.HAS_ACHIEVEMENTS, rows)
         self.assertEqual(
-            chip.get_label(),
+            rows[library_facets.FAVORITES].title_label.get_label(),
             self.said("big_picture.facet.count", name=self.said("big_picture.facet.favorites"), count=1),
         )
-        self.assertIsNone(games.facet_filter())
-        chip.emit("clicked")
+        self.assertTrue(rows["all"].has_css_class("bp-current"))
+        # A row toggles its facet and the chooser stays open.
+        rows[library_facets.FAVORITES].emit("clicked")
         self.pump()
-        self.assertTrue(chip.is_on())
+        self.assertIs(self.visible_page(), chooser)
+        self.assertTrue(rows[library_facets.FAVORITES].has_css_class("bp-current"))
+        self.assertFalse(rows["all"].has_css_class("bp-current"))
+        self.assertEqual(games.filter_chip.get_label(),
+                         self.said("big_picture.games.filter", name=self.said("big_picture.facet.favorites")))
+        self.assertTrue(games.filter_chip.is_on())
         grid = self.win.pages.grid_for("SFC")
         self.assertTrue(self.pump_until(lambda: grid.count() == 1))
         key, predicate = games.facet_filter()
@@ -170,7 +248,20 @@ class TheGamesPage(BigPictureCase):
         self.assertFalse(predicate(self.rom("SFC", 1)))
         self.assertEqual(self.shell.facet_filter()[0], key)
         self.assertFalse(games.set_facets({library_facets.FAVORITES}))  # no change
-        # A star given with the chip on reaches the games, not only the count.
+        rows[library_facets.NEVER_PLAYED].emit("clicked")
+        self.pump()
+        self.assertEqual(games.filter_chip.get_label(), self.said("big_picture.games.filter_count", count=2))
+        # All turns every facet off.
+        rows["all"].emit("clicked")
+        self.pump()
+        self.assertEqual(games.active_facets, frozenset())
+        self.assertTrue(rows["all"].has_css_class("bp-current"))
+        self.assertTrue(self.pump_until(lambda: grid.count() == 2))
+        # B closes it.
+        self.press("back")
+        self.assertIs(self.visible_page(), games)
+        # A star given with a facet on reaches the games, not only the count.
+        games.set_facets({library_facets.FAVORITES})
         other = self.rom("SFC", 1)
         self.win._toggle_favorite_from_ui(other)
         self.pump()
@@ -178,36 +269,21 @@ class TheGamesPage(BigPictureCase):
         self.win._toggle_favorite_from_ui(other)
         self.pump()
         self.assertTrue(self.pump_until(lambda: grid.count() == 1))
-        chip.emit("clicked")
-        self.pump()
-        self.assertTrue(self.pump_until(lambda: grid.count() == 2))
-        games.filter_button.emit("clicked")
-        self.assertFalse(games.facets_scroller.get_visible())
-        # The buttons keep their place at the right (issue 1527).
-        self.assertTrue(games.header_spacer.get_visible())
-        games.toggle_filters()
-        self.assertTrue(games.facets_scroller.get_visible())
-        self.assertFalse(games.header_spacer.get_visible())
-        # Leaving the mode drops the chips.
+        # Leaving the mode drops the filter.
         games.toggle_facet(library_facets.NEVER_PLAYED)
         self.leave()
         self.assertEqual(games.active_facets, frozenset())
         self.assertIsNone(self.shell.facet_filter())
 
-    def test_the_playing_chip(self):
+    def test_the_playing_facet(self):
         # Issue 1171: the games whose status is Playing.
         games = self.open("SFC")
         rom = self.rom("SFC")
         self.win.set_play_status([rom], "playing")
         self.pump()
         games.sync()
-        chip = games.facet_chips[library_facets.PLAYING]
-        self.assertEqual(
-            chip.get_label(),
-            self.said("big_picture.facet.count", name=self.said("big_picture.facet.playing"), count=1),
-        )
-        chip.emit("clicked")
-        self.pump()
+        self.assertEqual(games.facet_counts()[library_facets.PLAYING], 1)
+        games.toggle_facet(library_facets.PLAYING)
         _key, predicate = games.facet_filter()
         self.assertTrue(predicate(rom))
         self.assertFalse(predicate(self.rom("SFC", 1)))
@@ -356,19 +432,28 @@ class TheGamesPage(BigPictureCase):
             self.pump()
         delete.assert_called_once()
 
-    def test_the_focus_lands_on_a_chip_when_there_are_no_games(self):
+    def test_the_focus_lands_on_the_strip_when_there_are_no_games(self):
         games = self.open("SFC")
         with mock.patch.object(self.win.pages, "grid_for", return_value=None):
             self.assertTrue(games.focus_default())
-        self.assertIs(self.focus_widget(), games.console_chips["SFC"])
+            self.assertIs(self.focus_widget(), games.strip_tiles["SFC"])
+            # Down from the strip, with no games: it stays.
+            self.assertTrue(games._strip_move("down", self.focus_widget()))
+            self.assertIs(self.focus_widget(), games.strip_tiles["SFC"])
         with mock.patch.object(self.win.pages, "grid_for", return_value=None), mock.patch.object(
-            games, "console_chips", {}
+            games, "strip_tiles", {}
         ):
             self.assertTrue(games.focus_default())
-        self.assertIs(self.focus_widget(), games.back_button)
-        games.back_button.emit("clicked")
-        self.pump()
-        self.assertIs(self.visible_page(), self.shell.shelf)
+            self.assertIs(self.focus_widget(), games.sort_chip)
+            self.assertTrue(games.focus_above_grid())
+            self.assertIs(self.focus_widget(), games.sort_chip)
+        # A scope off the strip: Up from the games takes the strip's first tile.
+        with mock.patch.object(self.win, "current_console", FAVORITES_ID):
+            self.assertTrue(games.focus_above_grid())
+        self.assertIs(self.focus_widget(), games.strip_tiles[ALL_CONSOLES_ID])
+        # Left and right are GTK's on the header and the strip.
+        self.assertFalse(games._header_move("left", None))
+        self.assertFalse(games._strip_move("right", None))
 
     def test_attaching_twice_and_detaching_twice_are_harmless(self):
         games = self.shell.library
@@ -380,18 +465,25 @@ class TheGamesPage(BigPictureCase):
 
     def test_the_hints(self):
         games = self.open("SFC")
-        g = dict(self.win.navigation.glyphs(), search="View", select="Menu")
-        self.assertEqual(games.hints(g, self.win.t)[1][1], self.said("big_picture.hints.shelf"))
+        g = dict(self.win.navigation.glyphs(), search="View", select="A (hold)", sort="Menu", triggers="LT/RT")
+        hints = games.hints(g, self.win.t)
+        self.assertEqual(hints[1][1], self.said("big_picture.hints.home"))
+        self.assertEqual(hints[2], ("LT/RT", self.said("big_picture.hints.console")))
         grid = games.grid_hints(g, self.win.t)
         self.assertEqual(grid[0][1], self.said("big_picture.hints.details"))
         self.assertEqual(grid[2][1], self.said("big_picture.hints.options"))
-        self.assertEqual(grid[4], ("Menu", self.said("big_picture.hints.select")))
+        self.assertEqual(grid[3], ("LT/RT", self.said("big_picture.hints.console")))
+        self.assertEqual(grid[4], ("Menu", self.said("big_picture.hints.sort_filter")))
+        self.assertEqual(grid[5], ("A (hold)", self.said("big_picture.hints.select")))
+        self.assertEqual(grid[6][1], self.said("big_picture.hints.home"))
+        # The keyboard has no Sort key: that hint is left out.
+        keys = [label for _glyph, label in games.grid_hints(dict(g, sort=None), self.win.t)]
+        self.assertNotIn(self.said("big_picture.hints.sort_filter"), keys)
 
-    def test_the_achievements_chip(self):
-        # Issue 1026: hidden until the library shows achievements.
+    def test_the_achievements_facet(self):
+        # Issue 1026: offered only while the library shows achievements.
         games = self.open("SFC")
-        chip = games.facet_chips[library_facets.HAS_ACHIEVEMENTS]
-        self.assertFalse(chip.get_visible())
+        self.assertNotIn(library_facets.HAS_ACHIEVEMENTS, games.shown_facets())
         from openemux.core.achievements_cache import Progress
 
         achievements = self.win.achievements
@@ -403,19 +495,16 @@ class TheGamesPage(BigPictureCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         games.sync_facets()
-        self.assertTrue(chip.get_visible())
-        self.assertEqual(
-            chip.get_label(),
-            self.said("big_picture.facet.count", name=self.said("big_picture.facet.has_achievements"), count=1),
-        )
-        # On while achievements go off: the hidden chip lets go of the filter.
+        self.assertIn(library_facets.HAS_ACHIEVEMENTS, games.shown_facets())
+        self.assertEqual(games.facet_counts()[library_facets.HAS_ACHIEVEMENTS], 1)
+        # On while achievements go off: the facet nobody could pick lets go.
         games.toggle_facet(library_facets.HAS_ACHIEVEMENTS)
         self.assertIn(library_facets.HAS_ACHIEVEMENTS, games.active_facets)
         achievements._enabled = False
         games.sync_facets()
-        self.assertFalse(chip.get_visible())
         self.assertNotIn(library_facets.HAS_ACHIEVEMENTS, games.active_facets)
         achievements._enabled = True
+
 
 @needs_display
 class TheSearch(BigPictureCase):

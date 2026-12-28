@@ -123,6 +123,10 @@ class GamesPage(BigPage):
         # the title and its count, Sort and Filter, the view switch, the tasks.
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         top.add_css_class("bp-games-header")
+        # Up and Down between the bar, the header, the strip and the games
+        # are this page's, not the geometry's: Up from a strip tile under
+        # the tab bar's middle would land on a tab (issue 1534).
+        top.pad_move = self._header_move
         self.header = top
         self.back_button = Gtk.Button(label=t("big_picture.games.back_collections"))
         self.back_button.add_css_class("bp-back-link")
@@ -166,6 +170,7 @@ class GamesPage(BigPage):
         # The console strip, between the triggers' names.
         strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
         strip.add_css_class("bp-strip")
+        strip.pad_move = self._strip_move
         self.strip = strip
         self.prev_glyph = glyph_label()
         strip.append(self.prev_glyph)
@@ -336,6 +341,30 @@ class GamesPage(BigPage):
         if in_grid:
             GLib.idle_add(once(self.win.navigation._cmd_focus_grid))
         return True
+
+    def _header_move(self, direction, _focus):
+        """Up from the header: the tab bar. Down: the strip."""
+        if direction == "up":
+            return self.shell.focus_tabs()
+        if direction == "down":
+            return self.focus_above_grid()
+        return False
+
+    def _strip_move(self, direction, _focus):
+        """Up from the strip: the Sort chip. Down: the games."""
+        if direction == "up":
+            return self.sort_chip.grab_focus()
+        if direction == "down":
+            self._focus_games()
+            return True  # no games: the focus stays on the strip
+        return False
+
+    def _focus_games(self):
+        grid = self.win.pages.grid_for(self.win.current_console)
+        if grid is not None and grid.count() > 0:
+            self.win.navigation._cmd_focus_grid()
+            return True
+        return False
 
     def set_glyphs(self, pair):
         """The triggers' names at either end of the strip."""
@@ -573,9 +602,7 @@ class GamesPage(BigPage):
         return self.sort_chip.grab_focus()
 
     def focus_default(self):
-        grid = self.win.pages.grid_for(self.win.current_console)
-        if grid is not None and grid.count() > 0:
-            self.win.navigation._cmd_focus_grid()
+        if self._focus_games():
             return True
         tile = self.strip_tiles.get(self.win.current_console)
         if tile is not None:
