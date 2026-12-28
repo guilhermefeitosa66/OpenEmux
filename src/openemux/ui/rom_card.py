@@ -1168,6 +1168,10 @@ class RomItem(Gtk.Box):
         # shadow hug the cover, not the empty area around it. Never in a row
         # (it has no backdrop): there the thumbnail box is a column shared with
         # every other row, and resizing it per cover would stagger the titles.
+        # Never past the box: art decoded for a larger card (one the grid has
+        # since shrunk, issue 1527) would grow the card and its whole row.
+        if art_size[0] > card_size[0] or art_size[1] > card_size[1]:
+            art_size = fit_in_slot(art_size, card_size)
         self.cover_image.set_content_fit(Gtk.ContentFit.CONTAIN)
         self._size_cover_image(*art_size)
 

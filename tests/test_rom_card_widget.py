@@ -1153,6 +1153,17 @@ class OnASingleConsoleCoverPageTests(_CardCase):
         self.assertEqual(self.card.cover_image.get_content_fit(), Gtk.ContentFit.COVER)
         self.assertEqual(self.card.cover_image.get_size_request(), self.box)
 
+    def test_a_cover_decoded_for_a_larger_card_is_fitted_into_the_box(self):
+        # Issue 1527: art decoded before the grid shrank the cards came in
+        # larger than the box and grew the card's whole row.
+        width, height = self.mismatched()
+        self.apply(width * 3, height * 3)
+        self.assertEqual(self.card.cover_image.get_content_fit(), Gtk.ContentFit.CONTAIN)
+        fitted = self.card.cover_image.get_size_request()
+        self.assertLessEqual(fitted[0], self.box[0])
+        self.assertLessEqual(fitted[1], self.box[1])
+        self.assertTrue(fitted[0] == self.box[0] or fitted[1] == self.box[1])
+
     def test_a_cover_of_another_shape_is_shown_whole(self):
         art = self.mismatched()
         self.apply(*art)

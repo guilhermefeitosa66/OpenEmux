@@ -131,6 +131,10 @@ class _FitCase(BigPictureCase):
         super().setUp()
         RomGrid._fit_viewport = None
         self.addCleanup(setattr, RomGrid, "_fit_viewport", None)
+        RomGrid._fit_cell_metrics = None
+        self.addCleanup(setattr, RomGrid, "_fit_cell_metrics", None)
+        RomGrid._fit_siblings_key = None
+        self.addCleanup(setattr, RomGrid, "_fit_siblings_key", None)
 
     def show(self):
         # Wide enough for several columns of the 200% card whatever display
@@ -233,10 +237,11 @@ class TwoRowsOnScreenTests(_FitCase):
 
     def test_two_rows_fit_in_the_page(self):
         grid = self.open_grid()
-        self.assertTrue(self.pump_until(lambda: grid._refit_source is None and grid._measured_cell_pad is not None))
+        self.assertTrue(self.pump_until(lambda: grid._refit_source is None and grid._cap_source is None
+                                        and RomGrid._fit_cell_metrics))
         self.pump()
-        inset, pad = grid._cell_metrics()
-        rows = grid_module.BIG_PICTURE_ROWS * (grid._row_height() + pad)
+        inset, extra = grid._cell_metrics()
+        rows = grid_module.BIG_PICTURE_ROWS * (grid._card_size[1] + extra)
         self.assertLessEqual(inset + rows, self.scroller_height(grid))
 
     def test_a_short_page_draws_smaller_cards(self):
@@ -273,23 +278,156 @@ class TwoRowsOnScreenTests(_FitCase):
         with mock.patch.object(scroller, "get_height", return_value=0):
             self.assertIsNone(grid._max_fit_card_width())
 
-    def test_the_inset_is_read_only_at_the_top(self):
+    def test_the_cells_are_measured_once_and_shared(self):
         grid = self.open_grid()
         grid._cell_metrics()
-        measured = grid._measured_inset
-        self.assertIsNotNone(measured)
+        key = (grid.get_root().get_height(), grid.view_mode)
+        shared = RomGrid._fit_cell_metrics
+        self.assertIn(key, shared)
+        # Measured: no card is looked at again for the same height and view.
+        with mock.patch.object(grid, "_measure_cells") as measure:
+            self.assertEqual(grid._cell_metrics(), (grid._margin + shared[key][0], shared[key][1]))
+        measure.assert_not_called()
+
+    def test_a_grid_with_nothing_to_measure_uses_the_shared_values_or_the_probe(self):
+        grid = self.open_grid()
+        RomGrid._fit_cell_metrics = None
+        grid._measured_for = None
+        probe = grid._card_extra()
+        height = grid.get_root().get_height()
+        with mock.patch.object(grid, "_measure_cells", return_value=None):
+            self.assertEqual(grid._cell_metrics(), (grid._margin + grid._spacing, probe))
+            RomGrid._fit_cell_metrics = {(height, grid.view_mode): (7, 3)}
+            self.assertEqual(grid._cell_metrics(), (grid._margin + 7, 3))
+            # Another window height or another view: measured again, the
+            # guess until then.
+            RomGrid._fit_cell_metrics = {(1, grid.view_mode): (7, 3), (height, "other"): (7, 3)}
+            self.assertEqual(grid._cell_metrics(), (grid._margin + grid._spacing, probe))
+
+    def test_each_grid_s_measure_joins_the_shared_one(self):
+        grid = self.open_grid()
+        key = (0, grid.view_mode)
+        with mock.patch.object(grid, "get_root", return_value=None), \
+                mock.patch.object(grid, "_schedule_siblings") as siblings:
+            # A new measure keeps the other views at this height, drops the rest.
+            RomGrid._fit_cell_metrics = {(0, "other"): (7, 3), (1, "other"): (7, 3)}
+            grid._measured_for = None
+            with mock.patch.object(grid, "_measure_cells", return_value=(5, 2)):
+                self.assertEqual(grid._cell_metrics(), (grid._margin + 5, 2))
+            self.assertEqual(RomGrid._fit_cell_metrics, {(0, "other"): (7, 3), key: (5, 2)})
+            self.assertEqual(siblings.call_count, 1)
+            # Measured: not again for the same height and view.
+            with mock.patch.object(grid, "_measure_cells") as measure:
+                grid._cell_metrics()
+            measure.assert_not_called()
+            # Another grid's measure: the least inset, the most extra.
+            grid._measured_for = None
+            with mock.patch.object(grid, "_measure_cells", return_value=(9, 6)):
+                self.assertEqual(grid._cell_metrics(), (grid._margin + 5, 6))
+            self.assertEqual(siblings.call_count, 2)
+            # The same as shared: the other groups are left alone.
+            grid._measured_for = None
+            with mock.patch.object(grid, "_measure_cells", return_value=(5, 6)):
+                grid._cell_metrics()
+            self.assertEqual(siblings.call_count, 2)
+
+    def test_the_probe_s_extra_is_read_once_per_card_size(self):
+        grid = self.open_grid()
+        grid._card_extra_for = None
+        extra = grid._card_extra()
+        self.assertEqual(grid._card_extra_for, (grid._card_size, extra))
+        with mock.patch.object(grid, "_probe_card") as probe_card:
+            self.assertEqual(grid._card_extra(), extra)
+        probe_card.assert_not_called()
+
+    def test_a_grid_that_cannot_measure_yet_lays_itself_out_again_a_few_times(self):
+        grid = self.open_grid()
+        RomGrid._fit_cell_metrics = None
+        grid._measure_attempts = 0
+        with mock.patch.object(grid, "_measure_cells", return_value=None), \
+                mock.patch.object(grid_module.GLib, "timeout_add", return_value=9) as timeout:
+            grid._cell_metrics()
+            grid._cell_metrics()  # one waiting already
+            self.assertEqual(timeout.call_count, 1)
+            self.assertEqual(timeout.call_args[0][0], REFIT_DELAY_MS)
+            grid._measure_source = None
+            grid._measure_attempts = RomGrid.MEASURE_ATTEMPTS
+            grid._cell_metrics()  # out of tries
+            self.assertEqual(timeout.call_count, 1)
+        with mock.patch.object(grid, "queue_resize") as resize:
+            grid._measure_source = 9
+            self.assertEqual(grid._run_measure(), GLib.SOURCE_REMOVE)
+            self.assertIsNone(grid._measure_source)
+            resize.assert_called_once()
+            grid._torn_down = True
+            grid._run_measure()
+            resize.assert_called_once()
+            grid._torn_down = False
+
+    def test_tearing_down_cancels_a_waiting_measure(self):
+        grid = self.open_grid()
+        source = GLib.timeout_add(60_000, lambda: False)
+        grid._measure_source = source
+        with mock.patch.object(grid_module.GLib, "source_remove") as remove:
+            grid.teardown()
+        remove.assert_any_call(source)
+        GLib.source_remove(source)
+        self.assertIsNone(grid._measure_source)
+
+    def test_a_new_page_height_lays_the_grid_out_again(self):
+        grid = self.open_grid()
+        scroller = grid.get_ancestor(Gtk.ScrolledWindow)
+        adjustment = scroller.get_vadjustment()
+        self.assertIs(grid._watched_adjustment, adjustment)
+        handler = grid._page_height_handler
+        grid._watch_page_height(scroller)  # the same one: not connected twice
+        self.assertEqual(grid._page_height_handler, handler)
+        with mock.patch.object(grid, "_schedule_measure_relayout") as relayout:
+            adjustment.set_page_size(adjustment.get_page_size() + 1)
+        relayout.assert_called()
+        grid._watch_page_height(None)
+        self.assertIsNone(grid._watched_adjustment)
+        grid._watch_page_height(scroller)
+        self.assertIs(grid._watched_adjustment, adjustment)
+
+    def test_a_cap_that_changes_lays_out_this_grid_and_its_page_again(self):
+        grid = self.open_grid()
+        scroller = grid.get_ancestor(Gtk.ScrolledWindow)
+        grid._max_fit_card_width()
+        with mock.patch.object(scroller, "get_height", return_value=self.scroller_height(grid) // 2), \
+                mock.patch.object(grid_module.GLib, "idle_add", return_value=11) as idle:
+            grid._max_fit_card_width()
+            grid._schedule_measure_relayout()  # one waiting already
+        idle.assert_called_once()
+        with mock.patch.object(grid, "queue_resize") as resize, \
+                mock.patch.object(grid, "_schedule_siblings") as siblings:
+            self.assertEqual(grid._run_cap_relayout(), GLib.SOURCE_REMOVE)
+            self.assertIsNone(grid._cap_source)
+            resize.assert_called_once()
+            siblings.assert_called_once()
+            grid._torn_down = True
+            grid._run_cap_relayout()
+            resize.assert_called_once()
+            grid._torn_down = False
+
+    def test_tearing_down_cancels_a_waiting_relayout_and_the_watch(self):
+        grid = self.open_grid()
+        source = GLib.timeout_add(60_000, lambda: False)
+        grid._cap_source = source
+        with mock.patch.object(grid_module.GLib, "source_remove") as remove:
+            grid.teardown()
+        remove.assert_any_call(source)
+        GLib.source_remove(source)
+        self.assertIsNone(grid._cap_source)
+        self.assertIsNone(grid._watched_adjustment)
+
+    def test_the_cells_are_read_only_at_the_top(self):
+        grid = self.open_grid()
+        self.assertIsNotNone(grid._measure_cells())
         vadjustment = mock.Mock()
         vadjustment.get_value.return_value = 300
-        grid._measured_inset = 99
         with mock.patch.object(grid, "get_vadjustment", return_value=vadjustment):
-            inset, _pad = grid._cell_metrics()
-        self.assertEqual(inset, grid._margin + 99)
-        grid._measured_inset = None
-        with mock.patch.object(grid, "get_vadjustment", return_value=vadjustment), \
-                mock.patch.object(grid, "_bound", {}):
-            inset, pad = grid._cell_metrics()
-        self.assertEqual(inset, grid._margin + grid._spacing)
-        grid._measured_inset = measured
+            self.assertIsNone(grid._measure_cells())
 
     def test_a_card_not_in_a_cell_is_skipped(self):
         grid = self.open_grid()
@@ -297,18 +435,21 @@ class TwoRowsOnScreenTests(_FitCase):
         loose.get_parent.return_value = None
         unsized = mock.Mock()
         unsized.get_parent.return_value.get_height.return_value = 0
-        grid._measured_cell_pad = None
-        grid._measured_inset = None
-        with mock.patch.object(grid, "_bound", {"a": loose, "b": unsized}):
-            self.assertEqual(grid._cell_metrics(), (grid._margin + grid._spacing, 0))
+        empty = mock.Mock()
+        empty.get_height.return_value = 0
+        empty.get_parent.return_value.get_height.return_value = 50
         unplaced = mock.Mock()
         unplaced.get_height.return_value = 10
+        unplaced.card_size = grid._card_size
         unplaced.get_parent.return_value.get_height.return_value = 50
         unplaced.get_parent.return_value.compute_bounds.return_value = (False, None)
-        with mock.patch.object(grid, "_bound", {"c": unplaced}):
-            _inset, pad = grid._cell_metrics()
-        self.assertEqual(pad, max(0, 40 - 2 * grid._card_margin))
-        self.assertIsNone(grid._measured_inset)
+        stale = mock.Mock()  # still at an old size
+        stale.get_height.return_value = 10
+        stale.card_size = (1, 1)
+        stale.get_parent.return_value.get_height.return_value = 50
+        cards = {"a": loose, "b": unsized, "c": unplaced, "d": empty, "e": stale}
+        with mock.patch.object(grid, "_bound", cards):
+            self.assertIsNone(grid._measure_cells())
 
     def test_all_counts_each_group_s_heading(self):
         self.show()
@@ -377,6 +518,9 @@ class FitColumnsTests(_FitCase):
 
     def test_the_sleeping_groups_wait_for_the_width_to_settle(self):
         grid = self.open_grid()
+        if grid._siblings_source is not None:  # one the layout left waiting
+            GLib.source_remove(grid._siblings_source)
+            grid._siblings_source = None
         grid._refitted = True
         with mock.patch.object(grid_module.GLib, "timeout_add", side_effect=[5, 6]) as timeout, \
                 mock.patch.object(grid_module.GLib, "source_remove") as remove:
@@ -606,7 +750,8 @@ class AllGamesTests(_FitCase):
         # The sections below the window sleep until scrolled to: they are
         # sized when the page measures them, so they wake at their size.
         self.assertTrue(self.pump_until(
-            lambda: all(g.get_width() > 0 and g._refit_source is None for g in grids)
+            lambda: all(g.get_width() > 0 and g._refit_source is None and g._siblings_source is None
+                        and g._cap_source is None and g._measure_source is None for g in grids)
             and any(g._column_state is not None for g in grids)
         ))
         self.pump()
