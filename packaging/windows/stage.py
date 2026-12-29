@@ -11,8 +11,9 @@ Layout::
       OpenEmux.exe                  the launcher (built separately, by build.sh)
       bin/  lib/  share/  etc/      the relocated MSYS2 prefix
       src/openemux/                 the app
-      vendors/RetroArch-Win64/      the bundled RetroArch
-      LICENSE  THIRD_PARTY_NOTICES.md  README.md
+      vendors/RetroArch-Win64/      the bundled RetroArch, with its COPYING
+                                    and README-OpenEmux.txt
+      LICENSE  LICENSES.txt  THIRD_PARTY_NOTICES.md  README.md
 
 The layout deliberately mirrors a source checkout rather than the ``lib/openemux
 + retroarch/`` sketch in issue #118: ``core/platform.py`` resolves the bundled
@@ -24,10 +25,12 @@ only to the installer, that nothing else exercises.
 """
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -309,9 +312,10 @@ def copy_retroarch(bundle):
     # RetroArch's own config reads it as a directory that exists.
     (target / "cores").mkdir(parents=True, exist_ok=True)
 
-    # RetroArch is GPLv3 and is redistributed here unmodified. Its own licence
-    # text must travel with the binary; THIRD_PARTY_NOTICES.md carries the
-    # matching source offer.
+    # RetroArch is GPLv3, redistributed here as OpenEmux's own build of it (the
+    # manifest's version says which). Its licence text must travel with the
+    # binary; README-OpenEmux.txt (copy_documents) and THIRD_PARTY_NOTICES.md
+    # carry the matching source offer.
     #
     # The upstream archive does not contain it. It ships assets/COPYING, which
     # is CC-BY-4.0 and covers the *assets*, and nothing at the top level -- so
@@ -336,9 +340,83 @@ def copy_retroarch(bundle):
         shutil.copy2(vendored, target / "COPYING")
 
 
+#: The suffix that marks a RetroArch built by OpenEmux from its fork
+#: (``1.22.2-openemux.1``). The app tells the builds apart by the same marker in
+#: ``retroarch --version`` (issue 1556).
+OPENEMUX_BUILD_MARKER = "-openemux."
+
+#: Beside COPYING in the bundled RetroArch: what this build is and where its
+#: source is, which GPLv3 asks to travel with the binary.
+RETROARCH_NOTICE = "README-OpenEmux.txt"
+
+#: What the installer's licence page shows: OpenEmux's own licence, then the
+#: bundled RetroArch's. The portable zip carries the same file.
+LICENSES = "LICENSES.txt"
+
+
+def retroarch_entry(manifest_path=None):
+    """The ``win64`` entry of ``vendors/manifest.json``: the RetroArch staged."""
+    path = manifest_path or REPO / "vendors" / "manifest.json"
+    return json.loads(path.read_text(encoding="utf-8"))["artifacts"]["win64"]
+
+
+def retroarch_notice(entry):
+    """The text of README-OpenEmux.txt, from the manifest entry.
+
+    Written from the manifest rather than kept as a file, so the version and the
+    source it names are always the ones of the RetroArch actually staged.
+    """
+    version = entry["version"]
+    if OPENEMUX_BUILD_MARKER in version:
+        upstream = version.split(OPENEMUX_BUILD_MARKER)[0]
+        title = f"RetroArch {upstream} with OpenEmux patches ({version})"
+        about = (
+            f"This folder holds RetroArch {upstream} with a small, frontend-only "
+            "patch set from the OpenEmux project, built by OpenEmux from its "
+            "public fork of RetroArch. It is not an official libretro build: "
+            "report problems with it to OpenEmux, not to libretro."
+        )
+    else:
+        title = f"RetroArch {version}"
+        about = (
+            f"This folder holds libretro's own RetroArch {version} build for "
+            "Windows, unmodified."
+        )
+    paragraphs = [
+        textwrap.fill(text, width=76)
+        for text in (
+            about,
+            f"Licence: {entry['license']}. The full text is in COPYING, in "
+            "this folder (vendors\\RetroArch-Win64\\COPYING).",
+        )
+    ]
+    # Each URL on a line of its own, whole: wrapped, it stops being a link.
+    paragraphs.append(f"Corresponding source:\n{entry['source']}")
+    if entry.get("build_recipe"):
+        paragraphs.append(f"Build recipe:\n{entry['build_recipe']}")
+    body = "\n\n".join(paragraphs)
+    return f"{title}\n{'=' * len(title)}\n\n{body}\n"
+
+
+def write_retroarch_notices(bundle, entry):
+    """README-OpenEmux.txt beside RetroArch's COPYING, and LICENSES.txt."""
+    notice = retroarch_notice(entry)
+    (bundle / "vendors" / "RetroArch-Win64" / RETROARCH_NOTICE).write_text(
+        notice, encoding="utf-8"
+    )
+    licence = (REPO / "LICENSE").read_text(encoding="utf-8").rstrip("\n")
+    heading = "Bundled RetroArch"
+    (bundle / LICENSES).write_text(
+        f"OpenEmux\n========\n\n{licence}\n\n\n{heading}\n{'-' * len(heading)}\n\n"
+        f"OpenEmux ships RetroArch beside it, as a separate program.\n\n{notice}",
+        encoding="utf-8",
+    )
+
+
 def copy_documents(bundle):
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md"):
         shutil.copy2(REPO / name, bundle / name)
+    write_retroarch_notices(bundle, retroarch_entry())
 
 
 def directory_size(path):

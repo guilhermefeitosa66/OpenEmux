@@ -653,7 +653,7 @@ none of them is Wine:
   into an otherwise self-contained Debian image.)
 
 ```bash
-make windows            # fetches vendors/RetroArch-Win64 (~193 MiB) the first time
+make windows            # fetches vendors/RetroArch-Win64 (~202 MiB, RetroArch 1.22.2 with OpenEmux patches) the first time
 # -> dist/OpenEmux-<version>-windows-x86_64.zip
 # -> dist/OpenEmux-<version>-setup.exe
 ```

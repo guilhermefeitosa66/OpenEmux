@@ -36,15 +36,37 @@ The pictures of every ready-made theme are OpenEmux's own (see
 - **Copyright:** The RetroArch / libretro team and contributors
 - **Source:** https://github.com/libretro/RetroArch
 - **How OpenEmux uses it:** invoked as a separate process. The official,
-  unmodified RetroArch build may be vendored (`vendors/`) and bundled into the
-  OpenEmux packages for convenience. On Linux that is the contents of
+  unmodified RetroArch build, or OpenEmux's own build of it (below), may be
+  vendored (`vendors/`) and bundled into the OpenEmux packages for convenience. On Linux that is the contents of
   libretro's own AppImage, unwrapped into the portable directory it already
   was — the same bytes, shipped without the image around them, so no FUSE is
   needed to run it (issue #328).
 - **Obligation when redistributing:** the GPLv3 terms apply to the RetroArch
-  binary. Because it is redistributed **unmodified**, pointing to the upstream
+  binary. Where it is redistributed **unmodified**, pointing to the upstream
   corresponding source above satisfies the source-availability requirement.
   The GPLv3 license text ships with RetroArch itself.
+
+### RetroArch 1.22.2 with OpenEmux patches
+
+Some packages ship **RetroArch 1.22.2 with OpenEmux patches** instead: OpenEmux's
+own build of RetroArch from its public fork,
+https://github.com/guilhermefeitosa66/openemux-retroarch (issue 1556). The fork
+is upstream's `v1.22.2` tag plus a small, frontend-only patch set (a viewport
+reserve for the in-game control bar, an overlay key buffer fix and the version
+marker `1.22.2-openemux.N`), listed in its `CHANGES-openemux.md` and marked in
+the header of every file it modifies. It is still a separate program, run at
+arm's length; none of its code is in this repository.
+
+- **License:** GPL-3.0-or-later, like upstream. Every package that carries it
+  ships RetroArch's licence text beside it.
+- **Corresponding source:** the fork's tag named by the `version` in
+  [`vendors/manifest.json`](vendors/manifest.json) (`source`), together with the
+  platform's build workflow in the fork (`build_recipe`).
+- **Which packages carry it:** Windows x86_64 (the installer and the portable
+  zip, issue 1559). The other platforms ship the unmodified build until their
+  part of issue 1556 lands.
+- It is not an official libretro build: problems with it go to OpenEmux, not
+  to libretro.
 
 ## libretro API
 
@@ -212,13 +234,18 @@ links none of them statically.
 
 ### RetroArch (bundled, Windows only)
 
-The Windows artifacts ship the official, unmodified RetroArch Windows x86_64
-build so that OpenEmux works without a separate install. This is a
-redistribution of a GPLv3 binary and carries the obligations in the RetroArch
-section above: the version is pinned in
+The Windows artifacts ship **RetroArch 1.22.2 with OpenEmux patches** (see
+above) so that OpenEmux works without a separate install: libretro's own
+`RetroArch.7z` tree for Windows x86_64, unchanged, with `retroarch.exe` replaced
+by the one the fork's `openemux-windows.yml` workflow builds, in libretro's own
+cross-compilation image and checked against the official exe (the same DLLs,
+the same features). This is a redistribution of a GPLv3 binary and carries the
+obligations above: the build is pinned in
 [`vendors/manifest.json`](vendors/manifest.json), RetroArch's own licence text
-ships beside the executable inside the bundle, and the corresponding source is
-the upstream tag at https://github.com/libretro/RetroArch.
+ships beside the executable inside the bundle as `COPYING`, and
+`README-OpenEmux.txt` beside it says which build it is and where its source is.
+The installer's licence page (`LICENSES.txt`) shows OpenEmux's licence followed
+by that notice.
 
 That licence text does not come from the archive. The upstream `RetroArch.7z`
 contains no `COPYING` of its own -- only `assets/COPYING`, which is CC-BY-4.0

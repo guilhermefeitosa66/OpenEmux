@@ -129,13 +129,17 @@ test -f "$BUNDLE/vendors/RetroArch-Win64/retroarch.exe"
 test -d "$BUNDLE/vendors/RetroArch-Win64/cores"
 test -f "$BUNDLE/LICENSE"
 test -f "$BUNDLE/THIRD_PARTY_NOTICES.md"
-# RetroArch is GPLv3 and redistributed unmodified; its licence must ship beside
-# the binary. stage.py fails earlier if it cannot find one -- this is the last
+# RetroArch is GPLv3 and redistributed (OpenEmux's build of it); its licence
+# must ship beside the binary. stage.py fails earlier if it cannot find one -- this is the last
 # gate. One exact name, not a glob over two: `ls COPYING* LICENSE*` fails as a
 # whole when either pattern matches nothing, so it reported a missing licence
 # for a bundle that had one. stage.py writes it as COPYING whatever it was
 # called upstream, precisely so this can be a plain test.
 test -f "$BUNDLE/vendors/RetroArch-Win64/COPYING"
+# Which RetroArch build it is and where its source is (GPLv3 section 6), and
+# the installer's licence page, which shows both licences. stage.py writes them.
+test -f "$BUNDLE/vendors/RetroArch-Win64/README-OpenEmux.txt"
+test -f "$BUNDLE/LICENSES.txt"
 # The four Qt5 DLLs are named in retroarch.exe's PE import table, so Windows
 # resolves them before the process starts. They look like dead weight -- the
 # WIMP desktop menu they exist for is switched off at launch (issue #367), and

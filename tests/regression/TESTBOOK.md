@@ -8827,9 +8827,43 @@ Windows paths. Anything needing a real Windows desktop is `MANUAL`.
 - **Preconditions:** RT-194 has run.
 - **Steps:**
   1. Look for RetroArch's own licence text beside `retroarch.exe`.
-- **Expected:** Present. RetroArch is GPLv3 and redistributed unmodified, so its licence must ship
-  with it; `THIRD_PARTY_NOTICES.md` carries the matching source offer.
+- **Expected:** Present. RetroArch is GPLv3 and redistributed (as OpenEmux's build of it, RT-3070),
+  so its licence must ship with it; `THIRD_PARTY_NOTICES.md` carries the matching source offer.
 - **Check:** `ls build/win/OpenEmux/vendors/RetroArch-Win64/COPYING* build/win/OpenEmux/vendors/RetroArch-Win64/LICENSE* 2>/dev/null | grep -q .`
+
+### RT-3070 — The Windows bundle says which RetroArch it carries and where its source is
+- **Area:** Packaging (Windows)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-194 has run.
+- **Steps:**
+  1. Read `README-OpenEmux.txt` beside the bundled `retroarch.exe`.
+  2. Read `LICENSES.txt` at the top of the bundle: it is the installer's licence page, and the
+     portable zip carries it too.
+- **Expected:** The notice names "RetroArch 1.22.2 with OpenEmux patches (1.22.2-openemux.1)",
+  says it is not an official libretro build, points at `COPYING` and gives the fork's tag as the
+  corresponding source and its `openemux-windows.yml` as the build recipe. `LICENSES.txt` is
+  OpenEmux's MIT licence followed by that same notice (issue 1559).
+- **Check:** `grep -q 'with OpenEmux patches (1.22.2-openemux.' build/win/OpenEmux/vendors/RetroArch-Win64/README-OpenEmux.txt && grep -q 'openemux-retroarch/tree/v1.22.2-openemux.' build/win/OpenEmux/vendors/RetroArch-Win64/README-OpenEmux.txt && grep -q 'MIT License' build/win/OpenEmux/LICENSES.txt && grep -q 'Bundled RetroArch' build/win/OpenEmux/LICENSES.txt`
+
+### RT-3071 — On Windows, games run on OpenEmux's RetroArch build
+- **Area:** Packaging (Windows)
+- **Mode:** MANUAL
+- **Preconditions:** A Windows 10 or 11 x64 machine; the installer and the portable zip from
+  `make windows` (or the release); a game of your own for any console; a gamepad.
+- **Steps:**
+  1. Run the installer: the licence page shows OpenEmux's licence, then "Bundled RetroArch" naming
+     "RetroArch 1.22.2 with OpenEmux patches".
+  2. Start OpenEmux, finish the first boot and start a game.
+  3. Open RetroArch's log of that launch (`runtime\retroarch_<console>_<time>.log` in OpenEmux's data folder) and look
+     for the version line.
+  4. Play a few seconds with the gamepad.
+  5. Set RetroArch's video driver to "d3d11" (RetroArch menu, Settings > Drivers > Video), restart
+     the game; then the same with "glcore".
+  6. Unzip the portable zip elsewhere and repeat steps 2 and 3 from there.
+- **Expected:** The log says `1.22.2-openemux.1`. The game runs and the gamepad drives it, on d3d11
+  and on glcore alike, from the installer and from the portable zip. The bundled
+  `vendors\RetroArch-Win64` folder holds `COPYING` and `README-OpenEmux.txt`.
+- **Check:** `MANUAL`
 
 ### RT-198 — The MSYS2 runtime is pinned, not resolved at build time
 - **Area:** Packaging (Windows)

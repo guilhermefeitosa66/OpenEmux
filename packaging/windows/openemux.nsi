@@ -60,7 +60,9 @@ VIAddVersionKey "LegalCopyright" "MIT Licensed. See LICENSE."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\OpenEmux.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Start OpenEmux"
 
-!insertmacro MUI_PAGE_LICENSE "${BUNDLE_DIR}\LICENSE"
+; LICENSES.txt is OpenEmux's MIT licence followed by the bundled RetroArch's
+; notice (which build, GPLv3, where its source is), written by stage.py.
+!insertmacro MUI_PAGE_LICENSE "${BUNDLE_DIR}\LICENSES.txt"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH

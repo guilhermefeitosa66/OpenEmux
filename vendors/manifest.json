@@ -25,19 +25,29 @@
   "manifest_version": 1,
   "artifacts": {
     "win64": {
-      "description": "RetroArch portable build for Windows x86_64",
+      "description": "RetroArch 1.22.2 with OpenEmux patches, portable build for Windows x86_64",
       "kind": "archive-7z",
-      "version": "1.22.2",
-      "released": "2025-11-17",
-      "url": "https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/RetroArch.7z",
-      "size": 202509078,
-      "sha256": "b2139b1d0f9d4526dc6b5ce23cbb3efdc766096fa6f2c3df016818b486ac6372",
-      "tree_sha256": "18771b36285ddc0e4762d8dce91ab3af66aa7458737895cd345d6c592f4fa667",
+      "version": "1.22.2-openemux.1",
+      "released": "2026-12-29",
+      "url": "https://github.com/guilhermefeitosa66/openemux-retroarch/releases/download/v1.22.2-openemux.1/RetroArch-Win64-openemux.7z",
+      "size": 211608353,
+      "sha256": "08cdaa6519dacb6ad9477b4e47cf2283bf3acd57670e201754e1dce884fe9ae9",
+      "tree_sha256": "62de7140f73cbd6baa67cae31fcbd48a5d00b1384e2a680800d11938bc9d2316",
       "dest": "vendors/RetroArch-Win64",
       "entrypoint": "retroarch.exe",
       "committed": false,
       "license": "GPL-3.0-or-later",
-      "source": "https://github.com/libretro/RetroArch"
+      "source": "https://github.com/guilhermefeitosa66/openemux-retroarch/tree/v1.22.2-openemux.1",
+      "build_recipe": "https://github.com/guilhermefeitosa66/openemux-retroarch/blob/openemux-1.22/.github/workflows/openemux-windows.yml",
+      "_note": [
+        "OpenEmux's own build (issue 1559): libretro's stable/1.22.2 RetroArch.7z",
+        "for Windows x86_64, every file unchanged except retroarch.exe, which the",
+        "fork's openemux-windows.yml cross-builds from the tag in libretro's own MXE",
+        "image and checks against the buildbot exe (the same imported DLLs and",
+        "--features) before repacking the tree. Corresponding source: the tag",
+        "(source) plus that workflow (build_recipe). The sha256 is the one the",
+        "workflow published beside the asset, not trust on first use."
+      ]
     },
     "linux-x86_64": {
       "description": "RetroArch portable build for Linux x86_64",
