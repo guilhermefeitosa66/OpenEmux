@@ -23478,7 +23478,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
   name, "N games").
 - **Check:** the screenshot shows the headers.
 
-### RT-1188 — A on a game opens its details page: the art, Play, the states, the per-game rows
+### RT-1188 — A on a game opens its details card: the art, Play, the states, the per-game rows
 - **Area:** Navigation
 - **Mode:** AUTO-UI
 - **Preconditions:** RT-1183 done, the synthetic library; run the app with
@@ -23486,16 +23486,16 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Steps:**
   1. Press A on a game; `make devbox-shot OUT=$SCRATCH/bp-details.png`.
   2. Press X; press B.
-- **Expected:** 1: a page of its own over the whole content area (issue 975): "‹ Back to the
-  list" on the left with the star and share buttons across from it; below, on the left, the art
-  large with "Search artwork…" under it; on the right, the title with a pencil, "Console · Core ·
-  never played", a purple "Play" (focused), "Save states" with "None yet. Save from the in-game
+- **Expected:** 1: a card over a dimmed image of the games (issue 1535, RT-3036): on the left
+  the art large with "Search artwork…" under it; on the right, the console's icon and name in
+  capitals, the title with a pencil, "Console · Core · never played", a purple "Play" (focused)
+  with the round star and "⋯" beside it, "Save states" with "None yet. Save from the in-game
   menu.", the Core and Shader rows with a "DEFAULT" tag and the file's path. The hints read Play ·
-  Favorite · Share · Back. 2: X fills the star (the game is a favorite); B goes back to the games
-  with the focus on that game (RT-1218).
+  Close · Favorite · Options · Previous / next game. 2: X fills the star (the game is a favorite);
+  B goes back to the games with the focus on that game (RT-1218).
 - **Check:** the screenshot; `tests/test_bigpicture_games.py`
   (`test_a_opens_the_details_page_and_b_comes_back_to_the_game`), `tests/test_bigpicture_details.py`
-  (`test_the_art_and_the_facts_sit_side_by_side`, `test_the_back_link_goes_back_to_the_list`).
+  (`test_the_art_and_the_facts_sit_side_by_side`, `test_the_card_stands_over_a_still_of_the_games`).
 
 ### RT-1189 — Y on a game opens its options; Menu selects several
 - **Area:** Navigation
@@ -23742,10 +23742,10 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Steps:**
   1. Walk the D-pad down until the grid scrolls; note the focused game; press A.
   2. Press B (Escape on the keyboard).
-  3. Press A again, press RB twice, then click "‹ Back to the list".
-- **Expected:** 1: the game's details page opens. 2: the games are back, scrolled as they were,
-  the same game focused. 3: the details page walked two games further; back on the list, the
-  focus is on the game the page showed last, scrolled into view.
+  3. Press A again, press RB twice, then press B.
+- **Expected:** 1: the game's details card opens. 2: the games are back, scrolled as they were,
+  the same game focused. 3: the card walked two games further; back on the list, the
+  focus is on the game the card showed last, scrolled into view.
 - **Check:** `make devbox-shot` before step 1 and after step 2 show the same rows;
   `tests/test_bigpicture_games.py` (`test_a_opens_the_details_page_and_b_comes_back_to_the_game`,
   `test_the_returned_game_survives_every_focus_pass`), `tests/test_grid_group.py`
@@ -27988,25 +27988,24 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `test_play_together_opens_host_and_join`, `test_play_together_asks_first_about_an_unsaved_edit`);
   the busy rule is `tests/test_netplay_ui.py` (`test_busy_brings_the_open_dialog_back_or_says_so`).
 
-### RT-2433 — Big Picture: "Play together" on a game's page, chosen with the pad
+### RT-2433 — Big Picture: "Play together" on a game's card, chosen with the pad
 - **Area:** Playing together
 - **Mode:** AUTO-SUITE
-- **Preconditions:** Big Picture on; a Super Nintendo game's page open.
+- **Preconditions:** Big Picture on; a Super Nintendo game's details card open.
 - **Steps:**
-  1. Look at the line with "Play"; with the focus on "Play", press Right, then Left, then Right again.
+  1. Walk down from "Play" past the save states to the first row.
   2. Press A on "Play together".
   3. Press B. Open it again and click "‹ Back to game details" at the top-left.
-  4. Open it again and pick "Host a game"; then, from the page again, "Join someone's game".
-- **Expected:** 1: "Play together" is a button with a two-people icon beside "Play", on the same
-  line; "Play" stays first, in the accent color, and "Play together" is the plain secondary button;
-  Right and Left move the focus between the two. 2: a "Play together" page with "‹ Back to the
+  4. Open it again and pick "Host a game"; then, from the card again, "Join someone's game".
+- **Expected:** 1: "Play together" is the first row under the save states (issue 1535; before, a
+  button beside "Play"). 2: a "Play together" page with "‹ Back to the
   game" at the top-left, the line "Two players on the same network, each with this same game." and
   two rows, "Host a game" and "Join someone's game", each with its line. 3: both times back on the
-  game's page, nothing started. 4: hosting and joining start as from the context menu. On a console
-  that does not play together, the button is not there and "Play" keeps its place.
+  game's card, nothing started. 4: hosting and joining start as from the context menu. On a console
+  that does not play together, the row is not there.
 - **Check:** suite files `tests/test_bigpicture_details.py`
   (`test_play_together_follows_the_context_menus_rule`,
-  `test_play_together_sits_beside_play_as_its_secondary_button`,
+  `test_a_hidden_control_hands_the_focus_back_to_continue`,
   `test_play_together_chooses_host_or_join`) and `tests/test_bigpicture_chooser.py`
   (`test_the_back_link_only_when_asked_and_it_does_what_b_does`).
 
@@ -33874,3 +33873,80 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 - **Check:** `tests/test_bigpicture_games.py` (`test_up_from_the_chips_reaches_the_header_row`,
   `test_the_filter_chips_count_and_filter`), `tests/test_bigpicture_shell.py`
   (`test_up_from_the_top_row_reaches_the_view_switch`).
+
+## Big Picture — Game details as a card (issue 1535)
+
+### RT-3036 — The details card stands over a dimmed still of the games, in the console's colour
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox at 1920×1080, the synthetic library, Big Picture on a console's games.
+- **Steps:**
+  1. Press A on a game; `make devbox-shot OUT=$SCRATCH/bp-card.png`.
+  2. Press RB on a game whose neighbour is of the same console, then open a game of another
+     console (from "All games") and take another screenshot.
+- **Expected:** 1: the card is centred, about three quarters of the width and most of the height,
+  rounded, in the surface colour; around it the games page shows dimmed, still (it does not move
+  or follow the focus). A thin stripe in the console's colour (the Shelf card's colour) runs along
+  the card's top. "Continue" (or "Play") is focused. 2: the stripe and the console's icon and name
+  over the title follow the console of the game shown; the dimmed games behind stay the same.
+- **Check:** the screenshots; `tests/test_bigpicture_details.py`
+  (`test_the_card_stands_over_a_still_of_the_games`,
+  `test_the_card_names_its_console_and_wears_its_colour`,
+  `test_the_card_takes_its_share_of_the_page`).
+
+### RT-3037 — Continue, Restart, the star and "⋯" in one row
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the card open on a game with an automatic save state (played once with
+  "Resume where I left off" on), then on a game never played.
+- **Steps:**
+  1. Look at the row under the meta line; press Right three times, then Left three times.
+  2. Press A on "Restart"; quit the game.
+  3. Press A on the star; press X.
+  4. Press A on "⋯"; press B; press Y.
+  5. Open the never-played game's card.
+- **Expected:** 1: "Continue" (purple), "Restart", a round star and a round "⋯", in that order;
+  Right and Left walk them; the A hint reads "Continue" on Continue and "Confirm" on the others.
+  2: the game starts from the beginning, not from its automatic state. 3: the star fills; X empties
+  it again. 4: both open the game's options sheet ("Share nearby", "Send saves nearby", "Rename…",
+  "Artwork", "Core", "Playlists", "Remove from library"); B comes back to the card. 5: "Play" and no "Restart".
+- **Check:** `tests/test_bigpicture_details.py`
+  (`test_the_button_row_is_continue_restart_star_and_options`,
+  `test_play_continue_and_restart_follow_the_automatic_state`, `test_the_star_x_and_y`,
+  `test_the_hints_follow_the_focus`).
+
+### RT-3038 — Every row of the old page is in the card's scrolling column
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the card open on a Super Nintendo game with two save states; the devbox at
+  1280×720 (`make devbox-res RES=1280x720`).
+- **Steps:**
+  1. From "Continue", walk down with the D-pad to the last row, then back up.
+  2. Press A on "Core", pick a core; press A on "Playlists" and press B.
+  3. Press A on a save state.
+- **Expected:** 1: the right column scrolls while the art on the left stays; in order: the save
+  states, starting points (if any), Play together, Status, Core, Shader, Graphics (on a 3D
+  console), Cartridge color, Playlists, Save history, the Steam rows (when Steam is installed),
+  Hide and the file's path; nothing is clipped; Up comes back to the buttons. 2: each opens what
+  it opened before and B returns to the card on the same row. 3: the game starts from that state.
+- **Check:** `make devbox-shot` at the top and the bottom of the column;
+  `tests/test_bigpicture_details.py` (`test_the_art_and_the_facts_sit_side_by_side`,
+  `test_every_save_state_is_a_tile`, `TheSettingsRows`).
+
+### RT-3039 — B closes the card on the game it showed last; LB/RB walk the games inside it
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** Big Picture on a console with at least three games.
+- **Steps:**
+  1. Open the second game's card; press LB, then RB twice.
+  2. Press B. Open a card again and click on the dimmed games outside it.
+  3. `make devbox-res RES=2560x1440`; open a card again; then switch the locale to Deutsch
+     and Tamil and open it again.
+- **Expected:** 1: the card shows the first, then the second and the third game, the dimmed
+  backdrop unchanged. 2: back on the games, the focus on the third game; the click closes
+  the card the same way (a click inside the card does not). 3: the card still fits
+  the screen, its right column scrolls, no text cut off in any locale ("Neu starten" /
+  "மறுதொடக்கம்" on Restart).
+- **Check:** `tests/test_bigpicture_details.py` (`test_the_shoulders_walk_the_games_of_the_page`,
+  `test_a_click_outside_the_card_closes_it`, `test_the_console_icon_follows_the_scale`),
+  `tests/test_bigpicture_games.py` (`test_a_opens_the_details_page_and_b_comes_back_to_the_game`).

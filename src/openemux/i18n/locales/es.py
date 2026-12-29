@@ -786,9 +786,9 @@ TRANSLATIONS = {
     "prefs.group.big_picture": "Big Picture",
     # --- big picture: details ---
     "big_picture.details.continue": "Continuar",
+    "big_picture.details.restart": "Reiniciar",
     "big_picture.details.states.auto_short": "Guardado automático",
     "big_picture.details.prev_next": "Juego anterior / siguiente",
-    "big_picture.details.start_fresh.subtitle": "Saltar la partida guardada automática solo esta vez",
     "big_picture.details.playlist.in": "✓ En esta playlist",
     "big_picture.details.playlist.out": "Aún no está",
     "big_picture.details.playlists.lead": "Elige una playlist para meter este juego en ella, o para sacarlo.",
@@ -1700,7 +1700,6 @@ TRANSLATIONS = {
     "big_picture.view.cartridge": "Cartuchos",
     "big_picture.view.cover": "Carátulas",
     "big_picture.view.list": "Lista",
-    "big_picture.details.back": "‹ Volver a la lista",
     "big_picture.back_to_details": "‹ Volver a los detalles del juego",
     "big_picture.pane.search_artwork": "Buscar carátula…",
     "big_picture.pane.states": "Partidas guardadas",

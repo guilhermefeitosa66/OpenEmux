@@ -2082,6 +2082,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/details-card-states.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/details-card-states",
+   "state": "a save state focused",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/details-cover.webp": {
    "generator": "gallery",
    "scene": "big-picture/details-cover",

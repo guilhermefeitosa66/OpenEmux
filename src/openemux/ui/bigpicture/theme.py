@@ -84,6 +84,11 @@ SIZES = {
     "card_title": 22,
     # A game's details page (issue 975): the art column, on the left.
     "details_side": 520,
+    # The card the details are drawn on (issue 1535): its padding, the
+    # console's stripe along its top and the console's icon over the title.
+    "details_card_pad": 48,
+    "details_stripe": 6,
+    "details_console_icon": 32,
     "cover_w": 480,
     "cover_h": 600,
     "state_tile": 150,
@@ -310,6 +315,18 @@ def shelf_rules():
     ]
     rules.append(f".big-picture .bp-shelf-card.bp-shelf-all {{ background-color: {ALL_GAMES_COLOR}; }}")
     return "\n".join(rules)
+
+
+def stripe_rules():
+    """The details card's stripe in each console's colour (issue 1535)."""
+    return "\n".join(
+        f".big-picture .bp-details-stripe.{css_class(console)} {{ background-color: {color}; }}"
+        for console, color in sorted(SHELF_COLORS.items())
+    )
+
+
+#: How much of the page under a game's details card still shows (issue 1535).
+DETAILS_BACKDROP_OPACITY = 0.3
 
 
 def rgba(color_hex, alpha):
@@ -829,6 +846,7 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     color: rgba(255, 255, 255, 0.78);
 }}
 {shelf_rules()}
+{stripe_rules()}
 
 /* The search field and the accent buttons. */
 .big-picture .bp-search {{
@@ -1077,10 +1095,6 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     border: none;
     box-shadow: none;
 }}
-/* Play's secondary beside it (issue 1274): Play's corners, as it has Play's height. */
-.big-picture .bp-play-line .bp-plain-button {{
-    border-radius: {s('radius') + 6}px;
-}}
 .big-picture .bp-pill-button {{
     min-height: {s('chip_h')}px;
     border-radius: 999px;
@@ -1294,7 +1308,47 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     color: {p['text']};
 }}
 
-/* A game's details page: the art column on the left. */
+/* A game's details: a card over a dimmed still of the page it came from
+   (issue 1535), the console's colour along its top. */
+.big-picture .bp-details-backdrop {{
+    opacity: {DETAILS_BACKDROP_OPACITY};
+}}
+.big-picture .bp-details-card {{
+    background-color: {p['surface']};
+    border: 1px solid {p['border']};
+    border-radius: {s('radius') + 6}px;
+    box-shadow: 0 {s('gap')}px {s('gap') * 3}px rgba(0, 0, 0, 0.45);
+}}
+.big-picture .bp-details-stripe {{
+    min-height: {s('details_stripe')}px;
+    background-color: {p['accent']};
+}}
+.big-picture .bp-details-columns {{
+    padding: {s('details_card_pad')}px {s('details_card_pad')}px 0 {s('details_card_pad')}px;
+}}
+.big-picture .bp-details-info {{
+    padding-bottom: {s('details_card_pad')}px;
+}}
+.big-picture .bp-details-console {{
+    font-size: {s('eyebrow')}px;
+    font-weight: 600;
+    letter-spacing: {max(1, s('eyebrow') // 10)}px;
+    color: {p['muted']};
+}}
+.big-picture .bp-details-actions .bp-plain-button {{
+    min-height: {s('play_h')}px;
+    border-radius: {s('radius') + 6}px;
+}}
+.big-picture .bp-details-actions .bp-icon-button {{
+    min-width: {s('play_h')}px;
+    min-height: {s('play_h')}px;
+    background-color: {p['surface2']};
+}}
+.big-picture .bp-details-actions .bp-play {{
+    padding: 0 {s('gap') * 2}px;
+}}
+
+/* The details card: the art column on the left. */
 .big-picture .bp-details-side {{
     min-width: {s('details_side')}px;
 }}

@@ -788,9 +788,9 @@ TRANSLATIONS = {
     "prefs.group.big_picture": "Big Picture",
     # --- big picture: details ---
     "big_picture.details.continue": "தொடர்",
+    "big_picture.details.restart": "மறுதொடக்கம்",
     "big_picture.details.states.auto_short": "தானியங்கி சேமிப்பு",
     "big_picture.details.prev_next": "முந்தைய / அடுத்த விளையாட்டு",
-    "big_picture.details.start_fresh.subtitle": "இந்த ஒரு முறை தானியங்கி சேமிப்பு நிலையைத் தவிர்",
     "big_picture.details.playlist.in": "✓ இந்தப் பிளேலிஸ்ட்டில் உள்ளது",
     "big_picture.details.playlist.out": "இன்னும் இதில் இல்லை",
     "big_picture.details.playlists.lead": "இந்த விளையாட்டைச் சேர்க்க அல்லது மீண்டும் நீக்க ஒரு பிளேலிஸ்ட்டைத் தேர்ந்தெடுக்கவும்.",
@@ -1706,7 +1706,6 @@ TRANSLATIONS = {
     "big_picture.view.cartridge": "கார்ட்ரிட்ஜ்கள்",
     "big_picture.view.cover": "அட்டைகள்",
     "big_picture.view.list": "பட்டியல்",
-    "big_picture.details.back": "‹ பட்டியலுக்குத் திரும்பு",
     "big_picture.back_to_details": "‹ விளையாட்டு விவரங்களுக்குத் திரும்பு",
     "big_picture.pane.search_artwork": "படத்தைத் தேடு…",
     "big_picture.pane.states": "சேமிப்பு நிலைகள்",

@@ -788,7 +788,14 @@ class BigPictureShell(Gtk.Box):
         return self._details
 
     def open_details(self, rom):
+        from openemux.ui.bigpicture.details import snapshot_of
+
         page = self.details_page()
+        if page not in self._pushed:
+            # The card stands over a still of the page it opens from (issue
+            # 1535). Already in the stack (LB/RB, or reopened from a chooser
+            # over it), it keeps the still it has: what shows now is popped.
+            page.set_backdrop(snapshot_of(self.visible_page()))
         page.load(rom)
         self.push(page)
         return page

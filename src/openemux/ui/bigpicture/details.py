@@ -20,12 +20,14 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import GLib, Gtk, Pango
+gi.require_version("Graphene", "1.0")
+from gi.repository import Gdk, GLib, Graphene, Gtk, Pango
 
 from openemux.ui import steam_flow
 from openemux.core import (
     cartridge_colors, cartridge_render, core_options, cover_cache, play_status, save_history, save_states,
 )
+from openemux.core.big_picture_shelf import css_class
 from openemux.core.rom_actions import can_rename
 from openemux.core.collections import KIND_SMART
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
@@ -34,6 +36,7 @@ from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art, resolve_local_art
 from openemux.core.systems import get_system_display_name
 from openemux.ui import graphics_dialog, save_history_ui
+from openemux.ui.bigpicture.theme import px
 from openemux.ui.bigpicture.widgets import (
     ROW_ACTION,
     ROW_CHOICE,
@@ -46,6 +49,7 @@ from openemux.ui.bigpicture.widgets import (
     note,
     once,
 )
+from openemux.ui.console_icons import ConsolePixelArt, console_texture, console_texture_1x
 from openemux.ui.library_achievements import duration_text
 
 logger = logging.getLogger(__name__)
@@ -66,6 +70,10 @@ CONSOLE_DEFAULT = ""
 GRAPHICS_FIND = "__find__"
 #: The chooser id of the "New playlist" option.
 NEW_PLAYLIST = "__new__"
+#: The card's share of the page, across and down (issue 1535); never less
+#: than its content needs, never more than the page.
+CARD_WIDTH = 0.75
+CARD_HEIGHT = 0.88
 #: The ids of the artwork chooser's options.
 ART_FETCH = "fetch"
 ART_CHOOSE = "choose"
@@ -80,6 +88,73 @@ def stamp(mtime):
 def shown_title(win, rom):
     """The name a game is shown under: its title, else its file's (issue 1082)."""
     return display_text(display_title(rom, win.game_metadata))
+
+
+def console_mark(console_id, size):
+    """The console's pixel art at ``size`` px, or the generic pad icon."""
+    texture = console_texture(console_id)
+    if texture is None:
+        icon = Gtk.Image.new_from_icon_name("input-gaming-symbolic")
+        icon.set_pixel_size(size)
+        return icon
+    icon = ConsolePixelArt([texture, console_texture_1x(console_id)], grid=True)
+    icon.set_size_request(size, size)
+    return icon
+
+
+def snapshot_of(widget):
+    """A still image of ``widget`` as it is drawn now, or None (issue 1535).
+
+    The card's backdrop. A widget not drawn yet (no size, or unmapped)
+    gives an image with no size, and then the card stands over the page's
+    plain background instead.
+    """
+    if widget is None or widget.get_width() <= 0 or widget.get_height() <= 0:
+        return None
+    image = Gtk.WidgetPaintable.new(widget).get_current_image()
+    if image is None or image.get_intrinsic_width() <= 0 or image.get_intrinsic_height() <= 0:
+        return None
+    return image
+
+
+class CardFrame(Gtk.Widget):
+    """Its child centred at a share of its own size: the details card (issue 1535).
+
+    CSS has no percentages in GTK; this gives the card ``CARD_WIDTH`` of the
+    page across and ``CARD_HEIGHT`` down, never less than the card's minimum
+    (so a short window or a big text size scrolls the card's column instead
+    of clipping it) and never more than the page.
+    """
+
+    def __init__(self, child, width=CARD_WIDTH, height=CARD_HEIGHT):
+        super().__init__()
+        self.child = child
+        self.fraction = (width, height)
+        child.set_parent(self)
+
+    def do_measure(self, orientation, for_size):
+        minimum, natural, _bmin, _bnat = self.child.measure(orientation, -1)
+        return minimum, natural, -1, -1
+
+    def do_size_allocate(self, width, height, baseline):
+        min_w = self.child.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
+        card_w = min(width, max(min_w, int(width * self.fraction[0])))
+        min_h = self.child.measure(Gtk.Orientation.VERTICAL, card_w)[0]
+        card_h = min(height, max(min_h, int(height * self.fraction[1])))
+        box = Gdk.Rectangle()
+        box.x, box.y = (width - card_w) // 2, (height - card_h) // 2
+        box.width, box.height = card_w, card_h
+        self.child.size_allocate(box, -1)
+
+    def do_dispose(self):
+        if self.child is not None:
+            self.child.unparent()
+            self.child = None
+        Gtk.Widget.do_dispose(self)
+
+
+def _point(x, y):
+    return Graphene.Point().init(x, y)
 
 
 class CoverFrame(Gtk.Overlay):
@@ -169,18 +244,19 @@ class StateTile(Gtk.Button):
 
 
 class GameDetail(Gtk.Box):
-    """One game, on its own page (issues 957, 975).
+    """One game, as a card over the page it came from (issues 957, 975, 1535).
 
-    On top, "‹ Back to the list" with the favorite and share buttons across
-    from it. Below, two columns: the art with "Search artwork…" under it; and
-    the title with its pencil, "Console · Core · played", Play (or Continue,
-    when the game left an automatic state) with "Play together" beside it on
-    the games that can, the save states, the per-game settings rows and the
-    file's path.
+    Along the top, a stripe in the console's colour. Below it, two columns:
+    the art with "Search artwork…" under it, which stays put; and, in a
+    scroller of its own, the console's icon and name, the title with its
+    pencil, "Console · Core · played", one row of Continue (Play when the
+    game left no automatic state), Restart, the favorite star and the
+    options, then the save states, the starting points and every per-game
+    row, the file's path last.
     """
 
     def __init__(self, shell):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.shell = shell
         self.win = shell.win
         t = self.t = shell.win.t
@@ -189,36 +265,37 @@ class GameDetail(Gtk.Box):
         self._test = None
         #: ``(path, index)`` of a game hidden from this page (issue 1459).
         self._step_anchor = None
+        #: The stripe's console class now, so the next console's replaces it.
+        self._stripe_class = None
+        #: ``(console, size)`` the eyebrow's icon was drawn for.
+        self._icon_key = None
         self._states = []
         self._cover_job = 0
         self.state_tiles = []
         self.starting_point_tiles = []
         self.add_css_class("bp-detail")
+        self.add_css_class("bp-details-card")
+        self.set_overflow(Gtk.Overflow.HIDDEN)
 
-        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        self.back_button = Gtk.Button(label=t("big_picture.details.back"))
-        self.back_button.add_css_class("bp-back-link")
-        self.back_button.set_valign(Gtk.Align.CENTER)
-        self.back_button.connect("clicked", lambda _b: self.shell.pop())
-        top.append(self.back_button)
-        spacer = Gtk.Box()
-        spacer.set_hexpand(True)
-        top.append(spacer)
-        self.favorite_button = icon_button("non-starred-symbolic", t("hints.favorite"), self._toggle_favorite)
-        self.share_button = icon_button("send-to-symbolic", t("share.menu.single"), self._on_share)
-        for button in (self.favorite_button, self.share_button):
-            top.append(button)
-        self.append(top)
+        # The console's colour along the card's top edge (issue 1535).
+        self.stripe = Gtk.Box()
+        self.stripe.add_css_class("bp-details-stripe")
+        self.append(self.stripe)
 
         columns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=48)
         columns.add_css_class("bp-details-columns")
+        columns.set_vexpand(True)
         self.append(columns)
         art = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         art.add_css_class("bp-details-side")
         columns.append(art)
         info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        info.add_css_class("bp-details-info")
         info.set_hexpand(True)
-        columns.append(info)
+        # The right column scrolls; the art beside it does not.
+        self.info_scroller = bp_scroller(info)
+        self.info_scroller.set_hexpand(True)
+        columns.append(self.info_scroller)
 
         self.cover = CoverFrame()
         self.cover.set_halign(Gtk.Align.CENTER)
@@ -231,6 +308,20 @@ class GameDetail(Gtk.Box):
         )
         self.artwork_button.connect("clicked", lambda _b: self._open_artwork_chooser())
         art.append(self.artwork_button)
+
+        # The console's pixel icon and its name in small caps.
+        self.console_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.console_line.add_css_class("bp-details-console-line")
+        self.console_icon_host = Gtk.Box()
+        self.console_icon_host.set_valign(Gtk.Align.CENTER)
+        self.console_line.append(self.console_icon_host)
+        self.console_label = Gtk.Label(xalign=0.0)
+        self.console_label.add_css_class("bp-details-console")
+        self.console_label.set_hexpand(True)
+        self.console_label.set_wrap(True)
+        self.console_label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.console_line.append(self.console_label)
+        info.append(self.console_line)
 
         title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         title_row.set_halign(Gtk.Align.START)
@@ -250,6 +341,7 @@ class GameDetail(Gtk.Box):
         self.meta_label.set_ellipsize(Pango.EllipsizeMode.END)
         info.append(self.meta_label)
 
+        # Continue · Restart · ★ · ⋯ (issue 1535); Left and Right walk them.
         self.play_button = Gtk.Button()
         self.play_button.add_css_class("bp-play")
         self.play_label = Gtk.Label(label=t("details.play"))
@@ -257,43 +349,23 @@ class GameDetail(Gtk.Box):
         play_box.set_halign(Gtk.Align.CENTER)
         self.play_button.set_child(play_box)
         self.play_button.connect("clicked", lambda _b: self._on_play())
-        # Playing together from here as on Android (issue 1258): a chooser
-        # with the context menu's Host and Join, on the games it offers them.
-        # Beside Play, as its secondary button (issue 1274); Left and Right
-        # move between the two.
-        self.play_together_button = Gtk.Button()
-        self.play_together_button.add_css_class("bp-plain-button")
-        self.play_together_button.set_child(
-            button_content("system-users-symbolic", t("netplay.menu.play_together"))
-        )
-        self.play_together_button.connect("clicked", lambda _b: self._open_play_together())
-        # A opens the chooser here, not the game: the hint bar says so.
-        focus_watch = Gtk.EventControllerFocus()
-        focus_watch.connect("enter", self._refresh_hints)
-        focus_watch.connect("leave", self._refresh_hints)
-        self.play_together_button.add_controller(focus_watch)
-        self.play_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        self.play_line.add_css_class("bp-play-line")
-        self.play_line.set_margin_top(8)
-        self.play_line.set_halign(Gtk.Align.START)
-        self.play_line.append(self.play_button)
-        self.play_line.append(self.play_together_button)
-        info.append(self.play_line)
-        self.fresh_row = Row(
-            t("context.start_fresh"), t("big_picture.details.start_fresh.subtitle"),
-            kind=ROW_ACTION, on_activate=self._on_start_fresh,
-        )
-        info.append(self.fresh_row)
-
-        # The game's starting points (issue 1215), before its states, only
-        # when it has some.
-        self.points_title = Gtk.Label(label=t("details.group.starting_points"), xalign=0.0)
-        self.points_title.add_css_class("bp-section-title")
-        self.points_title.set_margin_top(14)
-        info.append(self.points_title)
-        self.points_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        self.points_scroller = bp_scroller(self.points_box, horizontal=True)
-        info.append(self.points_scroller)
+        self.restart_button = Gtk.Button()
+        self.restart_button.add_css_class("bp-plain-button")
+        self.restart_button.set_child(button_content("view-refresh-symbolic", t("big_picture.details.restart")))
+        self.restart_button.connect("clicked", lambda _b: self._on_start_fresh())
+        self.favorite_button = icon_button("non-starred-symbolic", t("hints.favorite"), self._toggle_favorite)
+        self.options_button = icon_button("view-more-symbolic", t("hints.options"), lambda: self.open_options())
+        self.actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        self.actions.add_css_class("bp-details-actions")
+        self.actions.set_margin_top(8)
+        self.actions.set_halign(Gtk.Align.START)
+        for button in (self.play_button, self.restart_button, self.favorite_button, self.options_button):
+            button.set_valign(Gtk.Align.CENTER)
+            self.actions.append(button)
+        info.append(self.actions)
+        # A says what it does on the focused control: the hint bar follows
+        # every move inside the card, which stays one navigator context.
+        self.win.connect("notify::focus-widget", self._on_focus_moved)
 
         states_title = Gtk.Label(label=t("big_picture.pane.states"), xalign=0.0)
         states_title.add_css_class("bp-section-title")
@@ -308,8 +380,22 @@ class GameDetail(Gtk.Box):
         self.states_scroller = states_scroller
         info.append(states_scroller)
 
+        # The game's starting points (issue 1215), only when it has some.
+        self.points_title = Gtk.Label(label=t("details.group.starting_points"), xalign=0.0)
+        self.points_title.add_css_class("bp-section-title")
+        self.points_title.set_margin_top(14)
+        info.append(self.points_title)
+        self.points_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.points_scroller = bp_scroller(self.points_box, horizontal=True)
+        info.append(self.points_scroller)
+
         rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         rows.set_margin_top(12)
+        # Playing together from here as on Android (issue 1258): a chooser
+        # with the context menu's Host and Join, on the games it offers them.
+        self.play_together_row = Row(
+            t("netplay.menu.play_together"), kind=ROW_ACTION, on_activate=self._open_play_together
+        )
         # The play status (issue 1171), chosen with the pad like the core.
         self.status_row = Row(t("context.status"), kind=ROW_CHOICE, on_activate=self._open_status_chooser)
         self.core_row = Row(t("context.core"), kind=ROW_CHOICE, on_activate=self._open_core_chooser)
@@ -322,6 +408,11 @@ class GameDetail(Gtk.Box):
         self.playlists_row = Row(
             t("details.group.collections"), kind=ROW_ACTION, on_activate=self._open_playlists_chooser
         )
+        # The in-game save's history (issue 1168): the copies in a list, A on
+        # one asks, then restores it.
+        self.save_history_row = Row(
+            t("details.save_history.row"), kind=ROW_ACTION, on_activate=self._open_save_history
+        )
         # Steam (issue 1164): add the game to Steam's library, or take it out.
         self.steam_row = Row(t("steam.menu.add"), kind=ROW_ACTION, on_activate=self._toggle_steam)
         self.steam_art_row = Row(
@@ -331,14 +422,9 @@ class GameDetail(Gtk.Box):
         self.hide_row = Row(
             t("context.hide"), t("big_picture.details.hide.subtitle"), kind=ROW_ACTION, on_activate=self._toggle_hidden
         )
-        # The in-game save's history (issue 1168): the copies in a list, A on
-        # one asks, then restores it.
-        self.save_history_row = Row(
-            t("details.save_history.row"), kind=ROW_ACTION, on_activate=self._open_save_history
-        )
-        for row in (self.status_row, self.core_row, self.shader_row, self.graphics_row, self.color_row,
-                    self.playlists_row,
-                    self.hide_row, self.save_history_row, self.steam_row, self.steam_art_row):
+        for row in (self.play_together_row, self.status_row, self.core_row, self.shader_row,
+                    self.graphics_row, self.color_row, self.playlists_row, self.save_history_row,
+                    self.steam_row, self.steam_art_row, self.hide_row):
             rows.append(row)
         steam = steam_flow.flow_for(self.win)
         if steam is not None:
@@ -419,6 +505,7 @@ class GameDetail(Gtk.Box):
             if beat:
                 parts.append(t("big_picture.details.time_to_beat", time=beat))
         self.meta_label.set_label(" · ".join(part for part in parts if part))
+        self._sync_console()
         favorite = win._is_favorite_rom(rom)
         self.favorite_button.set_icon_name("starred-symbolic" if favorite else "non-starred-symbolic")
         if favorite:
@@ -431,6 +518,26 @@ class GameDetail(Gtk.Box):
         self.hide_row.set_subtitle(
             t("big_picture.details.unhide.subtitle") if hidden else t("big_picture.details.hide.subtitle")
         )
+
+    def _sync_console(self):
+        """The eyebrow (icon and name) and the stripe's colour, for the game's console."""
+        console = str(self.rom.get("console", ""))
+        self.console_label.set_label(self.win.sidebar.label_for(console).upper())
+        stripe = css_class(console)
+        if stripe != self._stripe_class:
+            if self._stripe_class is not None:
+                self.stripe.remove_css_class(self._stripe_class)
+            self.stripe.add_css_class(stripe)
+            self._stripe_class = stripe
+        # Drawn again for another console or another scale (the page is kept
+        # for the session, and the screen can change under it).
+        key = (console, px("details_console_icon", self.shell.scale()))
+        if key != self._icon_key:
+            self._icon_key = key
+            child = self.console_icon_host.get_first_child()
+            if child is not None:
+                self.console_icon_host.remove(child)
+            self.console_icon_host.append(console_mark(*key))
 
     def is_favorite(self):
         return self.favorite_button.has_css_class("bp-on")
@@ -445,12 +552,14 @@ class GameDetail(Gtk.Box):
         t = self.t
         resuming = self.win.has_auto_state(self.rom)
         self.play_label.set_label(t("big_picture.details.continue") if resuming else t("details.play"))
-        self.fresh_row.set_visible(resuming)
         together = self.win.can_play_together(self.rom)
-        if not together and self.win.get_focus() is self.play_together_button:
-            # LB/RB onto a game that cannot: the focus would vanish with the button.
+        focus = self.win.get_focus()
+        if (not resuming and focus is self.restart_button) or (not together and focus is self.play_together_row):
+            # LB/RB onto a game without it: the focus would vanish with the control.
             self.play_button.grab_focus()
-        self.play_together_button.set_visible(together)
+        # Without an automatic state, Play already starts fresh.
+        self.restart_button.set_visible(resuming)
+        self.play_together_row.set_visible(together)
 
     def sync_core_row(self):
         """Name the core again after a rescan (issue 1405)."""
@@ -779,12 +888,12 @@ class GameDetail(Gtk.Box):
         return (current, paths.index(current)) if current in paths else None
 
     def on_pad_action(self, action):
-        """X toggles the favorite, Y shares: Android's detail."""
+        """X toggles the favorite, Y opens the options (issue 1535)."""
         if action == "context":
             self._toggle_favorite()
             return True
         if action == "favorite":
-            self._on_share()
+            self.open_options()
             return True
         return False
 
@@ -1238,56 +1347,98 @@ class GameDetail(Gtk.Box):
     def _refresh_hints(self, *_args):
         self.win.navigation.refresh_hints(force=True)
 
-    def hints(self, g, t):
-        """Android's detail: A Play, X Favorite, Y Share, B Back.
+    def _on_focus_moved(self, *_args):
+        focus = self.win.get_focus()
+        if self.rom is not None and focus is not None and focus.is_ancestor(self):
+            self._refresh_hints()
 
-        On "Play together", A says so (issue 1274).
+    def hints(self, g, t):
+        """A Continue, B Close, X Favorite, Y Options (issue 1535).
+
+        A reads Continue (or Play) on that button, or with nothing focused
+        yet; on any other control it confirms.
         """
-        if self.win.get_focus() is self.play_together_button:
-            play = t("netplay.menu.play_together")
+        focus = self.win.get_focus()
+        if focus is not None and focus is not self.play_button and focus.is_ancestor(self):
+            confirm = t("hints.confirm")
         elif self.win.has_auto_state(self.rom):
-            play = t("big_picture.details.continue")
+            confirm = t("big_picture.details.continue")
         else:
-            play = t("details.play")
+            confirm = t("details.play")
         return [
-            (g["confirm"], play),
+            (g["confirm"], confirm),
+            (g["back"], t("hints.close")),
             (g["context"], t("hints.favorite")),
-            (g["favorite"], t("big_picture.hints.share")),
-            (g["back"], t("hints.back")),
+            (g["favorite"], t("hints.options")),
         ]
 
 
 class GameDetailsPage(BigPage):
-    """A game's details on the whole screen: A on a game opens it, B closes it."""
+    """A game's details: a card over a still of the page it came from (issue 1535).
+
+    It stays a page of the navigation stack, so every chooser, the text
+    entry and the dialogs it opens work as on any page. Under the card, the
+    image ``set_backdrop`` is handed, dimmed by the stylesheet. A on a game
+    opens it, B closes it.
+    """
 
     context = "bp-pane"
 
     def __init__(self, shell):
         t = shell.win.t
-        super().__init__(shell, t("details.title"), tag="bp-details")
+        super().__init__(shell, t("details.title"), crumbs=[], tag="bp-details")
         self.detail = GameDetail(shell)
-        self.body.append(self.scrolled(self.detail))
+        self.card = CardFrame(self.detail)
+        self.card.set_vexpand(True)
+        self.card.set_hexpand(True)
+        # A click or a tap on the dimmed page around the card closes it, as
+        # B does: the way out for a mouse or a touchscreen.
+        outside = Gtk.GestureClick()
+        outside.connect("released", self._on_click)
+        self.card.add_controller(outside)
+        self.body.append(self.card)
+        # The frame goes over the backdrop; the overlay is measured by the frame.
+        self.set_child(None)
+        self.backdrop = Gtk.Picture()
+        self.backdrop.add_css_class("bp-details-backdrop")
+        self.backdrop.set_content_fit(Gtk.ContentFit.COVER)
+        self.backdrop.set_can_shrink(True)
+        self.backdrop.set_can_target(False)
+        self.backdrop.set_visible(False)
+        self.stack = Gtk.Overlay()
+        self.stack.set_child(self.backdrop)
+        self.stack.add_overlay(self.frame)
+        self.stack.set_measure_overlay(self.frame, True)
+        self.set_child(self.stack)
         self._focus_play_on_show = False
 
     @property
     def rom(self):
         return self.detail.rom
 
+    def _on_click(self, _gesture, _n_press, x, y):
+        """Close the card when the click landed outside it."""
+        ok, bounds = self.detail.compute_bounds(self.card)
+        if ok and bounds.contains_point(_point(x, y)):
+            return False
+        self.shell.pop()
+        return True
+
+    def set_backdrop(self, paintable):
+        """The still under the card; None leaves the page's plain background."""
+        self.backdrop.set_paintable(paintable)
+        self.backdrop.set_visible(paintable is not None)
+
     def load(self, rom):
         self.detail.load(rom)
-        self.set_crumbs([self.win.sidebar.label_for(rom.get("console", "")), shown_title(self.detail.win, rom)])
         self._focus_play_on_show = True
 
     def on_pad_action(self, action):
         return self.detail.on_pad_action(action)
 
     def step_section(self, delta):
-        """LB and RB: the game before or after this one."""
-        moved = self.detail.step_game(delta)
-        if moved:
-            rom = self.detail.rom
-            self.set_crumbs([self.win.sidebar.label_for(rom.get("console", "")), shown_title(self.detail.win, rom)])
-        return moved
+        """LB and RB: the game before or after this one, the backdrop kept."""
+        return self.detail.step_game(delta)
 
     def on_shown(self):
         if self._focus_play_on_show:
@@ -1304,6 +1455,6 @@ class GameDetailsPage(BigPage):
 
 
 __all__ = [
-    "GameDetail", "GameDetailsPage", "StateTile", "CoverFrame", "stamp",
+    "GameDetail", "GameDetailsPage", "StateTile", "CoverFrame", "CardFrame", "stamp", "snapshot_of",
     "CONSOLE_DEFAULT", "NEW_PLAYLIST", "ART_FETCH", "ART_CHOOSE", "ART_REMOVE",
 ]

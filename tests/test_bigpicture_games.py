@@ -276,9 +276,10 @@ class TheGamesPage(BigPictureCase):
         self.press("back")
         self.assertIs(self.visible_page(), games)
         self.assertEqual(self.focused_path(), other)
-        # The back link does the same.
+        # Escape, the keyboard's B, does the same (issue 1535: no back link on the card).
         self.press("confirm")
-        details.detail.back_button.emit("clicked")
+        self.assertIs(self.visible_page(), details)
+        self.shell.handle_back()
         self.pump()
         self.assertIs(self.visible_page(), games)
         self.assertEqual(self.focused_path(), other)

@@ -786,9 +786,9 @@ TRANSLATIONS = {
     "prefs.group.big_picture": "Big Picture",
     # --- big picture: details ---
     "big_picture.details.continue": "Fortsetzen",
+    "big_picture.details.restart": "Neu starten",
     "big_picture.details.states.auto_short": "Auto-Spielstand",
     "big_picture.details.prev_next": "Vorheriges / nächstes Spiel",
-    "big_picture.details.start_fresh.subtitle": "Den automatischen Spielstand dieses eine Mal überspringen",
     "big_picture.details.playlist.in": "✓ In dieser Playlist",
     "big_picture.details.playlist.out": "Noch nicht darin",
     "big_picture.details.playlists.lead": "Wähle eine Playlist, um dieses Spiel hineinzulegen oder wieder herauszunehmen.",
@@ -1700,7 +1700,6 @@ TRANSLATIONS = {
     "big_picture.view.cartridge": "Module",
     "big_picture.view.cover": "Cover",
     "big_picture.view.list": "Liste",
-    "big_picture.details.back": "‹ Zurück zur Liste",
     "big_picture.back_to_details": "‹ Zurück zu den Spieldetails",
     "big_picture.pane.search_artwork": "Cover suchen…",
     "big_picture.pane.states": "Spielstände",

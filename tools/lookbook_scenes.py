@@ -1446,39 +1446,85 @@ def bp_games_selection(ctx):
     ctx.cleanups.append(lambda: ctx.win.leave_selection_mode(clear=True))
 
 
+def _bp_card(ctx, console="GBA", index=0, view=None):
+    """A game's details card over the games page it opens from (issue 1535).
+
+    The card's backdrop is a still of that page, so the page is drawn first.
+    """
+    config = ctx.win.config_manager
+    if view is not None:
+        before = config.get_big_picture_settings()["view_mode"]
+        config.set_big_picture_view_mode(view)
+        ctx.cleanups.append(lambda: config.set_big_picture_view_mode(before))
+    shell = ctx.big_picture()
+    shell.open_library(console)
+    ctx.pump(0.8)
+    shell.library.focus_default()
+    ctx.pump(0.5)
+    shell.open_details(ctx.game(console, index))
+    ctx.pump(0.8)
+    return shell
+
+
 @scene("big-picture/details", **BP, settle=1.0)
 def bp_details(ctx):
-    # Big Picture's cartridge view (its default): the page shows the
-    # cartridge (issue 1275).
-    shell = ctx.big_picture()
-    shell.open_details(ctx.game("GBA", 0))
+    # Big Picture's cartridge view (its default): the card shows the
+    # cartridge (issue 1275), Continue focused.
+    _bp_card(ctx)
 
 
 @scene("big-picture/details-cover", state="opened from the cover view", **BP, settle=1.0)
 def bp_details_cover(ctx):
-    config = ctx.win.config_manager
-    before = config.get_big_picture_settings()["view_mode"]
-    config.set_big_picture_view_mode("cover")
-    ctx.cleanups.append(lambda: config.set_big_picture_view_mode(before))
-    shell = ctx.big_picture()
-    shell.open_details(ctx.game("GBA", 0))
+    _bp_card(ctx, view="cover")
+
+
+@scene("big-picture/details-card-states", state="a save state focused", **BP, settle=1.0)
+def bp_details_card_states(ctx):
+    """The card's save states row (issue 1535): the automatic state and two slots."""
+    from openemux.core import save_states
+
+    win = ctx.win
+    game = ctx.game("GBA", 0)
+    win.config_manager.set_auto_resume(True)
+    states = win.config_manager.get_console_states_dir("GBA")
+    states.mkdir(parents=True, exist_ok=True)
+    stem = save_states.rom_state_stem(game["path"])
+    from pathlib import Path
+
+    from gi.repository import GdkPixbuf
+
+    made = [states / f"{stem}.state.auto"]
+    made[0].write_bytes(b"\0")
+    for slot, colour in ((1, 0x3B82F6FF), (2, 0xF59E0BFF)):
+        # A plain made-up screenshot per slot: a colour, never a game's frame.
+        state = states / f"{stem}.state{slot}"
+        state.write_bytes(b"\0")
+        shot = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 160, 120)
+        shot.fill(colour)
+        shot.savev(str(state) + ".png", "png", [], [])
+        made += [state, Path(str(state) + ".png")]
+    ctx.cleanups.append(lambda: [path.unlink(missing_ok=True) for path in made])
+    shell = _bp_card(ctx)
+    detail = shell._details.detail
+    detail.state_tiles[1].grab_focus()
+    win.navigation.refresh_hints(force=True)
 
 
 @scene("big-picture/details-rows", state="row focus", **BP, settle=0.5)
 def bp_details_rows(ctx):
     _versioned_cores(ctx)
-    shell = ctx.big_picture()
-    shell.open_details(ctx.game("GBA", 0))
-    ctx.pump(0.8)
+    shell = _bp_card(ctx)
     shell._details.detail.core_row.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 
 
 @scene("big-picture/details-hidden", state="Unhide row focus", **BP, settle=0.5)
 def bp_details_hidden(ctx):
-    shell = ctx.big_picture()
     game = ctx.game("GBA", 0)
     _hide(ctx, game)
+    shell = ctx.big_picture()
+    shell.open_library("GBA")
+    ctx.pump(0.8)
     shell.open_details(game)
     ctx.pump(0.8)
     shell._details.detail.hide_row.grab_focus()
@@ -1508,12 +1554,10 @@ def bp_graphics(ctx):
 
 @scene("big-picture/details-play-together", state="Play together focus", **BP, settle=1.0)
 def bp_details_play_together(ctx):
-    """A game that plays together: Play and Play together on one line (issue 1274)."""
-    shell = ctx.big_picture()
-    shell.open_details(ctx.game("SFC", 0))
-    ctx.pump(0.8)
+    """A game that plays together: its Play together row (issues 1274, 1535)."""
+    shell = _bp_card(ctx, "SFC")
     detail = shell._details.detail
-    detail.play_together_button.grab_focus()
+    detail.play_together_row.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 
 

@@ -49,11 +49,11 @@ The pad means the same thing on every page:
 | Button | Everywhere | On the games |
 |---|---|---|
 | D-pad, left stick | Move the focus | Move between cards; Up/Down cross console groups on All |
-| A | Open / confirm / change | Show the game in the detail pane; hold for selection mode |
-| B | Back one level; on a tab's first page, back to the Library; never leaves the mode | Back to the Shelf (from the pane, back to the grid) |
+| A | Open / confirm / change | Open the game's detail card; hold for selection mode |
+| B | Back one level; on a tab's first page, back to the Library; never leaves the mode | Back to the Shelf (from the card, back to the grid) |
 | X | The page's secondary action | Favorite |
-| Y | The page's other action (Order on the Shelf, Share in the pane) | The game's options |
-| LB / RB | The tabs, from a tab's first page; the games beside one on an expanded game | The console chips |
+| Y | The page's other action (Order on the Shelf, the options on the card) | The game's options |
+| LB / RB | The tabs, from a tab's first page; the games beside one on the detail card | The console chips |
 | LT / RT | Shift on the text keyboard; range in selection mode | Range selection |
 | View (Select / Share / −) | Search: the on-screen keyboard | |
 | Menu (Start / Options / +) | Search (Done on the keyboard) | Multi-select |
@@ -67,7 +67,7 @@ in hand (Xbox, PlayStation, Nintendo or generic, or the keys when a
 keyboard is driving); the confirm key is drawn filled in the accent.
 
 The contexts the navigator tells apart (`ui/navigation.py`): the Shelf,
-the games page, the detail pane, the tab rail, a page of rows, the
+the games page, the detail card, the tab rail, a page of rows, the
 on-screen keyboard, the grid and its multi-select, the file browser and the
 pause menu, plus the desktop's own dialog and popover contexts. Dialogs
 that remain dialogs (share nearby, the welcome tour, the import's "which
@@ -92,13 +92,20 @@ the theme.
   chips (LB/RB) with the Cartridges / Covers / List switch at their right
   (Big Picture's own view, the desktop's untouched); then the window's own
   page for the scope, borrowed, its cards never so tall that fewer than two
-  rows show. A game's details are a page of their own.
-- **The detail pane** (`ui/bigpicture/details.py`): expand, favorite and
-  share; the art with "Search artwork…"; the title with its pencil; "Console
-  · Core · played"; Play (Continue with an automatic state); the save states;
-  Core, Shader (with a DEFAULT tag for the console's value), cartridge color,
-  playlists and "Save history" (the in-game save's copies; A on one asks,
-  then restores it). Expanded, it is a page and LB/RB walk the games.
+  rows show. A game's details open as a card over it.
+- **The detail card** (`ui/bigpicture/details.py`, issue 1535): A on a
+  game opens a card over a still, dimmed image of the page it came from,
+  with a stripe of the console's colour along its top. On the left the art
+  with "Search artwork…"; on the right, scrolling on its own, the console's
+  icon and name, the title with its pencil, "Console · Core · played", one
+  row of Continue (Play without an automatic state), Restart (start fresh),
+  ★ (favorite) and ⋯ (the options sheet), the save states and starting
+  points, then Play together, Status, Core, Shader (with a DEFAULT tag for
+  the console's value), Graphics, cartridge color, playlists, "Save history"
+  (the in-game save's copies; A on one asks, then restores it), Steam and
+  Hide. B closes it on the same game in the grid, X is favorite, Y the
+  options, LB/RB the previous / next game inside the card. It is still a
+  page of the stack, so every chooser it opens works as on any page.
 - **Recent**: the last 12 games played, with their last state's screenshot.
 - **Import**: Choose files, Choose a whole folder (both open the pad file
   browser: folders first, A enters or marks, X marks, Y imports, B goes up),

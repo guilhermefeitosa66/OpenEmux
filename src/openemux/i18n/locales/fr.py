@@ -786,9 +786,9 @@ TRANSLATIONS = {
     "prefs.group.big_picture": "Big Picture",
     # --- big picture: details ---
     "big_picture.details.continue": "Continuer",
+    "big_picture.details.restart": "Redémarrer",
     "big_picture.details.states.auto_short": "Sauvegarde automatique",
     "big_picture.details.prev_next": "Jeu précédent / suivant",
-    "big_picture.details.start_fresh.subtitle": "Ignorer la sauvegarde d’état automatique, juste cette fois",
     "big_picture.details.playlist.in": "✓ Dans cette playlist",
     "big_picture.details.playlist.out": "Pas encore dedans",
     "big_picture.details.playlists.lead": "Choisissez une playlist pour y mettre ce jeu, ou pour l’en retirer.",
@@ -1700,7 +1700,6 @@ TRANSLATIONS = {
     "big_picture.view.cartridge": "Cartouches",
     "big_picture.view.cover": "Jaquettes",
     "big_picture.view.list": "Liste",
-    "big_picture.details.back": "‹ Retour à la liste",
     "big_picture.back_to_details": "‹ Retour aux détails du jeu",
     "big_picture.pane.search_artwork": "Chercher une jaquette…",
     "big_picture.pane.states": "Sauvegardes d’état",

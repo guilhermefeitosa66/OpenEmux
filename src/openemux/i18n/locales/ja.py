@@ -786,9 +786,9 @@ TRANSLATIONS = {
     "prefs.group.big_picture": "Big Picture",
     # --- big picture: details ---
     "big_picture.details.continue": "続きから",
+    "big_picture.details.restart": "リスタート",
     "big_picture.details.states.auto_short": "オートセーブ",
     "big_picture.details.prev_next": "前 / 次のゲーム",
-    "big_picture.details.start_fresh.subtitle": "今回だけ自動セーブステートを使わずに始めます",
     "big_picture.details.playlist.in": "✓ このプレイリストに入っています",
     "big_picture.details.playlist.out": "まだ入っていません",
     "big_picture.details.playlists.lead": "プレイリストを選ぶと、このゲームを入れたり、外したりできます。",
@@ -1700,7 +1700,6 @@ TRANSLATIONS = {
     "big_picture.view.cartridge": "カートリッジ",
     "big_picture.view.cover": "カバー",
     "big_picture.view.list": "リスト",
-    "big_picture.details.back": "‹ リストに戻る",
     "big_picture.back_to_details": "‹ ゲームの詳細に戻る",
     "big_picture.pane.search_artwork": "アートを検索…",
     "big_picture.pane.states": "ステートセーブ",
