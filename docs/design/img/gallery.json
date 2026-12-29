@@ -3223,6 +3223,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/table-dividers.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/table-dividers",
+   "state": "selection",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/table-dividers.webp": {
+   "generator": "gallery",
+   "scene": "desktop/table-dividers",
+   "state": "selection",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/table-view.light.webp": {
    "generator": "gallery",
    "scene": "desktop/table-view",
