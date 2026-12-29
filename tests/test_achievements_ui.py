@@ -456,14 +456,14 @@ class CardTests(_Case):
         cell = row.achievements_cell
         self.assertIs(cell.label, row.column_labels[1][1])
         self.assertTrue(cell.icon.get_visible())
-        self.assertTrue(cell.bar.get_visible())
+        self.assertEqual(cell.bar.get_opacity(), 1)
         self.assertTrue(cell.bar.has_css_class("achievements-bar"))
         self.assertAlmostEqual(cell.bar.get_fraction(), 1 / 3)
         self.assertFalse(cell.has_css_class("mastered"))
         # Nothing at 0, as the card hides its bar.
         other = rows[self.sfc2["path"]].achievements_cell
         self.assertTrue(other.icon.get_visible())
-        self.assertFalse(other.bar.get_visible())
+        self.assertEqual(other.bar.get_opacity(), 0)
         # Mastered: the accent trophy and a full bar, redrawn in place.
         self.ach.cache.set_details(100, {"total": 3, "awarded": 3, "achievements": []}, now=1)
         self.assertTrue(grid.refresh_rom_achievements(self.sfc["path"]))
@@ -485,7 +485,7 @@ class CardTests(_Case):
         with mock.patch.object(row.ctx, "achievements", lambda _path: None):
             row.sync_columns()
         self.assertFalse(cell.icon.get_visible())
-        self.assertFalse(cell.bar.get_visible())
+        self.assertEqual(cell.bar.get_opacity(), 0)
         self.assertFalse(cell.has_css_class("mastered"))
         # An empty set is no set, on the card and here.
         with mock.patch.object(row.ctx, "achievements", lambda _path: Progress(1, 0, 0, 0)):
@@ -502,6 +502,17 @@ class CardTests(_Case):
             update.reset_mock()
             cell.show(None, None)
             update.assert_called_once_with([Gtk.AccessibleProperty.LABEL], [""])
+
+    def test_the_cell_is_as_tall_whatever_the_progress(self):
+        # Code review: hiding the bar made in-progress rows taller.
+        _grid, rows = self.table_rows()
+        cell = rows[self.sfc["path"]].achievements_cell
+        heights = []
+        for progress in (Progress(100, 3, 1, 0), Progress(100, 3, 0, 0), None):
+            cell.show(progress, self.win.t)
+            heights.append(cell.measure(Gtk.Orientation.VERTICAL, 200)[1])
+        self.assertEqual(len(set(heights)), 1)
+        self.assertTrue(cell.bar.get_visible())
 
     def test_a_narrow_column_keeps_the_trophy_and_the_bar(self):
         # The bar asks no width of its own: the column shrinks to the trophy

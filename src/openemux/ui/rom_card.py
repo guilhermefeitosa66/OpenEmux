@@ -358,12 +358,14 @@ class AchievementsCell(Gtk.Box):
         """Draw ``progress`` (``achievements_cache.Progress`` or None)."""
         if progress is None:
             self.icon.set_visible(False)
-            self.bar.set_visible(False)
+            self.bar.set_opacity(0)
             self.remove_css_class("mastered")
             self.label.update_property([Gtk.AccessibleProperty.LABEL], [""])
             return
         self.icon.set_visible(True)
-        self.bar.set_visible(bool(progress.awarded))
+        # Transparent, never hidden: its room stays, so a row is as tall at
+        # 0 or with no set as in progress.
+        self.bar.set_opacity(1 if progress.awarded else 0)
         self.bar.set_fraction(min(1.0, progress.awarded / progress.total))
         if progress.awarded >= progress.total:
             self.add_css_class("mastered")
