@@ -1,18 +1,23 @@
-"""Big Picture's in-game pause menu, the Android pause sheet's (issue 957).
+"""Big Picture's in-game pause menu: a side sheet over the paused game (issues 957, 1536).
 
 The game is a RetroArch window of its own, full screen. The pause gesture
 (Guide by default; Settings › Controllers offers the others) reaches
 OpenEmux through the navigator, which keeps watching the pad during a game
 for that one gesture. The game is paused over the command channel and this
-window comes up over it, full screen, dark, the pad steering it again:
+window comes up over it, full screen, the pad steering it again:
 
-* the game's title, "Playing for 12 min · Snes9x", a HARDCORE tag when
-  RetroAchievements hardcore is on, and ✕;
-* Continue (the accent) and Restart (which asks first);
-* Save and Load, with the slot and whether it holds a state;
-* the slot slider and "See all" (every saved state; A loads one);
-* Fast forward and Slow motion (off in hardcore), Screenshot, Audio,
-  RetroArch's own menu, and Quit, last and in red.
+* behind, the game's picture blurred and dimmed: the newest save state's
+  screenshot, else the cover (``recent.latest_picture``); none, the dark;
+* at the top left, a note naming the gesture: "Guide opened the menu · the
+  game is paused";
+* on the right, a full-height sheet: the game's thumbnail, its title,
+  "Paused · <console>", a HARDCORE tag when RetroAchievements hardcore is on,
+  "Playing for 12 min · Snes9x"; then one row per verb, scrolling on a short
+  screen: Continue (the accent), Save and Load (with the slot and whether it
+  holds a state), the slot slider, See all (every saved state; A loads one),
+  Screenshot, Fast forward and Slow motion (off in hardcore), Audio, Starting
+  point, Graphics, Restart (which asks first), RetroArch's own menu and Quit,
+  last and in red; and the pad's hints at its foot.
 
 Skins, the skin editor and the touch controls are phone things and stay on
 the phone. If the window cannot get in front of the game (a compositor that
@@ -26,15 +31,18 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GLib, Gtk, Pango
+from gi.repository import Adw, Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 from pathlib import Path
 
-from openemux.core import core_options, save_states
+from openemux.core import core_options, cover_cache, pause_trigger, save_states
 from openemux.core.pause_session import MAX_SLOT, MIN_SLOT, PauseSession
+from openemux.core.systems import get_system_display_name
+from openemux.ui.bigpicture import theme
 from openemux.ui.bigpicture.details import shown_title, stamp
+from openemux.ui.bigpicture.recent import latest_picture
 from openemux.ui.bigpicture.splash import core_label
-from openemux.ui.bigpicture.widgets import ROW_ACTION, ROW_CHOICE, Row, Tile, once
+from openemux.ui.bigpicture.widgets import ROW_ACTION, ROW_CHOICE, HintBar, Row, once
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +51,31 @@ ACTIVATION_TIMEOUT_MS = 2000
 #: How long after Save the slot is read again: RetroArch writes the file
 #: after the command, on its own frame.
 SAVE_SETTLE_MS = 600
+#: Where the gesture's key goes in the note's sentence.
+GESTURE_MARK = "\u0000"
+#: The picture's decode size: the backdrop is blurred, so a small one does.
+PICTURE_SIZE = 640
+
+
+def square(pixbuf, size):
+    """The middle square of ``pixbuf``, ``size`` px a side: the thumbnail's crop."""
+    width, height = pixbuf.get_width(), pixbuf.get_height()
+    side = min(width, height)
+    middle = pixbuf.new_subpixbuf((width - side) // 2, (height - side) // 2, side, side)
+    return middle.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
+
+
+def gesture_glyph(mode, g):
+    """The pad's gesture for ``mode`` in the pad's own labels, or ``None`` when off."""
+    if mode == pause_trigger.HOLD_START:
+        return f"{g['start']}⏳"
+    if mode == pause_trigger.START_SELECT:
+        return f"{g['start']} + {g['menu']}"
+    if mode == pause_trigger.L3_R3:
+        return "L3 + R3"
+    if mode == pause_trigger.OFF:
+        return None
+    return g["guide"]
 
 
 class SlotScale(Gtk.Scale):
@@ -69,6 +102,15 @@ class SlotScale(Gtk.Scale):
         return True
 
 
+def _scrolled(child):
+    """A page of the sheet: scrolls up and down when the screen is short."""
+    scrolled = Gtk.ScrolledWindow()
+    scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    scrolled.set_vexpand(True)
+    scrolled.set_child(child)
+    return scrolled
+
+
 class PauseMenuWindow(Adw.Window):
     """The menu over the paused game. One per main window, reused."""
 
@@ -82,6 +124,8 @@ class PauseMenuWindow(Adw.Window):
         #: The game process the Graphics page changed something in (issue 1530).
         self._graphics_changed = None
         self._watchdog = 0
+        #: Bumped on every open: a picture that loads late lands only on its own game.
+        self._picture_job = 0
         self.add_css_class("big-picture")
         self.add_css_class("bp-pause-window")
         self.set_title(t("big_picture.pause.title"))
@@ -92,148 +136,180 @@ class PauseMenuWindow(Adw.Window):
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self._on_key)
         self.add_controller(keys)
+        # "Slot" shows in the hints only while Save, Load or the slider has the focus.
+        self.connect("notify::focus-widget", self._on_focus_moved)
 
-        self.stack = Gtk.Stack()
-        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
-        self.set_content(self.stack)
+        overlay = Gtk.Overlay()
+        self.set_content(overlay)
+        # Behind: the game's picture, blurred and dimmed by the stylesheet.
+        self.backdrop = Gtk.Picture()
+        self.backdrop.add_css_class("bp-pause-backdrop")
+        self.backdrop.set_content_fit(Gtk.ContentFit.COVER)
+        self.backdrop.set_can_shrink(True)
+        self.backdrop.set_hexpand(True)
+        self.backdrop.set_vexpand(True)
+        overlay.set_child(self.backdrop)
 
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        page.set_valign(Gtk.Align.CENTER)
-        page.set_halign(Gtk.Align.CENTER)
-        sheet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        # Top left: which gesture opened the menu.
+        self.gesture_note = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.gesture_note.add_css_class("bp-pause-note")
+        self.gesture_note.set_halign(Gtk.Align.START)
+        self.gesture_note.set_valign(Gtk.Align.START)
+        # The sentence around the key, split where the locale puts {gesture}.
+        self.gesture_before = Gtk.Label(xalign=0.0)
+        self.gesture_before.set_valign(Gtk.Align.CENTER)
+        self.gesture_note.append(self.gesture_before)
+        self.gesture_key = Gtk.Label()
+        self.gesture_key.add_css_class("bp-key")
+        self.gesture_key.set_valign(Gtk.Align.CENTER)
+        self.gesture_note.append(self.gesture_key)
+        self.gesture_label = Gtk.Label(xalign=0.0)
+        self.gesture_label.set_valign(Gtk.Align.CENTER)
+        self.gesture_note.append(self.gesture_label)
+        overlay.add_overlay(self.gesture_note)
+
+        # Right: the sheet, full height.
+        sheet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         sheet.add_css_class("bp-pause-sheet")
-        sheet.set_size_request(1040, -1)
-        page.append(sheet)
+        sheet.set_halign(Gtk.Align.END)
+        sheet.set_valign(Gtk.Align.FILL)
+        self.sheet = sheet
+        overlay.add_overlay(sheet)
 
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        header.add_css_class("bp-pause-header")
+        self.thumbnail = Gtk.Image()
+        self.thumbnail.add_css_class("bp-pause-thumb")
+        self.thumbnail.set_overflow(Gtk.Overflow.HIDDEN)
+        self.thumbnail.set_valign(Gtk.Align.CENTER)
+        header.append(self.thumbnail)
         titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         titles.set_hexpand(True)
-        title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        titles.set_valign(Gtk.Align.CENTER)
         self.title_label = Gtk.Label(xalign=0.0)
-        self.title_label.add_css_class("bp-pane-title")
+        self.title_label.add_css_class("bp-pause-title")
         self.title_label.set_ellipsize(Pango.EllipsizeMode.END)
-        title_row.append(self.title_label)
+        titles.append(self.title_label)
+        status_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.status_label = Gtk.Label(xalign=0.0)
+        self.status_label.add_css_class("bp-pane-meta")
+        self.status_label.set_ellipsize(Pango.EllipsizeMode.END)
+        status_row.append(self.status_label)
         self.hardcore_tag = Gtk.Label(label=t("big_picture.pause.hardcore"))
         self.hardcore_tag.add_css_class("bp-tag")
         self.hardcore_tag.add_css_class("bp-tag-accent")
         self.hardcore_tag.set_valign(Gtk.Align.CENTER)
-        title_row.append(self.hardcore_tag)
+        status_row.append(self.hardcore_tag)
         # A two-player session cannot be paused (issue 1075).
         self.netplay_tag = Gtk.Label(label=t("netplay.pause_off"))
         self.netplay_tag.add_css_class("bp-tag")
         self.netplay_tag.set_valign(Gtk.Align.CENTER)
-        title_row.append(self.netplay_tag)
-        titles.append(title_row)
+        status_row.append(self.netplay_tag)
+        titles.append(status_row)
         self.meta_label = Gtk.Label(xalign=0.0)
         self.meta_label.add_css_class("bp-pane-meta")
+        self.meta_label.set_ellipsize(Pango.EllipsizeMode.END)
         titles.append(self.meta_label)
         header.append(titles)
-        self.close_button = Gtk.Button.new_from_icon_name("window-close-symbolic")
-        self.close_button.add_css_class("bp-icon-button")
-        self.close_button.set_tooltip_text(t("big_picture.pause.continue"))
-        self.close_button.set_valign(Gtk.Align.START)
-        self.close_button.connect("clicked", lambda _b: self.resume())
-        header.append(self.close_button)
         sheet.append(header)
 
-        grid = Gtk.Grid()
-        grid.set_row_spacing(14)
-        grid.set_column_spacing(14)
-        grid.set_column_homogeneous(True)
-        self.continue_tile = Tile(t("big_picture.pause.continue"), icon_name="media-playback-start-symbolic",
-                                  wide=True, fit_name=False, on_activate=self.resume, style="bp-primary")
-        self.restart_tile = Tile(t("big_picture.pause.restart"), icon_name="view-refresh-symbolic",
-                                 wide=True, fit_name=False, on_activate=self._ask_restart)
-        self.save_tile = Tile(t("big_picture.pause.save"), icon_name="media-floppy-symbolic",
-                              wide=True, fit_name=False, on_activate=self._on_save)
-        self.load_tile = Tile(t("big_picture.pause.load"), icon_name="document-open-symbolic",
-                              wide=True, fit_name=False, on_activate=self._on_load)
-        grid.attach(self.continue_tile, 0, 0, 3, 1)
-        grid.attach(self.restart_tile, 3, 0, 3, 1)
-        grid.attach(self.save_tile, 0, 1, 3, 1)
-        grid.attach(self.load_tile, 3, 1, 3, 1)
-        sheet.append(grid)
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.stack.set_vexpand(True)
+        sheet.append(self.stack)
 
-        slots = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        rows.add_css_class("bp-pause-rows")
+        self.rows_box = rows
+        self.continue_row = Row(t("big_picture.pause.continue"), icon_name="media-playback-start-symbolic",
+                                on_activate=self.resume, primary=True)
+        self.save_row = Row(t("big_picture.pause.save"), icon_name="media-floppy-symbolic",
+                            on_activate=self._on_save)
+        self.load_row = Row(t("big_picture.pause.load"), icon_name="document-open-symbolic",
+                            on_activate=self._on_load)
+        slots = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        slots.add_css_class("bp-pause-slot")
         self.slot_label = Gtk.Label(xalign=0.0)
         self.slot_label.add_css_class("bp-row-title")
         self.slot_label.set_width_chars(8)
         slots.append(self.slot_label)
         self.slot_scale = SlotScale(self._on_slot_changed)
         slots.append(self.slot_scale)
-        self.see_all_button = Gtk.Button(label=t("big_picture.pause.see_all"))
-        self.see_all_button.add_css_class("bp-pill-button")
-        self.see_all_button.connect("clicked", lambda _b: self.show_states())
-        slots.append(self.see_all_button)
-        sheet.append(slots)
-
-        tiles = Gtk.Grid()
-        tiles.set_row_spacing(14)
-        tiles.set_column_spacing(14)
-        tiles.set_column_homogeneous(True)
-        self.fast_tile = Tile(t("big_picture.pause.fast_forward"), icon_name="media-seek-forward-symbolic",
-                              fit_name=False, on_activate=self._on_fast_forward)
-        self.slow_tile = Tile(t("big_picture.pause.slow_motion"), icon_name="media-seek-backward-symbolic",
-                              fit_name=False, on_activate=self._on_slow_motion)
-        self.shot_tile = Tile(t("big_picture.pause.screenshot"), icon_name="camera-photo-symbolic",
-                              fit_name=False, on_activate=self._on_screenshot)
-        self.audio_tile = Tile(t("big_picture.pause.audio"), icon_name="audio-volume-high-symbolic",
-                               fit_name=False, on_activate=self._on_mute)
-        self.menu_tile = Tile(t("big_picture.pause.retroarch_menu"), icon_name="open-menu-symbolic",
-                              fit_name=False, on_activate=self._on_retroarch_menu)
-        # The game's Graphics settings, tried on screen (issue 1530).
-        self.graphics_tile = Tile(t("graphics.title"), icon_name="video-display-symbolic",
-                                  fit_name=False, on_activate=self.show_graphics)
+        self.see_all_row = Row(t("big_picture.pause.see_all"), icon_name="view-list-symbolic",
+                               on_activate=self.show_states)
+        self.shot_row = Row(t("big_picture.pause.screenshot"), icon_name="camera-photo-symbolic",
+                            on_activate=self._on_screenshot)
+        self.fast_row = Row(t("big_picture.pause.fast_forward"), icon_name="media-seek-forward-symbolic",
+                            on_activate=self._on_fast_forward)
+        self.slow_row = Row(t("big_picture.pause.slow_motion"), icon_name="media-seek-backward-symbolic",
+                            on_activate=self._on_slow_motion)
+        self.audio_row = Row(t("big_picture.pause.audio"), icon_name="audio-volume-high-symbolic",
+                             on_activate=self._on_mute)
         # The moment on screen, pinned under the game with a name (issue 1215).
-        self.point_tile = Tile(t("big_picture.pause.starting_point"), icon_name="starred-symbolic",
-                               fit_name=False, on_activate=self._on_starting_point)
-        self.quit_tile = Tile(t("big_picture.pause.quit"), icon_name="system-shutdown-symbolic",
-                              fit_name=False, on_activate=self._ask_quit, style="bp-danger")
-        for index, tile in enumerate((self.fast_tile, self.slow_tile, self.shot_tile, self.audio_tile,
-                                      self.point_tile, self.graphics_tile, self.menu_tile, self.quit_tile)):
-            tiles.attach(tile, index, 0, 1, 1)
-        sheet.append(tiles)
-        self.note_label = Gtk.Label(xalign=0.5)
-        self.note_label.add_css_class("bp-pane-meta")
-        sheet.append(self.note_label)
-        self.stack.add_named(page, "main")
+        self.point_row = Row(t("big_picture.pause.starting_point"), icon_name="starred-symbolic",
+                             on_activate=self._on_starting_point)
+        # The game's Graphics settings, tried on screen (issue 1530).
+        self.graphics_row = Row(t("graphics.title"), icon_name="video-display-symbolic",
+                                on_activate=self.show_graphics)
+        self.restart_row = Row(t("big_picture.pause.restart"), icon_name="view-refresh-symbolic",
+                               on_activate=self._ask_restart)
+        self.menu_row = Row(t("big_picture.pause.retroarch_menu"), icon_name="open-menu-symbolic",
+                            on_activate=self._on_retroarch_menu)
+        self.quit_row = Row(t("big_picture.pause.quit"), icon_name="system-shutdown-symbolic",
+                            on_activate=self._ask_quit, destructive=True)
+        for child in (self.continue_row, self.save_row, self.load_row, slots, self.see_all_row,
+                      self.shot_row, self.fast_row, self.slow_row, self.audio_row, self.point_row,
+                      self.graphics_row, self.restart_row, self.menu_row, self.quit_row):
+            rows.append(child)
+        self.stack.add_named(_scrolled(rows), "main")
 
-        states_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        states_page.set_valign(Gtk.Align.CENTER)
-        states_page.set_halign(Gtk.Align.CENTER)
-        states_page.set_size_request(1040, -1)
+        states_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        states_page.add_css_class("bp-pause-rows")
         heading = Gtk.Label(label=t("big_picture.pause.states"), xalign=0.0)
-        heading.add_css_class("bp-pane-title")
+        heading.add_css_class("bp-section-title")
         states_page.append(heading)
-        self.states_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.states_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.states_box.add_css_class("bp-pause-rows")
         states_page.append(self.states_box)
         self.states_empty = Gtk.Label(label=t("big_picture.pane.states.empty"), xalign=0.0)
         self.states_empty.add_css_class("bp-pane-meta")
+        self.states_empty.set_wrap(True)
         states_page.append(self.states_empty)
         self.state_rows = []
-        self.stack.add_named(states_page, "states")
+        self.stack.add_named(_scrolled(states_page), "states")
 
-        graphics_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        graphics_page.set_valign(Gtk.Align.CENTER)
-        graphics_page.set_halign(Gtk.Align.CENTER)
-        graphics_page.set_size_request(1040, -1)
+        graphics_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        graphics_page.add_css_class("bp-pause-rows")
         heading = Gtk.Label(label=t("graphics.title"), xalign=0.0)
-        heading.add_css_class("bp-pane-title")
+        heading.add_css_class("bp-section-title")
         graphics_page.append(heading)
         lead = Gtk.Label(label=t("graphics.pause.lead"), xalign=0.0)
         lead.add_css_class("bp-pane-meta")
         lead.set_wrap(True)
         graphics_page.append(lead)
-        self.graphics_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.graphics_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.graphics_box.add_css_class("bp-pause-rows")
         graphics_page.append(self.graphics_box)
         self.graphics_rows = {}
-        self.restart_row = Row(
+        self.graphics_restart_row = Row(
             t("graphics.pause.restart"), t("graphics.pause.restart.subtitle"), kind=ROW_ACTION,
             on_activate=self._restart_for_graphics,
         )
-        self.restart_row.set_visible(False)
-        graphics_page.append(self.restart_row)
-        self.stack.add_named(graphics_page, "graphics")
+        self.graphics_restart_row.set_visible(False)
+        graphics_page.append(self.graphics_restart_row)
+        self.stack.add_named(_scrolled(graphics_page), "graphics")
+
+        # What the last verb did ("Saved to slot 1"), under the list.
+        self.note_label = Gtk.Label(xalign=0.0)
+        self.note_label.add_css_class("bp-pane-meta")
+        self.note_label.set_wrap(True)
+        sheet.append(self.note_label)
+        # The pad's hints at the sheet's foot: the shell's bar is behind the
+        # game, so the window carries one of its own.
+        self.hint_bar = HintBar()
+        self.hint_bar.add_css_class("bp-pause-hints")
+        self.hint_bar.clock.set_visible(False)
+        sheet.append(self.hint_bar)
 
     # -- opening and closing -------------------------------------------------------
     def session_for(self, rom):
@@ -269,10 +345,12 @@ class PauseMenuWindow(Adw.Window):
         self.stack.set_visible_child_name("main")
         self.note_label.set_label("")
         self._sync()
+        self._sync_gesture()
+        self._load_picture()
         self.slot_scale.set_value(session.slot)
         self.present()
         self.fullscreen()
-        GLib.idle_add(once(self.continue_tile.grab_focus))
+        GLib.idle_add(once(self.continue_row.grab_focus))
         self._arm_watchdog()
         self.win.navigation.refresh_hints(force=True)
         logger.info("pause menu: open for %s", rom.get("name", ""))
@@ -325,24 +403,40 @@ class PauseMenuWindow(Adw.Window):
         """B: out of "See all", else back to the game."""
         if self.stack.get_visible_child_name() == "states":
             self.stack.set_visible_child_name("main")
-            GLib.idle_add(once(self.see_all_button.grab_focus))
+            GLib.idle_add(once(self.see_all_row.grab_focus))
             return True
         if self.stack.get_visible_child_name() == "graphics":
             self.stack.set_visible_child_name("main")
-            GLib.idle_add(once(self.graphics_tile.grab_focus))
+            GLib.idle_add(once(self.graphics_row.grab_focus))
             return True
         return self.resume()
 
     def step_slot(self, delta):
         return self.slot_scale.step(delta)
 
+    def _slot_focused(self):
+        """Save, Load or the slider has the focus: the shoulders' slot is worth saying."""
+        return self.get_focus() in (self.save_row, self.load_row, self.slot_scale)
+
     def hints(self, g, t):
-        return [
-            (g["confirm"], t("big_picture.hints.choose")),
-            (g["back"], t("hints.back")),
-            (g["consoles"], t("big_picture.pause.slot_hint")),
-            (g["guide"], t("big_picture.pause.back_to_game")),
+        pairs = [
+            (g["confirm"], t("big_picture.hints.select")),
+            (g["back"], t("big_picture.pause.continue")),
+            (g["guide"], t("big_picture.pause.continue")),
         ]
+        if self.stack.get_visible_child_name() != "main":
+            pairs[1] = (g["back"], t("hints.back"))
+        if self._slot_focused():
+            pairs.append((g["consoles"], t("big_picture.pause.slot_hint")))
+        return pairs
+
+    def set_hints(self, pairs, confirm_glyph=None):
+        """The pairs the navigator worked out, on the sheet's own bar."""
+        self.hint_bar.set_hints(pairs, confirm_glyph=confirm_glyph)
+
+    def _on_focus_moved(self, *_args):
+        if self.win.pause_menu_open:
+            self.win.navigation.refresh_hints(force=True)
 
     # -- what it shows --------------------------------------------------------------------
     def _states(self):
@@ -353,27 +447,75 @@ class PauseMenuWindow(Adw.Window):
     def _core_label(self):
         return core_label(self.win, self.rom or {})
 
+    def _sync_gesture(self):
+        """The note at the top left: the gesture of Settings › Controllers, in the pad's labels."""
+        mode = self.win.config_manager.get_big_picture_settings()["pause_trigger"]
+        glyph = gesture_glyph(mode, self.win.navigation.glyphs())
+        self.gesture_key.set_visible(glyph is not None)
+        self.gesture_key.set_label(glyph or "")
+        if glyph is None:
+            before, after = "", self.t("big_picture.pause.note_off")
+        else:
+            before, _mark, after = self.t("big_picture.pause.note", gesture=GESTURE_MARK).partition(GESTURE_MARK)
+        self.gesture_before.set_label(before.strip())
+        self.gesture_before.set_visible(bool(before.strip()))
+        self.gesture_label.set_label(after.strip())
+
+    def _load_picture(self):
+        """The game's newest state screenshot, else its cover: the backdrop and the thumbnail."""
+        self._picture_job += 1
+        job = self._picture_job
+        self.backdrop.set_paintable(None)
+        self.thumbnail.set_from_paintable(None)
+        self.thumbnail.set_visible(False)
+        shell = getattr(self.win, "big_picture_shell", None)
+        size = theme.px("pause_thumb", shell.scale() if shell is not None else 1.0)
+        self.thumbnail.set_pixel_size(size)
+        win, rom = self.win, dict(self.rom or {})
+
+        def _worker():
+            path = latest_picture(win, rom)
+            pixbuf = cover_cache.load_cover(str(path), PICTURE_SIZE, PICTURE_SIZE) if path else None
+            GLib.idle_add(self._apply_picture, job, pixbuf, size)
+
+        cover_cache.submit(_worker)
+
+    def _apply_picture(self, job, pixbuf, size):
+        if job != self._picture_job or pixbuf is None:
+            return GLib.SOURCE_REMOVE
+        from openemux.ui.rom_card import texture_for
+
+        self.backdrop.set_paintable(texture_for(pixbuf))
+        self.thumbnail.set_from_paintable(Gdk.Texture.new_for_pixbuf(square(pixbuf, size * 2)))
+        self.thumbnail.set_visible(True)
+        return GLib.SOURCE_REMOVE
+
     def _sync(self):
         t, session = self.t, self.session
+        rom = self.rom or {}
         self.title_label.set_label(shown_title(self.win, self.rom) if self.rom else "")
+        console = rom.get("console")
+        self.status_label.set_label(
+            t("big_picture.pause.paused_on", console=get_system_display_name(console)) if console else ""
+        )
         minutes = session.played_minutes()
         parts = [t("big_picture.pause.playing_for", minutes=minutes), self._core_label()]
         self.meta_label.set_label(" · ".join(part for part in parts if part))
         self.hardcore_tag.set_visible(session.hardcore)
         self.netplay_tag.set_visible(not session.pause_allowed)
-        self.fast_tile.set_sensitive(session.speed_allowed)
-        self.menu_tile.set_sensitive(session.menu_allowed)
-        self.slow_tile.set_sensitive(session.speed_allowed)
+        self.fast_row.set_sensitive(session.speed_allowed)
+        self.menu_row.set_sensitive(session.menu_allowed)
+        self.slow_row.set_sensitive(session.speed_allowed)
         # Hardcore refuses states; a session's other player would be thrown out.
-        self.point_tile.set_sensitive(session.speed_allowed)
+        self.point_row.set_sensitive(session.speed_allowed)
         # Never in a game played together (issue 1530).
-        self.graphics_tile.set_visible(session.pause_allowed and bool(self._graphics_options()))
-        for tile, on in ((self.fast_tile, session.fast_forward), (self.slow_tile, session.slow_motion),
-                         (self.audio_tile, session.muted)):
+        self.graphics_row.set_visible(session.pause_allowed and bool(self._graphics_options()))
+        for row, on in ((self.fast_row, session.fast_forward), (self.slow_row, session.slow_motion),
+                        (self.audio_row, session.muted)):
             if on:
-                tile.add_css_class("bp-on")
+                row.add_css_class("bp-on")
             else:
-                tile.remove_css_class("bp-on")
+                row.remove_css_class("bp-on")
         self._sync_slot()
 
     def _sync_slot(self):
@@ -384,9 +526,9 @@ class PauseMenuWindow(Adw.Window):
         used = any(state.slot == slot for state in self._states())
         self.slot_label.set_label(t("details.states.slot", slot=slot))
         caption = t("big_picture.pause.slot_used" if used else "big_picture.pause.slot_empty", slot=slot)
-        self.save_tile.set_count(caption)
-        self.load_tile.set_count(caption)
-        self.load_tile.set_sensitive(used and self.session.load_allowed)
+        self.save_row.set_subtitle(caption)
+        self.load_row.set_subtitle(caption)
+        self.load_row.set_sensitive(used and self.session.load_allowed)
 
     def _on_slot_changed(self, slot):
         if self.session is not None:
@@ -492,7 +634,9 @@ class PauseMenuWindow(Adw.Window):
             child = following
         self.graphics_rows = {}
         # "Restart and continue" while this game has a change it may not show yet.
-        self.restart_row.set_visible(self._graphics_changed is not None and self._graphics_changed is self._process)
+        self.graphics_restart_row.set_visible(
+            self._graphics_changed is not None and self._graphics_changed is self._process
+        )
         for option in self._graphics_options():
             subtitle = t("graphics.pause.after_restart") if option.restart else t(core_options.description_key(option))
             row = Row(
@@ -525,7 +669,7 @@ class PauseMenuWindow(Adw.Window):
             if launch_options is not None:
                 launch_options.own(written)
         self._graphics_changed = self._process
-        self.restart_row.set_visible(True)
+        self.graphics_restart_row.set_visible(True)
         return value
 
     def _restart_for_graphics(self):
@@ -563,4 +707,4 @@ class PauseMenuWindow(Adw.Window):
             self.resume()
 
 
-__all__ = ["PauseMenuWindow", "SlotScale", "ACTIVATION_TIMEOUT_MS"]
+__all__ = ["PauseMenuWindow", "SlotScale", "ACTIVATION_TIMEOUT_MS", "gesture_glyph", "square"]

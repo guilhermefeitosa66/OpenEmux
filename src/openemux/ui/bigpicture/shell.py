@@ -730,6 +730,10 @@ class BigPictureShell(Gtk.Box):
     def set_hints(self, pairs):
         glyphs = self.win.navigation.glyphs()
         self.hint_bar.set_hints(pairs, confirm_glyph=glyphs.get("confirm"))
+        # The pause window covers this bar: its sheet shows the same hints (issue 1536).
+        pause = getattr(self.win, "pause_menu", None)
+        if pause is not None and getattr(self.win, "pause_menu_open", False):
+            pause.set_hints(pairs, confirm_glyph=glyphs.get("confirm"))
 
     def hints_for(self, context, glyphs):
         """The hint pairs for a shell context, by the page that owns it."""

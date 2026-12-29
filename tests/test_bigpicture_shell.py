@@ -183,7 +183,6 @@ class TheTabs(BigPictureCase):
         natural = self.shell.rail.measure(Gtk.Orientation.HORIZONTAL, -1)[1]
         self.assertLess(natural, 232 * scale / 2 + theme.px("gap", scale))
         self.assertLessEqual(theme.SIZES["rail_width"], 232 // 2)
-        self.assertEqual(theme.SIZES["pause_icon"], 34)
         for button in (*self.shell.rail.buttons.values(), self.shell.rail.desktop):
             self.assertEqual(button.label.get_layout().get_unknown_glyphs_count(), 0)
             self.assertFalse(button.label.get_layout().is_ellipsized())

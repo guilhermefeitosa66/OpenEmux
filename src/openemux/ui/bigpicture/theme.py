@@ -97,8 +97,11 @@ SIZES = {
     "rail_label": 15,
     "rail_pill": 60,
     "logo": 48,
-    # The pause menu's tile icons, the rail's old size.
-    "pause_icon": 34,
+    # The pause menu's side sheet (issue 1536): a third of a 1080p screen,
+    # the game's thumbnail, its title and the gesture note at the top left.
+    "pause_sheet_w": 600,
+    "pause_thumb": 96,
+    "pause_title": 30,
     "page_title": 58,
     "page_subtitle": 22,
     "section_title": 26,
@@ -130,8 +133,6 @@ SIZES = {
     "icon_button": 66,
     "list_row": 92,
     "state_thumb": 160,
-    "pause_tile_h": 132,
-    "pause_tile_w": 216,
     "focus_mat": 9,
     "segment": 66,
     # The details page's placeholder when a game has no cover.
@@ -744,7 +745,7 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     min-height: {s('list_row')}px;
 }}
 
-/* Tiles: the pause menu's, the BIOS card. */
+/* Tiles: the BIOS card, the System tiles. */
 .big-picture .bp-tile {{
     min-width: {s('tile_width')}px;
     min-height: {s('tile_height')}px;
@@ -1344,24 +1345,72 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     font-size: {s('row_title')}px;
     color: {p['danger']};
 }}
+/* The pause menu (issue 1536): the game's picture behind, blurred and
+   dimmed; the note at the top left; the sheet on the right, full height. */
+.bp-pause-window .bp-pause-backdrop {{
+    filter: blur({max(4, s('gap'))}px) brightness(0.5) saturate(1.15);
+}}
+.bp-pause-window .bp-pause-note {{
+    margin: {s('gap') * 3}px {s('safe_x') // 2}px;
+    border-spacing: {s('gap')}px;
+    font-size: {s('hint')}px;
+    color: {p['game_text']};
+}}
 .bp-pause-window .bp-pause-sheet {{
-    background-color: {p['sheet']};
-    border-radius: {s('radius') + 10}px;
-    border: 1px solid {p['border']};
-    padding: {s('gap') * 2}px;
+    min-width: {s('pause_sheet_w')}px;
+    background-color: alpha({p['sheet']}, 0.94);
+    border-left: 1px solid {p['border']};
+    padding: {s('gap') * 3}px {s('gap') * 3}px 0 {s('gap') * 3}px;
 }}
-.bp-pause-window .bp-tile {{
-    min-width: {s('pause_tile_w')}px;
-    min-height: {s('pause_tile_h')}px;
+.bp-pause-window .bp-pause-header {{
+    border-spacing: {s('gap') + 4}px;
+    margin-bottom: {s('gap')}px;
 }}
-.bp-pause-window .bp-tile image,
-.bp-pause-window .bp-tile.bp-wide image.bp-badge {{
-    -gtk-icon-size: {s('pause_icon')}px;
+.bp-pause-window .bp-pause-thumb {{
+    border-radius: {s('radius_small')}px;
 }}
-.bp-pause-window .bp-tile.bp-primary {{
+.bp-pause-window .bp-pause-title {{
+    font-size: {s('pause_title')}px;
+    font-weight: 700;
+}}
+.bp-pause-window .bp-pause-rows {{
+    border-spacing: {s('gap') // 2}px;
+}}
+.bp-pause-window .bp-pause-rows .bp-row {{
+    background-color: transparent;
+    border-color: transparent;
+    border-radius: {s('radius_small') + 4}px;
+}}
+.bp-pause-window .bp-pause-rows .bp-row.bp-primary {{
     background-color: {p['accent']};
     border-color: {p['accent']};
     color: {p['on_accent']};
+}}
+.bp-pause-window .bp-pause-rows .bp-row.bp-primary .bp-row-subtitle,
+.bp-pause-window .bp-pause-rows .bp-row.bp-primary .bp-row-chevron {{
+    color: {p['on_accent']};
+}}
+.bp-pause-window .bp-pause-rows .bp-row.bp-danger,
+.bp-pause-window .bp-pause-rows .bp-row.bp-danger image {{
+    color: {p['danger']};
+}}
+.bp-pause-window .bp-pause-rows .bp-row.bp-on {{
+    background-color: {p['accent_soft']};
+    border-color: {p['accent_soft']};
+}}
+.bp-pause-window .bp-pause-rows .bp-row.bp-on .bp-row-title,
+.bp-pause-window .bp-pause-rows .bp-row.bp-on image {{
+    color: {p['accent_on_soft']};
+}}
+.bp-pause-window .bp-pause-slot {{
+    min-height: {s('row_height')}px;
+    padding: 0 {s('row_padding')}px;
+    border-spacing: {s('gap')}px;
+}}
+.bp-pause-window .bp-pause-sheet .bp-hints {{
+    background: none;
+    border-top: none;
+    padding: 0;
 }}
 .bp-pause-window scale trough {{
     min-height: {max(6, s('gap') // 2)}px;
@@ -1445,7 +1494,7 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 .big-picture .bp-banner:focus,
 .big-picture .bp-state:focus,
 .big-picture .bp-back-link:focus,
-.bp-pause-window .bp-tile:focus,
+.bp-pause-window .bp-pause-rows .bp-row:focus,
 .bp-pause-window .bp-row:focus {{
     background-color: {p['focus_fill']};
     border-color: {p['focus_fill']};
@@ -1458,7 +1507,7 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 .big-picture .bp-segment.bp-current:focus,
 .big-picture .bp-row.bp-current:focus,
 .big-picture .bp-tab.bp-current:focus .bp-tab-pill,
-.bp-pause-window .bp-tile.bp-on:focus {{
+.bp-pause-window .bp-pause-rows .bp-row.bp-on:focus {{
     background-color: {p['focus_selected']};
     color: {p['on_focus']};
 }}
@@ -1473,7 +1522,7 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 .big-picture .bp-row.bp-primary:focus,
 .big-picture .bp-button.suggested-action:focus,
 .big-picture .bp-osk-key.suggested-action:focus,
-.bp-pause-window .bp-tile.bp-primary:focus {{
+.bp-pause-window .bp-pause-rows .bp-row.bp-primary:focus {{
     background-color: {p['focus_accent']};
     border-color: {p['focus_accent']};
     outline: none;
