@@ -441,6 +441,87 @@ class CardTests(_Case):
         self.assertNotIn("achievements", self.win.metadata.columns_for({"view_mode": VIEW_MODE_LIST}))
         self.assertEqual(len(self.win.metadata.column_choices()), len(choices) - 1)
 
+    def table_rows(self):
+        self.sign_in()
+        self.config.set_table_columns(["genre", "achievements"])
+        self.win._apply_view_mode(VIEW_MODE_LIST)
+        self.win._reload_current_page()
+        grid = self.show_with_cards("SFC")
+        return grid, self.cards(grid)
+
+    def test_the_table_cell_has_the_trophy_and_the_bar(self):
+        # Issue 1545: the card's trophy and bar, in the row's column.
+        grid, rows = self.table_rows()
+        row = rows[self.sfc["path"]]
+        cell = row.achievements_cell
+        self.assertIs(cell.label, row.column_labels[1][1])
+        self.assertTrue(cell.icon.get_visible())
+        self.assertTrue(cell.bar.get_visible())
+        self.assertTrue(cell.bar.has_css_class("achievements-bar"))
+        self.assertAlmostEqual(cell.bar.get_fraction(), 1 / 3)
+        self.assertFalse(cell.has_css_class("mastered"))
+        # Nothing at 0, as the card hides its bar.
+        other = rows[self.sfc2["path"]].achievements_cell
+        self.assertTrue(other.icon.get_visible())
+        self.assertFalse(other.bar.get_visible())
+        # Mastered: the accent trophy and a full bar, redrawn in place.
+        self.ach.cache.set_details(100, {"total": 3, "awarded": 3, "achievements": []}, now=1)
+        self.assertTrue(grid.refresh_rom_achievements(self.sfc["path"]))
+        self.assertTrue(cell.has_css_class("mastered"))
+        self.assertEqual(cell.bar.get_fraction(), 1.0)
+        self.ach.cache.set_details(100, {"total": 3, "awarded": 2, "achievements": []}, now=1)
+        grid.refresh_achievements()
+        self.assertFalse(cell.has_css_class("mastered"))
+        self.assertAlmostEqual(cell.bar.get_fraction(), 2 / 3)
+
+    def test_a_game_without_a_set_leaves_the_cell_empty(self):
+        _grid, rows = self.table_rows()
+        row = rows[self.sfc["path"]]
+        cell = row.achievements_cell
+        self.ach.cache.set_details(100, {"total": 3, "awarded": 3, "achievements": []}, now=1)
+        row.sync_columns()
+        self.assertTrue(cell.has_css_class("mastered"))
+        # A recycled row lands on a game with no set: nothing of the last one stays.
+        with mock.patch.object(row.ctx, "achievements", lambda _path: None):
+            row.sync_columns()
+        self.assertFalse(cell.icon.get_visible())
+        self.assertFalse(cell.bar.get_visible())
+        self.assertFalse(cell.has_css_class("mastered"))
+        # An empty set is no set, on the card and here.
+        with mock.patch.object(row.ctx, "achievements", lambda _path: Progress(1, 0, 0, 0)):
+            row.sync_columns()
+        self.assertFalse(cell.icon.get_visible())
+
+    def test_the_table_cell_says_the_progress(self):
+        _grid, rows = self.table_rows()
+        cell = rows[self.sfc["path"]].achievements_cell
+        said = self.said("achievements.card.a11y", unlocked=1, total=3)
+        with mock.patch.object(cell.label, "update_property") as update:
+            cell.show(Progress(100, 3, 1, 0), self.win.t)
+            update.assert_called_once_with([Gtk.AccessibleProperty.LABEL], [said])
+            update.reset_mock()
+            cell.show(None, None)
+            update.assert_called_once_with([Gtk.AccessibleProperty.LABEL], [""])
+
+    def test_a_narrow_column_keeps_the_trophy_and_the_bar(self):
+        # The bar asks no width of its own: the column shrinks to the trophy
+        # and an ellipsis, not to Adwaita's 150 px trough.
+        _grid, rows = self.table_rows()
+        cell = rows[self.sfc["path"]].achievements_cell
+        minimum, natural, _b, _bn = cell.measure(Gtk.Orientation.HORIZONTAL, -1)
+        self.assertLess(minimum, 60)
+        self.assertGreaterEqual(natural, minimum)
+
+    def test_rows_without_the_column_build_no_cell(self):
+        self.sign_in()
+        self.config.set_table_columns(["genre"])
+        self.win._apply_view_mode(VIEW_MODE_LIST)
+        self.win._reload_current_page()
+        grid = self.show_with_cards("SFC")
+        for row in grid._bound.values():
+            self.assertIsNone(row.achievements_cell)
+            row.sync_columns()
+
     def test_cell_values(self):
         store = mock.Mock()
         store.value.return_value = "Square"

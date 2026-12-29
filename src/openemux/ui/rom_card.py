@@ -20,6 +20,7 @@ from gi.repository import Adw, Gdk, GLib, GObject, Gio, Gtk, Pango
 
 from openemux.core import cartridge_render, cover_cache, play_status, rom_patches
 from openemux.core.library_view import (
+    ACHIEVEMENTS_COLUMN,
     TABLE_ART_NONE,
     TABLE_BADGES_WIDTH,
     TABLE_COLUMN_CHARS,
@@ -323,6 +324,55 @@ class CardContext:
 
 #: What a card that never drew its achievements has shown: not even "none".
 _NOT_SHOWN = object()
+
+
+class AchievementsCell(Gtk.Box):
+    """The Table's achievements cell (issue 1545): the card's language in a row.
+
+    The trophy and the column's text on one line, the card's progress bar
+    (the same widget and ``.achievements-bar`` class) under them. In a narrow
+    column the text ellipsizes from its end, the percent first, and the
+    trophy and the bar stay. The states are the card's: nothing for a game
+    with no set (or not checked yet), no bar at 0, the accent when mastered.
+    """
+
+    def __init__(self, label):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        self.add_css_class("achievements-cell")
+        self.set_valign(Gtk.Align.CENTER)
+        self.label = label
+        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.icon = Gtk.Image.new_from_icon_name(TROPHY_ICON)
+        self.icon.set_accessible_role(Gtk.AccessibleRole.PRESENTATION)
+        line.append(self.icon)
+        line.append(label)
+        self.append(line)
+        self.bar = Gtk.ProgressBar()
+        self.bar.add_css_class("achievements-bar")
+        self.bar.set_hexpand(True)
+        self.bar.set_can_target(False)
+        self.append(self.bar)
+        self.show(None, None)
+
+    def show(self, progress, t):
+        """Draw ``progress`` (``achievements_cache.Progress`` or None)."""
+        if progress is None:
+            self.icon.set_visible(False)
+            self.bar.set_visible(False)
+            self.remove_css_class("mastered")
+            self.label.update_property([Gtk.AccessibleProperty.LABEL], [""])
+            return
+        self.icon.set_visible(True)
+        self.bar.set_visible(bool(progress.awarded))
+        self.bar.set_fraction(min(1.0, progress.awarded / progress.total))
+        if progress.awarded >= progress.total:
+            self.add_css_class("mastered")
+        else:
+            self.remove_css_class("mastered")
+        self.label.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            [t("achievements.card.a11y", unlocked=progress.awarded, total=progress.total)],
+        )
 
 
 class RomItem(Gtk.Box):
@@ -720,6 +770,8 @@ class RomItem(Gtk.Box):
         # One fixed-width cell per Table column (issue 1023), the same width
         # the page's header gives it, so they line up without measuring.
         self.column_labels = []
+        #: The achievements column's trophy and bar (issue 1545), when shown.
+        self.achievements_cell = None
         # Each sits in a cell as wide as its column (issue 1039): the
         # default width in characters, or the one the user dragged it to.
         last = len(ctx.table_columns) - 1
@@ -730,8 +782,12 @@ class RomItem(Gtk.Box):
             label.set_ellipsize(Pango.EllipsizeMode.END)
             label.add_css_class("dim-label")
             label.add_css_class("rom-column")
+            content = label
+            if field == ACHIEVEMENTS_COLUMN:
+                self.achievements_cell = AchievementsCell(label)
+                content = self.achievements_cell
             cell = TableCell(
-                label,
+                content,
                 field,
                 TABLE_COLUMN_CHARS[field],
                 TABLE_COLUMN_CHARS[field],
@@ -1596,6 +1652,8 @@ class RomItem(Gtk.Box):
                 continue
             label.set_label(value)
             label.set_tooltip_text(value or None)
+        if self.achievements_cell is not None:
+            self.achievements_cell.show(self._achievements_progress(), self.t)
 
     def _status_now(self):
         lookup = self.ctx.metadata_value
