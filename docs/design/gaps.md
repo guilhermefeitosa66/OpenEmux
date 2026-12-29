@@ -16,7 +16,7 @@ Some gaps are the same problem seen from two pages. Fix them together:
 | Spacing and type off the scales | F-05, D-10, F-07, F-08, A-04, F-09 |
 | Title Case and "..." left in strings | D-14, F-13 |
 | Narrow widths, dialog sizes and breakpoints | D-13, D-19 |
-| Focus models (ring vs fill) and focusable back links | F-15, BP-01, BP-07, BP-11, BP-13 |
+| Focus models (ring vs fill) and focusable back links | F-15, BP-07, BP-11, BP-13 |
 | Reduced motion not respected everywhere | F-10, P-15, P-16 |
 | Right-to-left readiness | F-17, P-14 |
 | Toasts: two styles on Android, no action button, not reachable by pad | A-09, P-02, P-09 |
@@ -52,7 +52,6 @@ Some gaps are the same problem seen from two pages. Fix them together:
 
 ## Big Picture
 
-- **BP-01** ([big-picture.md, Gaps](big-picture.md#gaps)): The focus block's comment says art items "sit on a plate of the tone and grow a little" (`theme.py`, focus section), but no rule scales anything; Android scales focused items (`Gamepad.kt` `gamepadFocus`, `scale`, 120 ms). **Fix:** either add a `transform: scale()` on focused art items (GTK 4 CSS supports it) or fix the comment.
 - **BP-02** ([big-picture.md, Gaps](big-picture.md#gaps)): Many sizes are fixed pixels in Python and do not follow the scale: box spacings everywhere (`spacing=24` in `BigPage`, 28 in the hint bar, 10 in the OSK grid, 48 between the details columns), `GRID_SPACING` = 24 on Collections, the Settings left column `set_size_request(560, -1)`, the splash art 420 × 420, Recent thumbnails 128 × 96, the row icon 28, the tile icon 36, the Import format icon 40, the spinner 32. At 720p or with Text size 150 % they keep their 1080p value while the text around them scales. **Fix:** route them through `theme.px()` or move them into the generated stylesheet (`border-spacing`, `min-width`).
 - **BP-03** ([big-picture.md, Game details](big-picture.md#game-details)): Two sources for one size: the state tile's picture is sized from `STATE_THUMBNAIL` = 72 × scale in Python (`details.py`) while the stylesheet asks `.bp-state picture` for 120 px min height and `.bp-state` for 160 wide (`state_thumb`); `SIZES["state_tile"]` = 150 is defined and never used; `COVER_SIZE` repeats `cover_w`/`cover_h`; the splash's `ART_SIZE` (420 × 420) sits next to `splash_art_h` = 400. **Fix:** read every size from `theme.SIZES` through `theme.px()` and delete the unused key.
 - **BP-05** ([big-picture.md, Scope card](big-picture.md#scope-card)): Card text is hard-coded white (`color: #ffffff`, eyebrow and count `rgba(255,255,255,…)`) while Favorites and playlist cards have no console color and sit on `surface2`. Under a light custom theme `surface2` is the theme's `popover_bg`, so those cards get white text on a light background (no contrast floor is applied to them). **Fix:** derive the card ink from the card's background (`readable_on`), as the palette already does for the other roles.

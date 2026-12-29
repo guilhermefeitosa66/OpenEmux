@@ -23897,13 +23897,14 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
   4. Switch the view to the grid and to the list (the switch in the header row) and repeat the
      Down-to-the-end shot of step 3 in each.
   5. `make devbox-res RES=1920x1080` and repeat steps 1–4.
-- **Expected:** the focused card's purple plate (the mat around a console card or a game's art) and
-  a focused tile's purple fill are whole: rounded on every corner, nothing cut straight at the left
-  end, the right end or the bottom of the area that scrolls. The cards and the tiles still start
-  on the page margin, in line with the page title.
+- **Expected:** the focused item is whole: a console card in the accent, a lifted game's cover or
+  cartridge with its shadow (issue 1534), a focused tile's purple fill, rounded on every corner,
+  nothing cut straight at the left end, the right end, the top or the bottom of the area that
+  scrolls. The cards and the tiles still start on the page margin, in line with the page title.
 - **Check:** the screenshots show the above; `tests/test_bigpicture_scrollers.py`
-  (`test_the_focus_mat_of_a_card_at_the_row_end_is_inside_the_clip`,
-  `test_the_gutter_is_the_focus_mat_at_scale`).
+  (`test_the_room_of_a_card_at_the_row_end_is_inside_the_clip`,
+  `test_the_gutter_is_the_focus_room_at_scale`,
+  `test_a_lifted_tile_has_room_above_and_below_in_its_row`).
 
 ### RT-1227 — Big Picture never shows a scrollbar; the desktop keeps its own
 - **Area:** Navigation
@@ -34047,6 +34048,76 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 - **Check:** the screenshot shows the above; `tests/test_bigpicture_games.py`
   (`test_the_filter_chooser_counts_and_filters`), `tests/test_bigpicture_shell.py`
   (`test_the_keyboard_keys_stand_in_for_the_pad`).
+
+### RT-3051 — A focused picture lifts: a shadow and a slight scale, no border
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, at least three games played (so Home
+  shows "Jump back in"), locale English, animations on (the desktop's default).
+- **Steps:**
+  1. `make devbox-res RES=1280x720`, start the app, press F11. On Home the first "Jump back in" tile
+     is focused; `make devbox-shot OUT=$SCRATCH/bp-lift-home.png`. Press Right twice, shoot again.
+  2. Press Down into "Consoles", then Up back to the tiles.
+  3. Open "Game Boy Advance" (Library, PgUp/PgDn to "GBA"), switch the view to "Covers", focus the
+     first game; shoot. Walk Right to the end of the row and Down to the last row; shoot at each.
+  4. Switch the view to "Cartridges" and repeat 3.
+  5. Set Settings › Theme to Nord and then to Gruvbox Light, repeat 1 and 3.
+- **Expected:** 1: the focused tile is a little larger (about 6 %) than the others, with a soft dark
+  shadow under it; no border, no plate or coloured frame; its top and bottom are whole, and the
+  other tiles do not move. The play badge shows on the focused tile only. 2: the focus leaves and
+  comes back with the same lift; nothing in the row moves. 3: the focused cover grows about 8 %
+  with a shadow under it, over no background; it stays inside its own column, its neighbours do
+  not move, and nothing is cut at the first or last row or column. 4: the same with the cartridge,
+  its shadow following the cartridge's outline (no rectangle around it). 5: the lift reads in
+  every theme.
+- **Check:** the screenshots show the above; `tests/test_bigpicture_theme.py` (`FocusLiftTest`);
+  the lookbook's `big-picture/home` and `big-picture/games-covers` images.
+
+### RT-3052 — With animations off, a focused picture keeps its size and still casts its shadow
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-3051.
+- **Steps:**
+  1. Turn animations off: `./devbox/devbox.sh exec gsettings set org.gnome.desktop.interface
+     enable-animations false` (or GNOME Settings › Accessibility › Reduce animation).
+  2. Repeat steps 1 and 3 of RT-3051.
+  3. Turn animations back on (`... enable-animations true`).
+- **Expected:** 2: the focused tile and cover are the same size as the others, with the shadow
+  under them; no movement at all when the focus moves. 3: the lift comes back.
+- **Check:** `tests/test_bigpicture_theme.py` (`test_the_scale_only_with_animations_on`).
+
+### RT-3053 — A focused console card changes colour, at its own size
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-3051.
+- **Steps:**
+  1. On Home press Down into "Consoles" and Right across the cards; shoot a few.
+  2. Open "Collections" and walk its cards.
+  3. Under a custom theme with "Console list" set to one colour (Settings › Theme), repeat 1.
+- **Expected:** 1: the focused card's background turns the accent purple (#7C3AED), its name, code
+  and count white; no border and no plate around it, its size unchanged, nothing cut at the top or
+  bottom of the row. A purple console's card (GBC) is still told apart: the accent is brighter.
+  2: the same. 3: the focused card takes the accent over the theme's console colour.
+- **Check:** `tests/test_bigpicture_theme.py` (`test_a_console_card_takes_the_accent_at_its_own_size`,
+  `test_the_focused_card_wins_over_a_themed_console_list`); the lookbook's
+  `foundations/focus-fill-big-picture` image.
+
+### RT-3054 — Every console's cell fits its cover in Big Picture
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-3051.
+- **Steps:**
+  1. In the Library, walk the console strip (PgUp/PgDn) through every console of the synthetic
+     library (NES, SNES, N64, GB, GBC, GBA, NDS, SMS, MD, PS1) in "Covers", focusing a game in each;
+     shoot each.
+  2. Do the same in "Cartridges".
+  3. `make devbox-res RES=1920x1080` and repeat on GBA, PS1 and N64.
+- **Expected:** every card is as wide as its cover (or cartridge), and its title ellipsizes at that
+  width; the space between covers is the gap. The focused cover's lift never reaches into the next
+  game's cover. On GBA (the maintainer's report) the focused game no longer shows a wide box past
+  its cover.
+- **Check:** `tests/test_grid_fit.py` (`test_a_card_is_as_wide_as_its_pinned_size`,
+  `test_the_desktop_card_keeps_its_natural_width`).
 
 ## Big Picture — Game details as a card (issue 1535)
 

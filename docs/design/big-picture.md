@@ -127,7 +127,8 @@ Values at scale 1.0 (1080p), from `theme.py` `SIZES`. At 720p everything is ×0.
 | Round icon | `round_icon`, `segment_icon` | 28 | `.bp-icon-button > image`, `.bp-segment > image` |
 | Badge icon | `badge // 2`, `wide_badge - 4` | 36 | `image.bp-badge` |
 | Cover placeholder | `cover_placeholder` | 96 | `.bp-cover-placeholder` |
-| Focus mat | `focus_mat` | 9 | plate around art items, scroller gutter |
+| Focus room | `focus_room` | 32 | room for a lifted picture and its shadow: the scroller gutter, the games grid's padding |
+| Lift shadow | `lift_y` / `lift_blur` | 8 / 20 | a focused picture's drop shadow (`LIFT_SHADOW`) |
 
 **Icon sizes are derived, never typed (issue 1259).** Every icon beside a label (or alone in a round button) is its label's size, or its button's, times Android's proportion from `Components.kt`, so it grows with the window and with "Text size" exactly as its text does. The ratios are constants in `theme.py`, and `icon_for(base, ratio)` turns them into tokens that `px()` rounds once at the scale in use:
 
@@ -175,13 +176,14 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 - **Item already selected** (current chip, `bp-on` chip, current segment, current row, current tab pill, `bp-on` pause row): `focus_selected` (`#4E3A8C`).
 - **Accent item** (`.bp-accent-button`, `.bp-play`, `.bp-row.bp-primary`, `suggested-action` buttons and OSK keys, the pause menu's Continue): `focus_accent` (`#5B21B6`).
 - **Tab:** the button stays transparent, only its pill takes `focus_fill`.
-- **Art items** (scope card, resume tile, grid card `.rom-card`): a plate of `focus_fill` drawn outside the item with `box-shadow: 0 0 0 9px` (`focus_mat`); the grid card also gets `focus_fill` behind it and radius 12.
+- **Console and collection cards** (`.bp-shelf-card`: Home's consoles, Collections): the background becomes `accent`, text `on_accent`, at the card's own size; no ring, no plate, no scale (issue 1534). `focus_fill` is too close to the consoles' own colors (the GBC's purple) to read from the couch.
+- **Pictures** (the "Jump back in" tile `.bp-resume-tile`, the games grid's covers and cartridges `.rom-card`): they lift toward the viewer (issue 1534). A drop shadow (`LIFT_SHADOW`, `0 8px 20px` black 60 % at 1080p; on a cartridge a `drop-shadow` filter, on the focused card only, so it follows the outline) and, with animations on (`.big-picture.animated`), `transform: scale()`: 1.06 for a tile (`RESUME_LIFT`), 1.08 for a cover (`COVER_LIFT`), in 120 ms. No background, no ring. A transform never changes the allocation, so no other item moves; the scale's overflow stays inside the grid's gap. With reduced motion only the shadow is drawn.
+- **Grid cells** in Big Picture are `FitRomItem`s (`rom_card.py`): the card's natural width is its pinned width, so a full-resolution cover or a long title never widens a card past its cover; the column's spare width goes to the gap (issue 1534, the GBA spill).
 - **Switch on a focused row:** track `focus_track` (white 28 %), checked track `on_focus`, checked knob `accent`. A focused number row's value gets `focus_wash` (white 22 %).
-- **Scrollers** never draw a scrollbar in the mode, and `.bp-scroller` adds a `focus_mat` gutter inside the clip so the plate is never cut; `widgets.reveal_whole()` scrolls the plate into view as focus moves (issue 999).
-- There is no scale-up on focus (no `transform` in the sheet): see [Gap BP-01](#gaps).
+- **Scrollers** never draw a scrollbar in the mode, and `.bp-scroller` gives its content a `focus_room` gutter on every side inside the clip, so a lifted picture and its shadow are never cut. A row (horizontal scroller) reaches out by as much on every side, so it keeps its place; a page's scroller only at the sides (the room is space at its top and bottom, so nothing passes under the header or the hint bar). The games grid pads its rows by `focus_room`. `widgets.reveal_whole()` scrolls the room into view as focus moves (issue 999).
 - Some widgets still show the desktop's keyboard focus ring instead of the fill (seen in the captures: the Cancel button of the confirmation dialog, the list view's column header, the targets on the controller drawing): see Gap BP-13.
 
-![Home with the first game focused: the plate around the tile](img/big-picture/home.webp)
+![Home with the first game focused: the tile lifted, with its shadow](img/big-picture/home.webp)
 
 ## Components
 
@@ -266,7 +268,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 ### Home
 **For:** the first page of the mode and the Home tab (issue 1534, direction B of issue 1528): the task banners, "Jump back in", then "Consoles". **Use when / not when:** the way back to a game and to a console; collections are their own tab, Recently played the "See all" tile.
 **Built from:** `HomePage` (`home.py`). "Jump back in": the games played last, newest first, `MAX_TILES` = 8 `ResumeTile`s (`Gtk.Button` `.bp-resume-tile`, 400 × 250, radius 18, `surface`) in a horizontal `bp_scroller`: the newest state's screenshot, else the cover, `ContentFit.COVER`, loaded off the main thread (`cover_cache.submit`); a `.bp-resume-shade` gradient; the title `.bp-resume-title` and "when · how long" `.bp-resume-caption` (`win.play_caption`); a round play badge `.bp-resume-badge` shown on the focused tile only. Then `SeeAllTile` (`.bp-see-all`, "See all ›") opens [Recent](#recent) over Home. "Consoles": the vertical [scope cards](#scope-card), All games first, then each console with games. Sections titled with `.bp-section-title` at `home_title`.
-**States:** played games; nothing played yet (the row's place says "Games you play show up here", focus on the first card); empty library (both sections hidden, the [empty state](#empty-state) with "Import ROMs", which opens Import); focus (`focus_fill` plate on a tile or a card); a rebuild (a scan, a game ending) keeps the focused tile, "See all" or card. Hints on a tile: Continue (A runs what Play runs, the automatic state when there is one), Favorite (X), Details (Y), Tabs, Search; on a card: Open, Order (Y opens Settings › ROM folder), Tabs, Search.
+**States:** played games; nothing played yet (the row's place says "Games you play show up here", focus on the first card); empty library (both sections hidden, the [empty state](#empty-state) with "Import ROMs", which opens Import); focus (a tile lifts with a shadow; a card takes the `accent`); a rebuild (a scan, a game ending) keeps the focused tile, "See all" or card. Hints on a tile: Continue (A runs what Play runs, the automatic state when there is one), Favorite (X), Details (Y), Tabs, Search; on a card: Open, Order (Y opens Settings › ROM folder), Tabs, Search.
 ![Home: Jump back in over the consoles, the first game focused](img/big-picture/home.webp)
 ![Home with nothing played yet, All games focused](img/big-picture/home-nothing-played.webp)
 ![Home with Nintendo 3DS games, its card focused](img/big-picture/home-3ds.webp)
@@ -283,7 +285,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 ### Scope card
 **For:** one scope on Home or Collections: its art, a short line, its name, its count. **Use when / not when:** `card_for(shell, scope_id, vertical=…)`; no card for Recently played.
 **Built from:** `ScopeCard` (`cards.py`, `Gtk.Button` `.bp-shelf-card` + `bp-shelf-<console>` or `bp-shelf-all`; `.bp-shelf-art` with the console's pixel art (`PixelIcon`) or an icon, `.bp-shelf-eyebrow` short code ("Library", "Playlist" or the console's), `.bp-shelf-name` up to two lines, `.bp-shelf-count`). Horizontal on Collections: min height 150, radius 24, padding `16 24`, art 76 (icon 38). Vertical on Home (`.bp-vertical`): 250 × 300, the art 120 over centred text that wraps rather than widens the card. Text white, eyebrow white 72 %, count white 78 %.
-**States:** default (console color, or `surface2` for a collection); focus (9 px `focus_fill` plate outside the card).
+**States:** default (console color, or `surface2` for a collection); focus (the background becomes `accent`, at the card's size).
 ![The Trophy Case on the games page](img/big-picture/trophy-case.webp)
 > **Gap BP-05.** Card text is hard-coded white (`color: #ffffff`, eyebrow and count `rgba(255,255,255,…)`) while Favorites and playlist cards have no console color and sit on `surface2`. Under a light custom theme `surface2` is the theme's `popover_bg`, so those cards get white text on a light background (no contrast floor is applied to them). **Recommended:** derive the card ink from the card's background (`readable_on`), as the palette already does for the other roles.
 
@@ -291,7 +293,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 **For:** the games of one scope across the whole width: the Library tab's root on All games or a console, or a collection's games pushed over Collections. **Use when / not when:** the grid itself is the desktop's page, borrowed.
 **Built from:** `GamesPage` (`games.py`), two rows over the games (issues 1527, 1534). The header row (`.bp-games-header`): the back link "‹ Collections" (only over Collections), the title `.bp-title` (ellipsized), the count `.bp-page-subtitle`, the "Searching for …" note while a search is on, the Sort and Filter [chips](#chip), a spacer, `Segments` (the view switch), then the [task banners as chips](#task-banner). Sort opens a [Chooser](#chooser) with the desktop's orders for the page (`win._sort_orders_for_scope`) and applies one as the desktop does; Filter opens a multi-choice Chooser: All, then every facet with its count ("Favorites (3)"), any number on, All turning them off. The strip (`.bp-strip`): the triggers' names (`.bp-glyph`, `LT`/`RT`, `Page Up`/`Page Down`) either side of a horizontal `bp_scroller` of `StripTile`s (`.bp-strip-tile`, 96 × 84: the console's pixel art over its short code, "ALL" first), the current one `.bp-current`; a collection's scope marks none. Then `win.content_overlay` moved in (`attach_content`). Grid cards from zoom 2.0, grown to fill the width (issue 1000) but never so tall that fewer than two rows (`grid.BIG_PICTURE_ROWS`) fit in the page's scroller: `RomGrid._max_fit_card_width` caps them, drawing them under the zoom's size when the screen is short; `.rom-title` 22, `.rom-console` 18, `gridview` padding `16 0`.
 **Focus:** Up from the games' top row reaches the strip's current tile (`focus_above_grid`), Up from the strip the Sort chip, Up from the header the tab bar; Down goes back the same way. LT/RT (Page Up/Page Down) step the strip from anywhere on the page, wrapping, and keep the focus on the games when it was there; from a collection, RT goes to the first console and LT to the last. Menu (Start) on the games lands on the Sort chip. The Library remembers the scope it last showed while the mode is on; it opens on All games the first time.
-**States:** cartridges, covers, list views; focus on a card (`focus_fill` behind and a 9 px plate); search active (`.bp-pane-meta` label shows the query); filters on; multi-select (`bp-selection`: A toggles, X select all, Y remove, View share, B done); empty (the desktop's status pages, `statuspage` title 36, icon 72).
+**States:** cartridges, covers, list views; focus on a card (the cover lifts: a shadow and a 1.08 scale, never past its column); search active (`.bp-pane-meta` label shows the query); filters on; multi-select (`bp-selection`: A toggles, X select all, Y remove, View share, B done); empty (the desktop's status pages, `statuspage` title 36, icon 72).
 ![Games, cartridge view, first card focused](img/big-picture/games-cartridges.webp)
 ![Games, cover view](img/big-picture/games-covers.webp)
 ![Games, list view](img/big-picture/games-list.webp)
@@ -413,7 +415,7 @@ Issue 957 made Big Picture follow the Android app's gamepad layout element by el
 **Shared (same values or same model):**
 
 - Palette: accent `#7C3AED`, focus fill `#3B2A6B` (dark soft), accent focus `#5B21B6`, selected `#4E3A8C` (Android `Theme.kt` `FocusTones`; desktop `theme.py`).
-- Focus model (issue 951): the background takes the focus tone, nothing drawn around it; art items get a plate. Android `FocusMat` = 6 dp, desktop `focus_mat` = 9 px at 1080p (the 720p captures × 1.5).
+- Focus model (issue 951): the background takes the focus tone, nothing drawn around it. Art items differ since issue 1534: Android puts a plate behind them (`FocusMat` = 6 dp); the desktop draws none, its console cards take the accent and its pictures lift (shadow and scale).
 - Console card colors and short names (`core/big_picture_shelf.py` copied from `Console.kt`; Arcade and Dreamcast are desktop additions).
 - A pill on the current tab. Android keeps a rail of four tabs (Library, Recent, Import, Settings, `AppNav.kt` `TAB_ITEMS`); the desktop's are five across the top since issue 1534 (Home, Library, Collections, Import, Settings), see the table below.
 - Hint bar centered at the bottom with the confirm key filled in `accent_bright` (Android `PadBadge`, desktop `.bp-key.bp-confirm`); faces follow the pad family.
@@ -426,7 +428,7 @@ Issue 957 made Big Picture follow the Android app's gamepad layout element by el
 |---|---|---|
 | When it applies | Automatic: `InputMode.padLayout` when a controller is connected or the "Controller layout" setting says always; the focus look and hint bar show only in gamepad mode | An explicit mode entered with F11, Guide, a button or a setting; the hint bar always shows (keyboard glyphs without a pad) |
 | Theme | Follows light and dark (`FocusTones.SoftLight` `#E4D9FD`, `OnLight` `#D3C2FB`) | Forced dark under System, Light and Dark; light only under a custom light theme |
-| Focus scale | `gamepadFocus(scale = …)` grows the item in 120 ms | No scale-up (Gap BP-01) |
+| Focus scale | `gamepadFocus(scale = …)` grows the item in 120 ms | Pictures grow (1.06 tiles, 1.08 covers) in 120 ms with a shadow; console cards change color at their size (issue 1534) |
 | Sizing | Density-independent dp with fixed values (`HintBarHeight` 40 dp, hint label 12 sp, badge 22 dp, `PadTarget` 44 dp) | One scale factor from window height and "Text size" (hint bar 64 px, hint 22 px, keycap 36 px at 1080p) |
 | First page | The shelf: 2 columns on phones, 3 on an expanded tablet (`WindowLayout.kt` `shelfSpecOf`), cards 104 or 148 dp, a Continue row | Home: "Jump back in" (8 wide tiles and "See all") over a carousel of tall console cards; collections on their own tab, 3 columns |
 | Tabs | A rail of 80 dp, 88 dp on a wide tablet (`RailWidth`), custom icons (Cart, Clock, Download, Sliders), no exit entry | A bar across the top, text tabs between the shoulders' names, Search and "Back to desktop" as round buttons at its right |
@@ -439,8 +441,6 @@ Issue 957 made Big Picture follow the Android app's gamepad layout element by el
 **Recommendation (to record, not decided here):** keep the shared tokens in one place both sides read (the palette, focus tones, shelf colors and the button vocabulary are copied by hand today, with comments pointing at the other file). Decide explicitly, per row of the table above, whether the difference is intended (a TV versus a phone) or drift; the likely drift candidates are the focus scale, the back-link focusability, the PlayStation glyphs and the light theme. Record the decisions back in docs/BIG_PICTURE.md so issue 957's "element by element" claim stays checkable.
 
 ## Gaps
-
-> **Gap BP-01.** The focus block's comment says art items "sit on a plate of the tone and grow a little" (`theme.py`, focus section), but no rule scales anything; Android scales focused items (`Gamepad.kt` `gamepadFocus`, `scale`, 120 ms). **Recommended:** either add a `transform: scale()` on focused art items (GTK 4 CSS supports it) or fix the comment.
 
 > **Gap BP-02.** Many sizes are fixed pixels in Python and do not follow the scale: box spacings everywhere (`spacing=24` in `BigPage`, 28 in the hint bar, 10 in the OSK grid, 48 between the details columns), `GRID_SPACING` = 24 on Collections, the Settings left column `set_size_request(560, -1)`, the splash art 420 × 420, Recent thumbnails 128 × 96, the Import format icon 40, the spinner 32. At 720p or with Text size 150 % they keep their 1080p value while the text around them scales. **Recommended:** route them through `theme.px()` or move them into the generated stylesheet (`border-spacing`, `min-width`).
 
