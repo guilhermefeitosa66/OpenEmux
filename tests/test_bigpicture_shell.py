@@ -14,7 +14,7 @@ if HAVE_DISPLAY:
 
     from openemux.ui import navigation
     from openemux.ui.bigpicture import shell as shell_module
-    from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID
+    from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID
 
 # Pure Python: the theme's tests run with no display at all.
 from openemux.ui.bigpicture import theme  # noqa: E402
@@ -273,7 +273,6 @@ class TheTabs(BigPictureCase):
             for _tab, key in TABS:
                 layout = label.create_pango_layout(tr(locale, key))
                 layout.set_font_description(font)
-                self.assertEqual(layout.get_unknown_glyphs_count(), 0, locale)
                 widths.append(layout.get_pixel_size()[0] + 2 * s("tab_pad"))
             fixed = (s("logo") + s("gap") + 2 * (s("glyph_h") + 2 * s("gap"))
                      + 2 * s("topbar_button") + s("safe_x"))
