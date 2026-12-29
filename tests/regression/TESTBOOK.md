@@ -33958,11 +33958,12 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   3. Leave Big Picture and enter it again; open the Library.
   4. With an empty library, open Big Picture.
 - **Expected:** 1: the "Library" tab takes the pill, titled "Super Nintendo", the strip's "SNES"
-  tile current. 2: the Library is still on "Super Nintendo". 3: it is still there while the app
+  tile current, the focus on the first game (never left on "Sort", at any screen size). 2: the Library is still on "Super Nintendo". 3: it is still there while the app
   runs (it is not saved in the config). 4: Home shows the empty state with "Import ROMs".
 - **Check:** `tests/test_bigpicture_home.py` (`test_a_card_opens_the_library_on_its_console`,
   `test_an_empty_library_offers_to_import`), `tests/test_bigpicture_shell.py`
-  (`test_the_library_opens_on_the_scope_it_last_showed`).
+  (`test_the_library_opens_on_the_scope_it_last_showed`), `tests/test_bigpicture_games.py`
+  (`test_the_games_take_the_focus_once_their_cards_exist`).
 
 ### RT-3046 — Collections: Favorites, the Trophy Case, Hidden and the playlists
 - **Area:** Big Picture

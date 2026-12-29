@@ -183,6 +183,7 @@ class GamesPage(BigPage):
         strip.append(self.next_glyph)
         left.append(strip)
 
+        self._focus_retry = 0
         self.content_host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.content_host.set_vexpand(True)
         left.append(self.content_host)
@@ -359,12 +360,51 @@ class GamesPage(BigPage):
             return True  # no games: the focus stays on the strip
         return False
 
+    #: How often, and how many times, the games are asked again for the focus
+    #: while their cards are still being built (issue 1534).
+    FOCUS_RETRY_MS = 50
+    FOCUS_RETRIES = 20
+
     def _focus_games(self):
         grid = self.win.pages.grid_for(self.win.current_console)
         if grid is not None and grid.count() > 0:
             self.win.navigation._cmd_focus_grid()
+            if not self._games_have_focus():
+                self._retry_games_focus()
             return True
         return False
+
+    def _games_have_focus(self):
+        focus = self.win.get_focus()
+        return focus is not None and focus.is_ancestor(self.content_host)
+
+    def _retry_games_focus(self):
+        """Ask the games again until a card takes the focus.
+
+        A virtualized grid has no card to focus until it is laid out, and
+        the tab just switched to has not been yet: the grid's one retry
+        missed, and the navigation view left the focus on the page's first
+        control, the Sort chip. The retries stop as soon as the focus moves
+        anywhere else, so they never take it back from the player.
+        """
+        if self._focus_retry:
+            return
+        held = self.win.get_focus()
+        attempts = [0]
+
+        def retry():
+            attempts[0] += 1
+            if (self.win.get_focus() is not held or not self.shell.active
+                    or self.shell.visible_page() is not self):
+                self._focus_retry = 0
+                return GLib.SOURCE_REMOVE
+            self.win.navigation._cmd_focus_grid()
+            if self._games_have_focus() or attempts[0] >= self.FOCUS_RETRIES:
+                self._focus_retry = 0
+                return GLib.SOURCE_REMOVE
+            return GLib.SOURCE_CONTINUE
+
+        self._focus_retry = GLib.timeout_add(self.FOCUS_RETRY_MS, retry)
 
     def set_glyphs(self, pair):
         """The triggers' names at either end of the strip."""

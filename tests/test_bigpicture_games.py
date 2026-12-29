@@ -432,6 +432,56 @@ class TheGamesPage(BigPictureCase):
             self.pump()
         delete.assert_called_once()
 
+    def _grid_focus_that_misses(self, games, misses):
+        """``_cmd_focus_grid`` as on a grid whose cards are not built yet."""
+        real = self.win.navigation._cmd_focus_grid
+        calls = []
+
+        def focus_grid():
+            calls.append(1)
+            if misses is None or len(calls) <= misses:
+                return None
+            return real()
+
+        return mock.patch.object(self.win.navigation, "_cmd_focus_grid", side_effect=focus_grid), calls
+
+    def test_the_games_take_the_focus_once_their_cards_exist(self):
+        games = self.open("SFC")
+        games.FOCUS_RETRY_MS = 5
+        patch, calls = self._grid_focus_that_misses(games, 3)
+        with patch:
+            games.sort_chip.grab_focus()
+            self.assertTrue(games._focus_games())
+            self.assertTrue(games._focus_retry)
+            # Asked again meanwhile: the retry already running goes on alone.
+            games._retry_games_focus()
+            self.assertTrue(self.pump_until(lambda: games._focus_retry == 0))
+        self.assertTrue(games._games_have_focus())
+        self.assertEqual(len(calls), 4)
+
+    def test_the_focus_retry_never_takes_the_focus_back(self):
+        games = self.open("SFC")
+        games.FOCUS_RETRY_MS = 5
+        patch, _calls = self._grid_focus_that_misses(games, None)
+        with patch:
+            games.sort_chip.grab_focus()
+            games._focus_games()
+            games.filter_chip.grab_focus()
+            self.assertTrue(self.pump_until(lambda: games._focus_retry == 0))
+        self.assertIs(self.focus_widget(), games.filter_chip)
+
+    def test_the_focus_retry_gives_up(self):
+        games = self.open("SFC")
+        games.FOCUS_RETRY_MS = 5
+        games.FOCUS_RETRIES = 3
+        patch, calls = self._grid_focus_that_misses(games, None)
+        with patch:
+            games.sort_chip.grab_focus()
+            games._focus_games()
+            self.assertTrue(self.pump_until(lambda: games._focus_retry == 0))
+        self.assertEqual(len(calls), 4)
+        self.assertIs(self.focus_widget(), games.sort_chip)
+
     def test_the_focus_lands_on_the_strip_when_there_are_no_games(self):
         games = self.open("SFC")
         with mock.patch.object(self.win.pages, "grid_for", return_value=None):
