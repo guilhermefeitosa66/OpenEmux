@@ -15266,6 +15266,37 @@ KEYCODE_BUTTON_THUMBR` (a real pad is the reference: the emulator's keyevent may
   translated ("Fica salvo para este jogo").
 - **Check:** human only.
 
+### RT-3056 — The LCD-era consoles start with no shader; the others keep theirs
+- **Area:** Android — default shader
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install of the app (or its data cleared), with at least one GameCube,
+  3DS or PSP game in the library.
+- **Steps:**
+  1. Open Settings and, for GameCube, Wii, 3DS, Dreamcast, PSP and PS2, open the console's row and
+     read "Default shader".
+  2. Do the same for NES, Super Nintendo, Game Boy Advance and Nintendo DS.
+  3. Open a GameCube, 3DS or PSP game's detail screen and tap "Shader".
+  4. Launch that game.
+- **Expected:** Step 1: "None" for all six. Step 2: CRT Geom for NES and Super Nintendo, Dot for
+  Game Boy Advance, Sharp Bilinear for Nintendo DS, as before. Step 3: "Console default" is selected
+  and its description names None as the console's current shader. Step 4: the game runs with no
+  shader.
+- **Check:** human only.
+
+### RT-3057 — An update moves the old default to none once, and keeps what the player picked
+- **Area:** Android — default shader
+- **Mode:** MANUAL
+- **Preconditions:** A build from before issue 1550 installed, with: GameCube's color changed in
+  Settings (its default shader left at CRT Geom); PSP's "Default shader" set to Dot; a 3DS game with
+  Sharp Bilinear picked on its detail screen.
+- **Steps:**
+  1. Install the new build over it and open the app.
+  2. Settings → GameCube, then PSP: read "Default shader". Open the 3DS game's detail screen.
+  3. Set GameCube's "Default shader" to CRT Geom; force stop the app (Android Settings → Apps →
+     OpenEmux → "Force stop") and open it again.
+- **Expected:** Step 2: GameCube reads "None" and keeps its color; PSP still reads Dot; the 3DS game's
+  "Shader" row still names Sharp Bilinear. Step 3: GameCube still reads CRT Geom after the restart.
+- **Check:** human only.
 
 ## Android — Artwork manager
 
