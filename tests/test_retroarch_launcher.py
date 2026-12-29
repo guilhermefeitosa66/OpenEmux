@@ -1628,8 +1628,13 @@ class ViewportReserveLaunchTests(unittest.TestCase):
             launcher._bezel_overlay("MD", self.base, self.base / "pair", reserve=True)
             self.assertTrue(write.call_args.kwargs["margin_active"])
             self.assertTrue(write.call_args.kwargs["translucent"])
-            # A stock build: the translucent bar is still drawn over the game.
+            # A stock build: the margin pass keeps the strip, translucent bar
+            # included (issue 1546), but not on the DS, nor without shaders.
             launcher._bezel_overlay("MD", self.base, self.base / "pair")
+            self.assertTrue(write.call_args.kwargs["margin_active"])
+            launcher._bezel_overlay("NDS", self.base, self.base / "pair")
+            self.assertFalse(write.call_args.kwargs["margin_active"])
+            launcher._bezel_overlay("MD", self.base, None)
             self.assertFalse(write.call_args.kwargs["margin_active"])
 
 
