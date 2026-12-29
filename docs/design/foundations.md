@@ -54,16 +54,20 @@ Counted in `src/openemux/ui/style.css` (741 lines):
 | `@accent_color` | 4 | Accent text and lines: `.artwork-drop-hover`, `.controller-drawing-caption.accent`, `.table-resize-handle:hover` |
 | `@window_fg_color` | 4 | `.rom-title`, the `.hint-key` keycap fill and border, the `.log-scroll` border |
 | `@window_bg_color` | 2 | `.artwork-missing-badge` disc, `.theme-fade-host` |
-| `@view_fg_color` | 1 | Seeds `@row_alt_bg_color` (zebra rows, `style.css:20`) |
+| `@view_fg_color` | 5 | Seeds `@row_alt_bg_color` (zebra rows, `style.css:20`) and `@table_divider_color` (the Table's column dividers); the dividers' high-contrast strength (`alpha(..., 0.45)` under `.high-contrast`) |
 | `@card_bg_color`, `@card_shade_color` | 1, 2 | `.rom-cover-placeholder` gradient and border, `.rom-cover-backdrop` |
 | `@headerbar_bg_color`, `@headerbar_shade_color` | 2, 2 | `.tip-bar` and `.log-panel` background and top border |
 | `@warning_color`, `@warning_bg_color` | 2, 3 | `.artwork-missing-badge`, rating stars; `.bios-banner`, `.netplay-notice` |
 | `@success_color` | 2 | `.log-live`, finished play-status badges |
 | `@error_bg_color`, `@error_fg_color` | 1, 1 | `.log-badge` (the log's error count) |
 
-The app defines one named color of its own: `@define-color row_alt_bg_color alpha(@view_fg_color, 0.04)`
+The app defines two named colors of its own. `@define-color row_alt_bg_color alpha(@view_fg_color, 0.04)`
 (`style.css:20`), so a theme can redefine it without a rule that would paint over hover and selection
-(`APP_COLORS`, `ui/theme_css.py`).
+(`APP_COLORS`, `ui/theme_css.py`). And `@define-color table_divider_color alpha(@view_fg_color, 0.10)`
+(issue 1543), the Table's column dividers: no theme key, it follows every theme through its text
+color (`text_primary` redefines `@view_fg_color`). Under high contrast the window carries
+`.high-contrast` (from `Adw.StyleManager:high-contrast`; GTK 4.14 has no `prefers-contrast` query)
+and the dividers go to `alpha(@view_fg_color, 0.45)`.
 
 ### Theme roles (custom themes)
 

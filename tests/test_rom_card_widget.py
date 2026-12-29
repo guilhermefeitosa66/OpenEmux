@@ -1567,5 +1567,31 @@ class TheCartridgeShadowRuleTests(unittest.TestCase):
         self.assertIn("alpha(black", self.rule(".play-overlay"))
 
 
+
+class TheTableDividerRuleTests(unittest.TestCase):
+    """The Table's column dividers (issue 1543), readable without a display."""
+
+    rule = staticmethod(TheCartridgeShadowRuleTests.rule)
+
+    def test_the_divider_color_comes_from_the_themes_text_color(self):
+        css = (
+            Path(__file__).resolve().parent.parent
+            / "src" / "openemux" / "ui" / "style.css"
+        ).read_text(encoding="utf-8")
+        self.assertIn("@define-color table_divider_color alpha(@view_fg_color, 0.10);", css)
+
+    def test_the_rows_the_header_and_the_handles_paint_with_it(self):
+        self.assertIn("inset -1px 0 @table_divider_color", self.rule(".rom-row .table-divider"))
+        self.assertIn("inset 0 -1px @table_divider_color", self.rule(".table-header-row"))
+        self.assertIn("@table_divider_color", self.rule(".table-resize-handle"))
+        self.assertIn("transparent", self.rule(".table-resize-handle.table-last-handle"))
+
+    def test_high_contrast_makes_it_stronger(self):
+        for selector in (".high-contrast .rom-row .table-divider",
+                         ".high-contrast .table-header-row",
+                         ".high-contrast .table-resize-handle"):
+            self.assertIn("alpha(@view_fg_color, 0.45)", self.rule(selector))
+
+
 if __name__ == "__main__":
     unittest.main()

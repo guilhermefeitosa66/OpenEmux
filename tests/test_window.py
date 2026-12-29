@@ -548,7 +548,19 @@ class TheThemeButtonTests(WindowCase):
         self.assertIsNotNone(self.win._style_manager_handler)
         self.win._on_close_disconnect_style_manager()
         self.assertIsNone(self.win._style_manager_handler)
+        self.assertIsNone(self.win._high_contrast_handler)
         self.win._on_close_disconnect_style_manager()
+
+    def test_the_window_follows_the_desktops_high_contrast(self):
+        # Issue 1543: the Table's dividers key off .high-contrast, which
+        # follows Adw.StyleManager since GTK 4.14 has no prefers-contrast.
+        manager = self.win._style_manager
+        with mock.patch.object(manager, "get_high_contrast", return_value=True):
+            self.assertTrue(self.win._sync_high_contrast_class())
+        self.assertTrue(self.win.has_css_class("high-contrast"))
+        with mock.patch.object(manager, "get_high_contrast", return_value=False):
+            self.assertFalse(self.win._sync_high_contrast_class())
+        self.assertFalse(self.win.has_css_class("high-contrast"))
 
 
 @needs_display

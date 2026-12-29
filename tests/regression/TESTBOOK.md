@@ -34124,3 +34124,40 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 - **Check:** `tests/test_bigpicture_details.py` (`test_the_shoulders_walk_the_games_of_the_page`,
   `test_a_click_outside_the_card_closes_it`, `test_the_console_icon_follows_the_scale`),
   `tests/test_bigpicture_games.py` (`test_a_opens_the_details_page_and_b_comes_back_to_the_game`).
+
+## Desktop — Table view column dividers (issue 1543)
+
+### RT-3051 — Thin dividers between the Table's columns, none after the last, and they follow a resize
+- **Area:** Library — Table view
+- **Mode:** AUTO-UI
+- **Preconditions:** a console with several games; View mode "Table"; under "Columns" only
+  "Genre", "Players", "Region" and "Release date" ticked.
+- **Steps:**
+  1. Look at the header and the rows.
+  2. Drag the edge of "Genre" to the right and back; double-click it.
+  3. Hover a row; select two rows (their checkboxes); look at a striped row.
+- **Expected:** 1: a faint vertical line after "Title", "Genre", "Players" and "Region", in the
+  header and in every row, each row's line under the header's; none by the checkbox or the art,
+  none after "Release date"; a faint line under the header. 2: the rows' line moves with the
+  header's edge, in step; the double-click puts the default width back. 3: the lines stay visible
+  on hovered, selected and striped rows without fighting the accent; the edges still turn accent
+  when hovered, the last one included, and still drag.
+- **Check:** `make devbox-shot` after each step; suite files `tests/test_metadata_ui.py`
+  (`test_a_divider_follows_every_column_but_the_last`) and `tests/test_rom_card_widget.py`
+  (`TheTableDividerRuleTests`); gallery scene `desktop/table-dividers`.
+
+### RT-3052 — The dividers take each theme's tone, and get stronger in high contrast
+- **Area:** Library — Table view, themes
+- **Mode:** MANUAL
+- **Preconditions:** as RT-3051.
+- **Steps:**
+  1. Switch the theme through "Dark", "Light", a dark and a light built-in theme (for example
+     "Nord" and "Solarized Light") and a custom theme with its own text color.
+  2. GNOME Settings ▸ Accessibility ▸ "High Contrast" on; then off.
+- **Expected:** 1: in every theme the lines are a subtle tint of the theme's text color, never a
+  grid. 2: with high contrast the lines (header, rows and the rule under the header) are clearly
+  stronger; off, they are faint again.
+- **Check:** `tools/lookbook_gallery.py --only desktop/table-dividers --themes <every built-in>`
+  in the devbox; suite files `tests/test_window.py`
+  (`test_the_window_follows_the_desktops_high_contrast`) and `tests/test_rom_card_widget.py`
+  (`TheTableDividerRuleTests`).

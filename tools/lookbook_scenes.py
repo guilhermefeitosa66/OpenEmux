@@ -516,6 +516,20 @@ def table_view(ctx):
     ctx.show("SFC", view_mode="list")
 
 
+@scene("desktop/table-dividers", state="selection")
+def table_dividers(ctx):
+    # Issue 1543: the column dividers over striped and selected rows, with
+    # columns that fit the window, so the last one shows it has none.
+    config = ctx.win.config_manager
+    before = config.get_table_columns()
+    ctx.actions.tool_set_table_columns({"columns": ["genre", "players", "region", "release_date"]})
+    ctx.cleanups.append(lambda: ctx.actions.tool_set_table_columns({"columns": before}))
+    ctx.show("SFC", view_mode="list")
+    grid = ctx.grid("SFC")
+    grid.selection._apply(grid.entries()[1:3])
+    ctx.cleanups.append(lambda: ctx.win.leave_selection_mode(clear=True))
+
+
 @scene("desktop/all-grouped", settle=1.0)
 def all_grouped(ctx):
     ctx.show("all", view_mode="cover")

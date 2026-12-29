@@ -1550,6 +1550,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._style_manager_handler = self._style_manager.connect(
             "notify::dark", lambda *_: self._sync_theme_button()
         )
+        # The Table's column dividers get stronger in high contrast (issue
+        # 1543): GTK 4.14 has no prefers-contrast media query, so the CSS
+        # keys off a class on the window, as with .animated.
+        self._high_contrast_handler = self._style_manager.connect(
+            "notify::high-contrast", self._sync_high_contrast_class
+        )
+        self._sync_high_contrast_class()
         self.connect("close-request", self._on_close_disconnect_style_manager)
         # A custom theme's sizes the widgets read themselves (issue 1012).
         self._theme_grid_metrics = (None, None)
@@ -1599,11 +1606,21 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _on_close_disconnect_style_manager(self, *_args):
         """Let go of the process-lifetime style manager on the way out."""
         theming.remove_listener(self._on_theme_painted)
-        handler = getattr(self, "_style_manager_handler", None)
-        if handler is not None:
-            self._style_manager.disconnect(handler)
-            self._style_manager_handler = None
+        for name in ("_style_manager_handler", "_high_contrast_handler"):
+            handler = getattr(self, name, None)
+            if handler is not None:
+                self._style_manager.disconnect(handler)
+                setattr(self, name, None)
         return False
+
+    def _sync_high_contrast_class(self, *_args):
+        """``.high-contrast`` on the window while the desktop asks for it (issue 1543)."""
+        enabled = bool(self._style_manager.get_high_contrast())
+        if enabled:
+            self.add_css_class("high-contrast")
+        else:
+            self.remove_css_class("high-contrast")
+        return enabled
 
     def _on_theme_toggle_clicked(self, _button):
         ui = self.config_manager.get_ui_settings()
