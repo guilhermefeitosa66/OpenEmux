@@ -779,7 +779,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-UI
 - **Preconditions:** As RT-2635, plus a console without cores as in RT-2633.
 - **Steps:**
-  1. Start with `--big-picture` and look at the Shelf.
+  1. Start with `--big-picture` and look at Home.
   2. Open the console without cores, then the console with the outdated core.
   3. Press A on the cores banner.
 - **Expected:** 1: under the progress and update banners, a banner with a download icon reads the
@@ -1851,18 +1851,18 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox app running on the synthetic library.
 - **Steps:**
-  1. Open Big Picture (F11) at scale 1 and capture the shelf
-     (`make devbox-shot OUT=$SCRATCH/bp-shelf-1x.png`); zoom into a console card's icon.
-  2. Open a console's page and capture its chip row; then the "Import" tab and its
+  1. Open Big Picture (F11) at scale 1 and capture Home
+     (`make devbox-shot OUT=$SCRATCH/bp-home-1x.png`); zoom into a console card's icon.
+  2. Open the "Library" tab and capture its console strip; then the "Import" tab and its
      "ACCEPTED FORMATS" rows.
   3. Restart the app at scale 2 (`./devbox/devbox.sh exec env GDK_SCALE=2 devbox-app restart`) and
      repeat steps 1 and 2. Restore: `make devbox-app ACTION=restart`.
   4. Leave Big Picture and zoom into the sidebar's console icons, at both scales.
-- **Expected:** 1 to 3: every console icon in Big Picture (shelf cards, console chips, import rows)
+- **Expected:** 1 to 3: every console icon in Big Picture (Home's console cards, the strip's tiles, import rows)
   shows the soft grid at scale 1 and at scale 2: every opaque pixel of the art has a thin seam on its
   right and bottom edge (an eighth of the pixel, at least one screen pixel), in the pixel's own colour
   slightly darker (80%); transparent pixels get nothing, so no grid shows on the card's background.
-  At scale 1 the chips and the import rows draw the 16 px art at 2x for it (issue 1257). The "All",
+  At scale 1 the strip and the import rows draw the 16 px art at 2x for it (issue 1257). The "All",
   "Favorites" and playlist glyphs are unchanged. 4: the sidebar's 16 px icons stay plain sharp pixels
   with no grid. No console icon anywhere is blurred or drawn at an uneven size.
 - **Check:** the screenshots show the above; `tests/test_console_icons.py` (`TheSoftGridTests`,
@@ -2768,14 +2768,14 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** `tests/test_smart_playlists_ui.py` (`TheEditorTests`), `tests/test_smart_collections.py`
   (`Templates`).
 
-### RT-1968 — Big Picture shows smart playlists on the Shelf
+### RT-1968 — Big Picture shows smart playlists on Collections
 - **Area:** Smart playlists
 - **Mode:** AUTO-SUITE
 - **Preconditions:** A smart playlist that matches some games.
 - **Steps:**
-  1. Open Big Picture and look at the Shelf; press A on the smart playlist's card.
+  1. Open Big Picture, then the "Collections" tab; press A on the smart playlist's card.
 - **Expected:** The card sits with the playlists, with the smart-playlist icon and the number of
-  games that match; A opens those games, whose console chip shows the same icon.
+  games that match; A opens those games, with "‹ Collections" to go back.
 - **Check:** `tests/test_smart_playlists_ui.py` (`BigPictureTests`).
 
 ### RT-1969 — AI agents can make and change smart collections
@@ -4997,7 +4997,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Big Picture
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
-- **Steps:** As a QA person, with a controller, in Big Picture: open "Recent" and pick "Statistics"
+- **Steps:** As a QA person, with a controller, in Big Picture: open "See all" on Home and pick "Statistics"
   at the top. Press RB twice and LB once. Go down to a game and press A, then B twice.
 - **Expected:** "Statistics" is there only once a session was recorded. It shows the desktop's
   numbers; RB and LB change the period. A opens the game's details, the first B comes back to that
@@ -5015,7 +5015,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** The hidden game is in no list and its time is in no total, line or console, and the
   open page changes at once. "Undo" puts it all back. With both hidden, the open page says "No play
   time to show yet" (in Big Picture "Nothing played this week"), and "Statistics" is gone from the
-  sidebar once another page is open, and from Big Picture's "Recent". "Clear statistics…" deletes the sessions of hidden games too: it
+  sidebar once another page is open, and from Big Picture's recent list ("See all" on Home). "Clear statistics…" deletes the sessions of hidden games too: it
   says "every session" (issues 1458 and 1459).
 - **Check:** suite file `tests/test_statistics_page.py` (`HiddenGamesTests`, and
   `test_hiding_a_game_opened_from_here_takes_it_out_of_the_page_behind` and
@@ -5026,8 +5026,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
 - **Steps:** As a QA person, on a test profile where one game has the only play time: delete that
-  game from its menu ("Delete ROM…"). Look at the sidebar and at Big Picture's "Recent".
-- **Expected:** "Statistics" is gone from the sidebar and from "Recent" at once, with no click on
+  game from its menu ("Delete ROM…"). Look at the sidebar and at Big Picture's recent list ("See all" on Home).
+- **Expected:** "Statistics" is gone from the sidebar and from the recent list at once, with no click on
   another page first. A session with no start time or one dated after today (a clock set back)
   never brings the row on its own (issue 1458).
 - **Check:** suite file `tests/test_statistics_page.py` (`TheRowAndTheWindowTests`:
@@ -19569,6 +19569,86 @@ under `/sdcard/Android/data/$PKG/files/`. The scan rules are unit-tested in `Lib
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
 
+### RT-1181 — Big Picture opens on the Shelf: the rail, the console cards in their colors
+- **Retired:** 2026-12-28 (issue 1534).
+- **Reason:** Big Picture opens on Home with a tab bar across the top; there is no Shelf and no rail. See RT-3041.
+- **Area:** Navigation
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox at 1920×1080 (`make devbox-res RES=1920x1080`) with the synthetic
+  library, locale English.
+- **Steps:**
+  1. Start the app (`make devbox-app ACTION=restart`), press F11;
+     `make devbox-shot OUT=$SCRATCH/bp-shelf.png`.
+- **Expected:** On the left, the rail: the app's logo, then "Library" (on a purple pill),
+  "Recent", "Import", "Settings" and, last, "Back to desktop" (a screen icon, its label on two
+  lines, never on a pill; RT-1219), each icon over its label, the whole rail about 115 px wide (well
+  under half the 232 px it had before issue 975), every label whole. On the right, "Shelf" in big letters with "N consoles · M games"
+  under it, a "Search all consoles" field and a purple "Import ROMs" button; under "Consoles" the
+  cards three to a row: "LIBRARY · All games" first, then one card per console with games, each in
+  its own color (NES red, Game Boy olive, GBA indigo...), the console's art on the left (small,
+  pixel-sharp: see RT-1202), its short code ("NES", "SNES", "PS1") over its name on one line and
+  "N games" under it. No strip above "Shelf": the title starts right under the top margin. The
+  hint bar at the bottom, centered: Enter Open · Alt+Enter Order · Ctrl+F Search ·
+  Tab Tabs, with the clock at its right end (see RT-1220). The whole mode is dark whatever the desktop theme. The focused card sits on a dark
+  purple plate; no ring, no glow.
+- **Check:** the screenshot shows all of the above; `tests/test_bigpicture_shell.py`
+  (`TheShelf`, `TheTabs`, `test_the_rail_is_slim`).
+
+### RT-1182 — LB and RB walk the tabs from a tab's first page; B goes back to the Library
+- **Retired:** 2026-12-28 (issue 1534).
+- **Reason:** Five tabs across the top (Home, Library, Collections, Import, Settings), the shoulders walk them from any page and B goes Home. See RT-3042.
+- **Area:** Navigation
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on, the Shelf showing.
+- **Steps:**
+  1. Press RB four times (Tab on a keyboard), then LB once.
+  2. On "Recent", press B; on the Shelf press B again.
+- **Expected:** 1: Library → Recent → Import → Settings → Library, then back to Settings; the pill
+  follows the tab. 2: B on another tab's first page lands on the Shelf; B on the Shelf does
+  nothing and never leaves the mode.
+- **Check:** `tests/test_bigpicture_shell.py` (`TheTabs`).
+
+### RT-1219 — "Back to desktop" ends the Big Picture rail and leaves the mode
+- **Retired:** 2026-12-28 (issue 1534).
+- **Reason:** "Back to desktop" is a round button at the tab bar's right end, beside Search. See RT-3043.
+- **Area:** Navigation
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, locale English, Big Picture on
+  (F11 by keycode: `make devbox-xdo CMD='key 95'`).
+- **Steps:**
+  1. `make devbox-shot OUT=$SCRATCH/bp-rail-desktop.png`.
+  2. Press Left until the focus is on the rail ("Library"), then Down four times;
+     `make devbox-shot OUT=$SCRATCH/bp-rail-desktop-focus.png`. Press Enter.
+  3. Press F11 again; press Tab (RB) four times.
+- **Expected:** 1: the rail ends with "Back to desktop" right after "Settings": a screen icon over
+  its label, the label whole on one or two lines, drawn like the tabs and never on the purple
+  pill. 2: Down from "Settings" focuses it with the same fill as a focused tab; Enter (A, or a
+  click) leaves Big Picture: the normal window comes back and the toast reads "Back to the
+  desktop". 3: RB walks Library → Recent → Import → Settings → Library; it never lands on "Back to
+  desktop".
+- **Check:** both screenshots; `tests/test_bigpicture_shell.py`
+  (`test_back_to_desktop_on_the_rail_leaves_the_mode`, `test_the_rail_is_slim`),
+  `tests/test_bigpicture_widgets.py` (`test_the_rail_ends_with_back_to_desktop`).
+
+### RT-3033 — The pad reaches every control of the compact header
+- **Retired:** 2026-12-28 (issue 1534).
+- **Reason:** The header holds Sort and Filter chips over a console strip; Up and Down walk games, strip, header and tab bar. See RT-3048 and RT-3049.
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-3031's setup, "Super Nintendo" open, the focus on the first game.
+- **Steps:**
+  1. Press Up; press Left until a console chip is focused; press Up.
+  2. Press Right along the header row to the search and filter buttons; press A on the filter
+     button, then again.
+  3. Press RB, then LB.
+- **Expected:** 1: Up from the games lands on the view switch, Left reaches the console chips, Up
+  from a chip lands in the header row. 2: the filter chips, the notice chips (if any), search and
+  the filter button take the focus in turn; the filter button hides the filter chips (the buttons
+  stay at the right) and shows them again. 3: the console chip changes and the games follow.
+- **Check:** `tests/test_bigpicture_games.py` (`test_up_from_the_chips_reaches_the_header_row`,
+  `test_the_filter_chips_count_and_filter`), `tests/test_bigpicture_shell.py`
+  (`test_up_from_the_top_row_reaches_the_view_switch`).
+
 ### RT-2605 — After an OpenEmux update, outdated cores are offered once
 - **Retired:** 2026-12-17 (issue 1394).
 - **Reason:** The core-update check runs at every start, and its result stays on the library as a banner instead of a toast once per OpenEmux version; see RT-2635 and RT-2636.
@@ -23363,53 +23443,18 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** a console with a dozen games or more, one of them with a long title
   (e.g. "The Legend of Zelda - A Link to the Past (USA) (Rev 1)").
 - **Steps:**
-  1. Enter Big Picture and open that console from the Shelf.
+  1. Enter Big Picture and open that console from Home.
   2. Scroll sideways over the games (touchpad, or Shift + mouse wheel); press D-pad right along a
      row until the last game of the row.
   3. Scroll down with the wheel, or D-pad down, to the last game.
-  4. Press LB and RB.
+  4. Press LT and RT (Page Up and Page Down).
 - **Expected:** 1: the games fill the screen width in rows, the last column as far from the right
   edge as the first is from the left (RT-1235); no horizontal scrollbar, and a long title is cut
   short (it ends in an ellipsis) instead of widening its card. 2: the page does not
   move sideways; D-pad right walks along the row. 3: every game is reachable by scrolling down.
-  4: the previous and next console open, as before.
+  4: the previous and next console on the strip open.
 - **Check:** suite file `tests/test_bigpicture_pages.py`
   (`test_a_long_title_never_widens_the_columns_past_the_screen`).
-
-### RT-1181 — Big Picture opens on the Shelf: the rail, the console cards in their colors
-- **Area:** Navigation
-- **Mode:** AUTO-UI
-- **Preconditions:** the devbox at 1920×1080 (`make devbox-res RES=1920x1080`) with the synthetic
-  library, locale English.
-- **Steps:**
-  1. Start the app (`make devbox-app ACTION=restart`), press F11;
-     `make devbox-shot OUT=$SCRATCH/bp-shelf.png`.
-- **Expected:** On the left, the rail: the app's logo, then "Library" (on a purple pill),
-  "Recent", "Import", "Settings" and, last, "Back to desktop" (a screen icon, its label on two
-  lines, never on a pill; RT-1219), each icon over its label, the whole rail about 115 px wide (well
-  under half the 232 px it had before issue 975), every label whole. On the right, "Shelf" in big letters with "N consoles · M games"
-  under it, a "Search all consoles" field and a purple "Import ROMs" button; under "Consoles" the
-  cards three to a row: "LIBRARY · All games" first, then one card per console with games, each in
-  its own color (NES red, Game Boy olive, GBA indigo...), the console's art on the left (small,
-  pixel-sharp: see RT-1202), its short code ("NES", "SNES", "PS1") over its name on one line and
-  "N games" under it. No strip above "Shelf": the title starts right under the top margin. The
-  hint bar at the bottom, centered: Enter Open · Alt+Enter Order · Ctrl+F Search ·
-  Tab Tabs, with the clock at its right end (see RT-1220). The whole mode is dark whatever the desktop theme. The focused card sits on a dark
-  purple plate; no ring, no glow.
-- **Check:** the screenshot shows all of the above; `tests/test_bigpicture_shell.py`
-  (`TheShelf`, `TheTabs`, `test_the_rail_is_slim`).
-
-### RT-1182 — LB and RB walk the tabs from a tab's first page; B goes back to the Library
-- **Area:** Navigation
-- **Mode:** AUTO-SUITE
-- **Preconditions:** Big Picture on, the Shelf showing.
-- **Steps:**
-  1. Press RB four times (Tab on a keyboard), then LB once.
-  2. On "Recent", press B; on the Shelf press B again.
-- **Expected:** 1: Library → Recent → Import → Settings → Library, then back to Settings; the pill
-  follows the tab. 2: B on another tab's first page lands on the Shelf; B on the Shelf does
-  nothing and never leaves the mode.
-- **Check:** `tests/test_bigpicture_shell.py` (`TheTabs`).
 
 ### RT-1183 — A console card opens its games across the whole width
 - **Area:** Navigation
@@ -23423,38 +23468,36 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
   chips (All · Favorites · NES · GB ...), each with its icon left of the name (RT-1200), with NES
   white, and at their right the three-way view switch; no "Cartridges" heading. Then the
   cartridges, as many to a row as the width holds and as large as two full rows on screen allow
-  (RT-3018). There is no detail pane: the games reach
+  (RT-3031). There is no detail pane: the games reach
   the right edge of the screen (issue 975). Hints: Enter Details · Ctrl+D Favorite ·
   Alt+Enter Options · Tab Console · Menu Select · Esc Shelf.
 - **Check:** the screenshot shows the above; `tests/test_bigpicture_games.py` (`TheGamesPage`,
   `test_the_games_take_the_whole_width`).
 
-### RT-1184 — LB and RB change the console chip and the games follow
+### RT-1184 — LT and RT walk the console strip and the games follow
 - **Area:** Navigation
 - **Mode:** AUTO-SUITE
-- **Preconditions:** the games page of a console, the focus on a game.
+- **Preconditions:** the Library tab on a console, the focus on a game.
 - **Steps:**
-  1. Press RB, then LB.
-- **Expected:** the next chip becomes current (white) and the grid shows its games, the focus
-  still in the grid; LB comes back. The chips row scrolls, the grid never does sideways.
+  1. Press RT (Page Down), then LT (Page Up).
+- **Expected:** the next tile of the strip becomes current and the grid shows its games, the focus
+  still in the grid; LT comes back. LB and RB change the tab instead (RT-3042). The strip
+  scrolls, the grid never does sideways.
 - **Check:** `tests/test_bigpicture_games.py`
-  (`test_the_shoulders_walk_the_chips_and_the_focus_stays_in_the_grid`).
+  (`test_the_triggers_walk_the_strip_and_the_focus_stays_in_the_grid`).
 
-### RT-1185 — The filter chips count and filter the games
+### RT-1185 — Filter counts and filters the games
 - **Area:** Library
 - **Mode:** AUTO-SUITE
 - **Preconditions:** a console where one game is a favorite.
 - **Steps:**
-  1. With the focus on the first game, press Up until the filter chips; press A on
-     "Favorites · 1"; press it again.
-  2. Press the filter button (the "⋯" at the top) twice.
-- **Expected:** 1: the first Up from the top row of games lands on the view switch; Left walks to
-  the console chips, and Up from a console chip reaches the header row (the filter chips, the
-  search and filter buttons); the chip turns purple and only the
-  favorite is listed; again, every game comes back. 2: the chips row hides and comes back; a chip
-  that was on stays on.
-- **Check:** `tests/test_bigpicture_games.py` (`test_the_filter_chips_count_and_filter`),
-  `tests/test_bigpicture_shell.py` (`test_up_from_the_top_row_reaches_the_view_switch`).
+  1. With the focus on the first game, press Up twice (the strip, then the header row) and
+     Right to "Filter · All"; press A.
+  2. Press A on "Favorites · 1", then B; press A on Filter again and on "Favorites · 1" again.
+- **Expected:** 1: the chooser lists "All" and the facets with their counts. 2: the chip reads
+  "Filter · Favorites" and only the favorite is listed; again, every game comes back.
+- **Check:** `tests/test_bigpicture_games.py` (`test_the_filter_chooser_counts_and_filters`),
+  `tests/test_bigpicture_shell.py` (`test_up_from_the_top_row_reaches_the_console_strip`).
 
 ### RT-1186 — The view switch is Big Picture's own
 - **Area:** Library
@@ -23514,7 +23557,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 ### RT-1190 — Search works with the pad: the keyboard over the games
 - **Area:** Navigation
 - **Mode:** AUTO-SUITE
-- **Preconditions:** Big Picture on, the Shelf showing.
+- **Preconditions:** Big Picture on, Home showing.
 - **Steps:**
   1. Press View (Ctrl+F); type "C" with A on the keys; type "h" on a real keyboard.
   2. Press Start (Done).
@@ -23524,7 +23567,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
   page says "Searching “ch”". 2: the keyboard goes, the filter stays. 3: every console's group
   empties and "No games match" shows; the app keeps running.
 - **Check:** `tests/test_bigpicture_games.py` (`TheSearch`), `tests/test_bigpicture_shell.py`
-  (`test_search_from_the_shelf_keeps_the_focus_on_the_keyboard`), `tests/test_grouped_scroll.py`
+  (`test_search_from_home_keeps_the_focus_on_the_keyboard`), `tests/test_grouped_scroll.py`
   (`test_a_group_unmapped_by_a_search_sleeps_after_the_change`).
 
 ### RT-1191 — Recent lists the games played last
@@ -23532,10 +23575,10 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Mode:** AUTO-SUITE
 - **Preconditions:** three games played, in an order that is not alphabetical; then a fresh library.
 - **Steps:**
-  1. On the desktop, open "Recently played" and note the order. In Big Picture, open the "Recent"
-     tab; press A on the first row.
-  2. Hide the second game of the list ("Hide") and open "Recent" again.
-  3. With nothing played, open "Recent".
+  1. On the desktop, open "Recently played" and note the order. In Big Picture, press A on "See all"
+     at the end of Home's "Jump back in"; press A on the first row.
+  2. Hide the second game of the list ("Hide") and open the list again.
+  3. With nothing played, open `big-picture/recent-empty` (the list has no way in from Home then).
 - **Expected:** 1: the same games in the same order as on the desktop, the last one played first (at
   most 12), each with its last save state's screenshot (or its art) and "Console · played ..."; A
   opens the game's page. They were listed A to Z (issue 1487). 2: the hidden game is gone, the others
@@ -23547,8 +23590,8 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Mode:** AUTO-SUITE
 - **Preconditions:** a throwaway library with 15 games, all of them played.
 - **Steps:**
-  1. In the file manager, delete the file of the last game played. Open "Recent" in Big Picture.
-  2. Delete the files of the 12 latest games and open "Recent" again.
+  1. In the file manager, delete the file of the last game played. Open "See all" on Big Picture's Home.
+  2. Delete the files of the 12 latest games and open it again.
 - **Expected:** 1: 12 games, newest first, without the deleted one. 2: the games that are left, newest
   first; it said "Nothing played yet" (issue 1487). The desktop's "Recently played" lists the same.
 - **Check:** `tests/test_bigpicture_games.py` (`TheRecentTabOfALongHistory`,
@@ -23697,10 +23740,11 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Big Picture on, no pad connected.
 - **Steps:**
-  1. Click a rail tab, a console card, a chip and a game; press Tab, Ctrl+F, Ctrl+D, Alt+Enter,
-     Menu and Escape on the games page.
-- **Expected:** clicks do what A does; Tab is RB, Ctrl+F searches, Ctrl+D is X (favorite),
-  Alt+Enter is Y (options), Menu selects several, Escape is B; the hints show those keys.
+  1. Click a tab, a console card, a tile of the strip, the Sort chip and a game; press Tab,
+     Page Down, Ctrl+F, Ctrl+D, Alt+Enter, Menu and Escape on the games page.
+- **Expected:** clicks do what A does; Tab is RB (the next tab), Page Down is RT (the next console),
+  Ctrl+F searches, Ctrl+D is X (favorite), Alt+Enter is Y (options), Menu selects several, Escape
+  is B; the hints show those keys.
 - **Check:** `tests/test_bigpicture_shell.py` (`test_the_keyboard_keys_stand_in_for_the_pad`,
   `test_the_hints_are_the_pages_and_always_shown`).
 
@@ -23751,23 +23795,22 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
   `test_the_returned_game_survives_every_focus_pass`), `tests/test_grid_group.py`
   (`test_a_game_by_its_path_is_remembered_by_the_group_showing_it`).
 
-### RT-1200 — The console chips show the console icon beside the short name
+### RT-1200 — The console strip shows the console icon over the short name
 - **Area:** Navigation
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox at 1920x1080 (`make devbox-res RES=1920x1080`), the app in Big
   Picture, a playlist "Couch" with a game in it.
 - **Steps:**
   1. Open a console's games (A on its card); `make devbox-shot OUT=$SCRATCH/bp-chips.png`.
-  2. Press RB, then walk the focus up to the chips; take another screenshot.
+  2. Press RT, then walk the focus up to the strip; take another screenshot.
   3. `make devbox-res RES=1280x720`; take another screenshot.
-- **Expected:** 1: every console chip shows the console's pixel-art icon (the shelf card's art) at
-  the left of its short name, sharp, every source pixel a square, no blur; "All" shows a grid
-  glyph, "Favorites" a star, "Couch" a bookmark. The chips are as tall as the filter chips below.
-  2: the white current chip and the purple focused chip both read clearly with their icon. 3: the
-  icons shrink with the chips (the console's 16 px art at 1x) and stay sharp and inside them. A console with no icon file shows its
+- **Expected:** 1: every tile of the strip shows the console's pixel-art icon (the Home card's art)
+  over its short name, sharp, every source pixel a square, no blur; "ALL" shows a grid glyph.
+  2: the current tile and the purple focused tile both read clearly with their icon. 3: the
+  icons shrink with the tiles (the console's 16 px art at 1x) and stay sharp and inside them. A console with no icon file shows its
   symbolic icon instead (suite only).
 - **Check:** the screenshots show the above; `tests/test_bigpicture_games.py`
-  (`test_every_chip_shows_an_icon_beside_its_name`, `test_a_console_with_no_art_takes_its_symbolic_icon`),
+  (`test_every_strip_tile_shows_its_art`, `test_a_console_with_no_art_takes_its_symbolic_icon`),
   `tests/test_bigpicture_widgets.py` (`test_pixel_art_stays_on_whole_multiples`,
   `test_the_art_size_that_fills_the_slot_crisply_wins`).
 
@@ -23794,43 +23837,22 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
   `tests/test_bigpicture_shell.py` (`test_the_keyboard_arrows_walk_the_on_screen_keyboard_like_the_pad`),
   `tests/test_navigation_controller.py` (`test_a_board_that_walks_its_own_keys_takes_the_move`).
 
-### RT-1202 — Big Picture shelf: console names on one line, icons small and sharp
+### RT-1202 — Big Picture's console cards: names whole, icons sharp
 - **Area:** Navigation
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox with the synthetic library, locale English, text size 100%.
 - **Steps:**
   1. `make devbox-res RES=1920x1080`, start the app (`make devbox-app ACTION=restart`), press F11;
-     `make devbox-shot OUT=$SCRATCH/bp-shelf-1080.png`.
+     `make devbox-shot OUT=$SCRATCH/bp-home-1080.png`.
   2. Leave Big Picture, `make devbox-res RES=2560x1440`, press F11 again;
-     `make devbox-shot OUT=$SCRATCH/bp-shelf-1440.png`.
+     `make devbox-shot OUT=$SCRATCH/bp-home-1440.png`.
   3. Open a console card and change the game-grid zoom.
-- **Expected:** 1 and 2: every console card's name ("Game Boy Advance", "Sega Master System",
-  "Sony PlayStation", "Super Nintendo"...) is on one line, with no "…"; the console's pixel art is
-  small (about a third of the card's height) and drawn in sharp square pixels, twice its size at
-  1080p and three times at 1440p, never blurred; all three rows of the synthetic library fit
-  above the hint bar with room to spare. 3: the game grid opens at 200% and its zoom still works.
-- **Check:** both screenshots show the above; `tests/test_bigpicture_shell.py`
-  (`test_every_console_name_fits_on_one_line`, `test_console_art_is_drawn_at_a_whole_multiple`).
-
-### RT-1219 — "Back to desktop" ends the Big Picture rail and leaves the mode
-- **Area:** Navigation
-- **Mode:** AUTO-UI
-- **Preconditions:** the devbox with the synthetic library, locale English, Big Picture on
-  (F11 by keycode: `make devbox-xdo CMD='key 95'`).
-- **Steps:**
-  1. `make devbox-shot OUT=$SCRATCH/bp-rail-desktop.png`.
-  2. Press Left until the focus is on the rail ("Library"), then Down four times;
-     `make devbox-shot OUT=$SCRATCH/bp-rail-desktop-focus.png`. Press Enter.
-  3. Press F11 again; press Tab (RB) four times.
-- **Expected:** 1: the rail ends with "Back to desktop" right after "Settings": a screen icon over
-  its label, the label whole on one or two lines, drawn like the tabs and never on the purple
-  pill. 2: Down from "Settings" focuses it with the same fill as a focused tab; Enter (A, or a
-  click) leaves Big Picture: the normal window comes back and the toast reads "Back to the
-  desktop". 3: RB walks Library → Recent → Import → Settings → Library; it never lands on "Back to
-  desktop".
-- **Check:** both screenshots; `tests/test_bigpicture_shell.py`
-  (`test_back_to_desktop_on_the_rail_leaves_the_mode`, `test_the_rail_is_slim`),
-  `tests/test_bigpicture_widgets.py` (`test_the_rail_ends_with_back_to_desktop`).
+- **Expected:** 1 and 2: every console card under "Consoles" is a tall card with its name
+  ("Game Boy Advance", "Sega Master System", "Super Nintendo"...) whole on one or two lines, with
+  no "…"; the console's pixel art over the name is drawn in sharp square pixels at a whole multiple,
+  never blurred. 3: the game grid opens at 200% and its zoom still works.
+- **Check:** both screenshots show the above; `tests/test_bigpicture_home.py`
+  (`test_every_console_name_fits_the_tall_card`, `test_console_art_is_drawn_at_a_whole_multiple`).
 
 ### RT-1220 — Big Picture: no clock strip at the top, the time at the right of the hint bar
 - **Area:** Navigation
@@ -23838,7 +23860,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** the devbox with the synthetic library, locale English.
 - **Steps:**
   1. `make devbox-res RES=1920x1080`, start the app (`make devbox-app ACTION=restart`), press F11;
-     `make devbox-shot OUT=$SCRATCH/bp-clock-shelf.png`.
+     `make devbox-shot OUT=$SCRATCH/bp-clock-home.png`.
   2. Press Tab (Recent), Tab (Import), Tab (Settings), taking a `make devbox-shot` on each; press
      Esc, then Enter on "All games", `make devbox-shot OUT=$SCRATCH/bp-clock-games.png`; Enter again
      for a game's details, `make devbox-shot OUT=$SCRATCH/bp-clock-details.png`.
@@ -23865,19 +23887,19 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** the devbox with the synthetic library, locale English.
 - **Steps:**
   1. `make devbox-res RES=1280x720`, start the app (`make devbox-app ACTION=restart`), press F11.
-     On the Shelf, with "All games" focused (the first card of the first row),
+     On Home, with "All games" focused (the first console card),
      `make devbox-shot OUT=$SCRATCH/bp-edge-first.png`.
-  2. Press Right until the last card of the row is focused, `make devbox-shot OUT=$SCRATCH/bp-edge-last.png`;
-     press Down until the last row, `make devbox-shot OUT=$SCRATCH/bp-edge-bottom.png`.
+  2. Press Right until the last console card is focused, `make devbox-shot OUT=$SCRATCH/bp-edge-last.png`;
+     open "Collections" and press Down until its last row, `make devbox-shot OUT=$SCRATCH/bp-edge-bottom.png`.
   3. Open "Super Nintendo" (Enter). Press Down until the last game,
-     `make devbox-shot OUT=$SCRATCH/bp-edge-grid.png`. Press Up until a console chip is focused,
-     then Left until "All" and Right until the last chip, a `make devbox-shot` at each end.
-  4. Switch the view to the grid and to the list (the switch right of the console chips) and repeat the
+     `make devbox-shot OUT=$SCRATCH/bp-edge-grid.png`. Press Up until a tile of the strip is focused,
+     then Left until "ALL" and Right until the last tile, a `make devbox-shot` at each end.
+  4. Switch the view to the grid and to the list (the switch in the header row) and repeat the
      Down-to-the-end shot of step 3 in each.
   5. `make devbox-res RES=1920x1080` and repeat steps 1–4.
 - **Expected:** the focused card's purple plate (the mat around a console card or a game's art) and
-  a focused chip's purple fill are whole: rounded on every corner, nothing cut straight at the left
-  end, the right end or the bottom of the area that scrolls. The cards and the chips still start
+  a focused tile's purple fill are whole: rounded on every corner, nothing cut straight at the left
+  end, the right end or the bottom of the area that scrolls. The cards and the tiles still start
   on the page margin, in line with the page title.
 - **Check:** the screenshots show the above; `tests/test_bigpicture_scrollers.py`
   (`test_the_focus_mat_of_a_card_at_the_row_end_is_inside_the_clip`,
@@ -23888,8 +23910,8 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox with the synthetic library, locale English.
 - **Steps:**
-  1. Start the app, press F11. On the Shelf, "Super Nintendo" (all three views), a game's details,
-     "Recent", "Import" and its file browser, "Settings" and its "Input" section: move the mouse
+  1. Start the app, press F11. On Home, "Collections", "Super Nintendo" (all three views), a game's
+     details, "See all", "Import" and its file browser, "Settings" and its "Input" section: move the mouse
      over the right edge and the bottom edge of the page, scroll with the wheel, and take a
      `make devbox-shot` while the pointer is still over the edge.
   2. With the pad (or the arrow keys), walk down each of those pages to the end.
@@ -24217,16 +24239,16 @@ import replaced. Save states are not part of it. The runner has no Android devic
   Nintendo 64, Game Boy Advance and PlayStation (the devbox's synthetic library), a dozen or more
   for at least one of them.
 - **Steps:**
-  1. `make devbox-res RES=1920x1200`; open Super Nintendo from the Shelf in "Cartridges";
+  1. `make devbox-res RES=1920x1200`; open Super Nintendo from Home in "Cartridges";
      `make devbox-shot OUT=$SCRATCH/bp-fit-sfc-1200.png`.
   2. Repeat for NES, Nintendo 64, Game Boy Advance and PlayStation, in "Cartridges" and in
      "Covers", at `RES=1280x720`, `RES=1920x1080` and `RES=1920x1200`.
-  3. Open "All" (the first console chip) and scroll through its sections.
+  3. Open "ALL" (the strip's first tile) and scroll through its sections.
   4. Switch to "List".
 - **Expected:** 1–2: in every screenshot the last column of games ends as far from the right edge
   of the window as the first one starts from the left (give or take the gap between two cards);
   there is no empty strip on the right; where the height holds the cards back (two full rows on
-  screen, RT-3018), what is left is spread evenly over the gaps. 3: every console section
+  screen, RT-3031), what is left is spread evenly over the gaps. 3: every console section
   fills its row the same way; a section with fewer games than fit on a row keeps the same card size
   as that console's own page and starts at the left. 4: the rows span the width, as before.
 - **Check:** suite file `tests/test_grid_fit.py` (`FillingTheRowTests`, `AllGamesTests`); the
@@ -24586,7 +24608,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
      menu and the on-screen keyboard with a gamepad.
   2. In Big Picture "Settings", switch to another custom theme, then to "Dark".
 - **Expected:** 1: Big Picture takes the theme's colors and font, the image behind the shelves and
-  larger text; console shelf colors are unchanged; the focused item is always visible. 2: each
+  larger text; the console cards' colors are unchanged; the focused item is always visible. 2: each
   switch applies at once; under "Dark" (and "System", "Light") Big Picture looks exactly as before.
 - **Check:** human only (`tests/test_bigpicture_theme.py` checks the floors;
   `tests/test_theme_layout_ui.py` `BigPictureThemeTests`).
@@ -26529,13 +26551,13 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Preconditions:** RT-1314.
 - **Steps:**
   1. Enter Big Picture; open a console with achievements; open a game.
-  2. Turn on the "With achievements" chip.
+  2. Open "Filter" and turn on "With achievements".
   3. Settings ▸ "Accounts" ▸ RetroAchievements.
 - **Expected:** 1: the covers carry the trophy pill; the game's line under its title ends with
   "N/M achievements", then "~5 h to beat" when the desktop's Game details already fetched that
   game's time to beat (RT-1648). 2: only games with achievements remain. 3: "Progress in the library" says
   "On" (or, without a key, "Add a Web API key in Settings → Accounts on the desktop").
-- **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_chip`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
+- **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_facet`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
 
 ### RT-1322 — Signing out takes the progress away
 - **Area:** RetroAchievements library
@@ -29690,11 +29712,11 @@ fixes it.
 - **Check:** human only (logic: `tests/test_captures_page.py` `TheFileManagerTests`,
   `TheSidebarRowsTests`).
 
-### RT-1521 — Big Picture's shelf lists games only
+### RT-1521 — Big Picture's Home and Collections list games only
 - **Area:** Save states and screenshots
 - **Mode:** AUTO-SUITE
 - **Preconditions:** a save state and a screenshot exist, so both rows are in the sidebar.
-- **Steps:** Switch to Big Picture; look at the shelf and the library chips.
+- **Steps:** Switch to Big Picture; look at Home's console cards, the Collections tab and the Library's strip.
 - **Expected:** No "Save States" or "Screenshots" entry: those pages are the desktop's.
 - **Check:** suite file `tests/test_captures_page.py` (`test_big_picture_lists_games_only`).
 
@@ -30897,11 +30919,11 @@ downloads ROMs or patches.
 - **Preconditions:** Big Picture open on a console.
 - **Steps:**
   1. Open a game, choose the "Status" row, pick "Playing".
-  2. Back on the games, turn on the "Playing" chip.
-- **Expected:** 1: the row and the game's line say "Playing". 2: the chip counts the Playing games
+  2. Back on the games, open "Filter" and turn on "Playing".
+- **Expected:** 1: the row and the game's line say "Playing". 2: "Playing" counts the Playing games
   and the grid shows only them.
 - **Check:** suite files `tests/test_bigpicture_details.py` (`TheStatusRow`),
-  `tests/test_bigpicture_games.py` (`test_the_playing_chip`).
+  `tests/test_bigpicture_games.py` (`test_the_playing_facet`).
 
 ### RT-1989 — An agent sets the status; Share nearby carries it
 - **Area:** Play status
@@ -30924,10 +30946,10 @@ downloads ROMs or patches.
 - **Preconditions:** The devbox with the demo library, English, the screen at 1920x1080
   (`make devbox-res RES=1920x1080`); Settings › System › "Text size" at 100%.
 - **Steps:**
-  1. Enter Big Picture (F11). Look at the Shelf's search field and "Import ROMs".
+  1. Enter Big Picture (F11). Look at the Import tab's "Choose files".
   2. Open a console and a game: look at "Play", "Search artwork…", the favorite, share and rename
-     round buttons and the rows' icons. On the games page, the view switcher and the search and
-     filter round buttons.
+     round buttons and the rows' icons. On the games page, the view switcher; on the tab bar, the Search and "Back to desktop" round
+     buttons.
   3. Open Settings: the BIOS card's icon. Open the Import page: its three buttons, then the file
      browser (folder, file, the check mark of a marked file).
   4. Set the screen to 2560x1440 (`make devbox-res RES=2560x1440`) and repeat 1–3; then set
@@ -30935,11 +30957,11 @@ downloads ROMs or patches.
 - **Expected:** 1–3: every icon beside a label is a little taller than the label's capital letters
   (Android's proportion: 18 dp icon for a 16 sp label, 20 dp for a 15 sp row title, 20 dp in a
   48 dp round button), never the desktop's small 16 px glyph; the gap between icon and label is
-  about half the label's size. At 1080p: "Import ROMs" icon 27 px, "Play" 29 px, a row's icon
+  about half the label's size. At 1080p: "Choose files" icon 27 px, "Play" 29 px, a row's icon
   32 px, a round button's 28 px. 4: icons and gaps grow by the same factor as the text (36 px for
-  "Import ROMs" at 1440p, 54 px at 1440p with 150 %), and symbolic icons stay sharp, not blurred.
+  "Choose files" at 1440p, 54 px at 1440p with 150 %), and symbolic icons stay sharp, not blurred.
 - **Check:** suite files `tests/test_bigpicture_theme.py` (`IconProportionTest`),
-  `tests/test_bigpicture_widgets.py` (`IconSizeTests`); screenshots of the Shelf and a game's
+  `tests/test_bigpicture_widgets.py` (`IconSizeTests`); screenshots of the Import tab and a game's
   details at both resolutions (`make devbox-shot`) show the icons in proportion to their text.
 - **Restore:** set "Text size" back to 100% and the screen back to 1920x1080
   (`make devbox-res RES=1920x1080`).
@@ -31861,7 +31883,7 @@ content of the zip does not matter.
   files are not listed.
 - **Check:** suite file `tests/test_n3ds.py` (`TheEntryTests`).
 
-### RT-2642 — Nintendo 3DS games show as cartridges and on the Big Picture shelf
+### RT-2642 — Nintendo 3DS games show as cartridges and on Big Picture's Home
 - **Area:** Nintendo 3DS
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app with a few empty `.3ds` files in the ROMs folder's `N3DS/`,
@@ -32741,9 +32763,9 @@ on the "Hidden" page and nowhere else.
 - **Preconditions:** The devbox with the demo library, Big Picture on, no hidden game.
 - **Steps:**
   1. Open a game's details, go down to "Hide" and press A. Press B.
-  2. Go back to the Shelf and open "Hidden", then the game, and press A on "Unhide".
+  2. Open the "Collections" tab and "Hidden", then the game, and press A on "Unhide".
 - **Expected:** 1: the row reads "Unhide" and the page stays open; back on the games, the game is
-  gone and the focus is on the next one. 2: the Shelf has a "Hidden" card with "1 game", and the "All
+  gone and the focus is on the next one. 2: Collections has a "Hidden" card with "1 game", and Home's "All
   games" and console cards count one game less; after "Unhide" the row reads "Hide" again.
 - **Check:** `make devbox-shot OUT=/tmp/rt2836.png WIN=1`; `tests/test_hidden_games.py`
   (`BigPictureTests`).
@@ -32803,7 +32825,7 @@ on the "Hidden" page and nowhere else.
   "Sony PlayStation" first and "PlayStation 2" second; a `.cso`, "Sony PSP" first.
 - **Check:** suite file `tests/test_ps2.py` (`TheEntryTests`).
 
-### RT-2880 — PS2 games show as DVD cases with their cover, and on the Big Picture shelf
+### RT-2880 — PS2 games show as DVD cases with their cover, and on Big Picture's Home
 - **Area:** PlayStation 2
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app with a few empty `.iso` files in the ROMs folder's `PS2/`, each
@@ -33078,19 +33100,19 @@ in the cache) does. The page never changes a status and never asks the network.
   that were there only by an award leave the page, and the row goes when nothing is left.
 - **Check:** `tests/test_trophy_case_page.py` (`RetroAchievementsTests`), `tests/test_trophy_case.py`.
 
-### RT-2909 — Big Picture: the Trophy Case card on the shelf
+### RT-2909 — Big Picture: the Trophy Case card on Collections
 - **Area:** Big Picture
 - **Mode:** AUTO-UI
 - **Preconditions:** RT-2905 up to step 2.
 - **Steps:**
-  1. Open Big Picture.
+  1. Open Big Picture and the "Collections" tab.
   2. Move to the "Trophy Case" card and press A (Enter).
   3. Press A on a game.
 - **Expected:** 1: after "Favorites", a "LIBRARY / Trophy Case / 3 games" card with the trophy. 2: the
-  games page, eyebrow "LIBRARY", title "Trophy Case", the two sections. 3: its details page.
+  games page, "‹ Collections", title "Trophy Case", the two sections. 3: its details page.
   With no finished game, there is no card.
 - **Check:** `make devbox-shot OUT=/tmp/rt2909.png WIN=1`;
-  `BigPictureTests.test_the_shelf_card_comes_with_the_first_trophy`.
+  `BigPictureTests.test_the_collections_card_comes_with_the_first_trophy`.
 
 ## Android — Nintendo Wii controls (issue 1511)
 
@@ -33412,7 +33434,7 @@ Android only (issue 1519).
   the console's icon and its game count.
 - **Check:** one `make devbox-shot` per step; the lookbook images
   `docs/design/img/desktop/cartridge-grid-wii.webp`, `cartridge-grid-pokemini.webp` and
-  `big-picture/shelf-wii.webp`, `shelf-pokemini.webp`; suite files `tests/test_wii.py`,
+  `big-picture/home-wii.webp`, `home-pokemini.webp`; suite files `tests/test_wii.py`,
   `tests/test_pokemini.py`, `tests/test_cartridge_render.py`.
 - **Restore:** delete the files and put the colors back.
 
@@ -33823,20 +33845,19 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox with the synthetic library, locale English, Big Picture on.
 - **Steps:**
-  1. `make devbox-res RES=1920x1080`; from the Shelf open "All games" in "Cartridges";
+  1. `make devbox-res RES=1920x1080`; open the "Library" tab ("All games") in "Cartridges";
      `make devbox-shot OUT=$SCRATCH/bp-1527-all.png`.
-  2. Open "Game Boy Advance" (RB until its chip is current) in "Cartridges", then "Covers", then
-     "List", a `make devbox-shot` each.
+  2. Open "Game Boy Advance" (Page Down, RT, until its tile on the strip is current) in
+     "Cartridges", then "Covers", then "List", a `make devbox-shot` each.
   3. `make devbox-res RES=2560x1440` and repeat steps 1–2.
   4. `make devbox-res RES=1280x720` and repeat step 2 for "Cartridges".
-- **Expected:** 1–3: the header is a single row ("‹ Shelf", the title, "N games", the filter
-  chips, the search and filter buttons) with no empty band under it; the console chips and the view
-  switch share the next row; the first row of games starts in the top third of the screen (about a
-  fifth). In "Cartridges" and "Covers" two full rows of games show above the hint bar, nothing of
+- **Expected:** 1–3: the header is a single row (the title, "N games", "Sort · Name (A-Z)",
+  "Filter · All", the view switch) with no empty band under it; the console strip is the next row;
+  the first row of games starts in the top half of the screen, under the tab bar. In "Cartridges" and "Covers" two full rows of games show above the hint bar, nothing of
   the second row cut. "List" shows more rows than before, under the same header. 4: the header
-  does not overflow: the filter chips scroll within their row, the buttons stay at the right.
+  does not overflow and the strip scrolls within its row.
 - **Check:** the screenshots show the above; `tests/test_grid_fit.py` (`TwoRowsOnScreenTests`),
-  `tests/test_bigpicture_games.py` (`test_one_header_row_then_the_chips_beside_the_view_switch`).
+  `tests/test_bigpicture_games.py` (`test_one_header_row_then_the_strip_then_the_games`).
 
 ### RT-3032 — Tasks and the cores offer are chips in the header row
 - **Area:** Big Picture
@@ -33847,32 +33868,166 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   1. Open "Game Boy Advance". Read the header row.
   2. Start "Sync artwork" from the desktop's menu (or any long task) and come back; read the header.
   3. From the first game press Up, then Up again until the cores chip is focused; press A.
-  4. Go back to the Shelf.
-- **Expected:** 1: left of the search button, a chip "Cores · Update" (or "Cores · Download"),
-  its tooltip the desktop banner's sentence; no full-width banner over the chips. 2: a chip with
+  4. Go back to Home.
+- **Expected:** 1: right of the view switch, a chip "Cores · Update" (or "Cores · Download"),
+  its tooltip the desktop banner's sentence; no full-width banner over the strip. 2: a chip with
   the task's name, "· N of M" and a thin progress line under the text. 3: the chip takes the
-  focus fill; A starts the same update or download the desktop banner's button does. 4: the Shelf
+  focus fill; A starts the same update or download the desktop banner's button does. 4: Home
   still shows the full-width banners.
 - **Check:** `tests/test_core_offers_ui.py` (`TheBigPictureBanner`), `tests/test_bigpicture_widgets.py`
   (`test_a_compact_banner_is_a_chip_with_its_text_as_the_tooltip`); the lookbook's
   `big-picture/games-notices` image.
 
-### RT-3033 — The pad reaches every control of the compact header
+### RT-3041 — Big Picture opens on Home, under a tab bar across the top
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox at 1920×1080 (`make devbox-res RES=1920x1080`) with the synthetic
+  library, two games played, locale English.
+- **Steps:**
+  1. Start the app (`make devbox-app ACTION=restart`), press F11 (`make devbox-xdo CMD='key 95'`);
+     `make devbox-shot OUT=$SCRATCH/bp-home.png`.
+  2. `make devbox-res RES=1280x720` and `RES=2560x1440`, a `make devbox-shot` each.
+- **Expected:** 1: across the top, the app's logo, a "Shift+Tab" pill, the tabs "Home" (on a
+  purple pill), "Library", "Collections", "Import", "Settings", a "Tab" pill, and at the right
+  two round buttons, Search and "Back to desktop"; the tabs sit together at the left, not spread
+  over the width. Under it, "Jump back in": the played games as wide tiles with their picture,
+  name and "N h ago", then a "See all" tile; then "Consoles": "All games" first, then one tall card
+  per console with games in its own color, its art, short code, name and "N games". The hint bar
+  reads Enter Continue · Ctrl+D Favorite · Alt+Enter Details · Tab Tabs · Ctrl+F Search, the clock
+  at its right. 2: nothing overflows: every tab label whole, the tiles and cards scale with the
+  screen.
+- **Check:** the screenshots show the above; `tests/test_bigpicture_home.py` (`TheHomePage`),
+  `tests/test_bigpicture_shell.py` (`test_every_tab_fits_in_every_locale`),
+  `tests/test_bigpicture_widgets.py` (`test_the_tab_bar`).
+
+### RT-3042 — LB and RB walk the five tabs from any page; B goes Home
 - **Area:** Big Picture
 - **Mode:** AUTO-SUITE
-- **Preconditions:** RT-3031's setup, "Super Nintendo" open, the focus on the first game.
+- **Preconditions:** Big Picture on Home.
 - **Steps:**
-  1. Press Up; press Left until a console chip is focused; press Up.
-  2. Press Right along the header row to the search and filter buttons; press A on the filter
-     button, then again.
-  3. Press RB, then LB.
-- **Expected:** 1: Up from the games lands on the view switch, Left reaches the console chips, Up
-  from a chip lands in the header row. 2: the filter chips, the notice chips (if any), search and
-  the filter button take the focus in turn; the filter button hides the filter chips (the buttons
-  stay at the right) and shows them again. 3: the console chip changes and the games follow.
-- **Check:** `tests/test_bigpicture_games.py` (`test_up_from_the_chips_reaches_the_header_row`,
-  `test_the_filter_chips_count_and_filter`), `tests/test_bigpicture_shell.py`
-  (`test_up_from_the_top_row_reaches_the_view_switch`).
+  1. Press RB five times (Tab on a keyboard), then LB once.
+  2. Open a game's details from the Library; press RB.
+  3. On "Settings", press B; on Home, press B again.
+- **Expected:** 1: Home → Library → Collections → Import → Settings → Home, then back to Settings;
+  the pill follows the tab and the focus lands on the new page. 2: the next tab opens even from a
+  page pushed over the Library, and the details page is gone. 3: B on a tab's first page lands on
+  Home; B on Home does nothing and never leaves the mode.
+- **Check:** `tests/test_bigpicture_shell.py`
+  (`test_home_is_the_first_page_and_the_shoulders_walk_the_tabs`, `test_b_on_every_tab_goes_home`,
+  `test_the_shoulders_walk_the_tabs_from_a_pushed_page_too`).
+
+### RT-3043 — Search and "Back to desktop" sit at the right of the tab bar
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on Home.
+- **Steps:**
+  1. Press Up to reach "Home" on the tab bar; press Right until the Search button; press A.
+  2. Press B; go back up to the bar, Right to the last button ("Back to desktop"); press A.
+  3. Press F11; press RB five times.
+- **Expected:** 1: the Library opens on "All games" with the on-screen keyboard over it. 2: Big
+  Picture closes, the desktop window is back and the toast reads "Back to the desktop". 3: RB walks
+  the five tabs and never lands on either round button.
+- **Check:** `tests/test_bigpicture_shell.py` (`test_the_bars_search_opens_the_keyboard_over_all_games`,
+  `test_back_to_desktop_on_the_bar_leaves_the_mode`), `tests/test_bigpicture_widgets.py`
+  (`test_the_bar_ends_with_search_and_back_to_desktop`).
+
+### RT-3044 — Home's "Jump back in": A continues, X stars, Y shows the details
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a library with ten played games, one with a save state.
+- **Steps:**
+  1. Open Big Picture; count the tiles under "Jump back in".
+  2. On the second tile press X, then X again; press Y, then B.
+  3. Press A on the game with the save state; quit it. Press A on "See all".
+  4. On a fresh library with games but nothing played, open Home.
+- **Expected:** 1: eight tiles, the last played first, then "See all". 2: the star turns on and
+  off on the tile; Y opens the game's details, and B comes back with the focus on that same tile. 3: the game starts from its newest state, as "Play"
+  (Continue) would; "See all" opens the recent list. 4: "Nothing played yet" under "Jump back in",
+  the consoles below it.
+- **Check:** `tests/test_bigpicture_home.py` (`test_the_played_games_newest_first_then_see_all`,
+  `test_eight_tiles_at_most`, `test_a_continues_x_stars_y_shows_the_details`,
+  `test_nothing_played_yet_shows_the_line_and_the_consoles`,
+  `test_back_on_home_the_focus_returns_where_it_was`).
+
+### RT-3045 — A console card on Home opens the Library on that console
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on Home.
+- **Steps:**
+  1. Press A on the "Super Nintendo" card.
+  2. Press LB to go back to Home, then RB to the Library.
+  3. Leave Big Picture and enter it again; open the Library.
+  4. With an empty library, open Big Picture.
+- **Expected:** 1: the "Library" tab takes the pill, titled "Super Nintendo", the strip's "SNES"
+  tile current, the focus on the first game (never left on "Sort", at any screen size). 2: the Library is still on "Super Nintendo". 3: it is still there while the app
+  runs (it is not saved in the config). 4: Home shows the empty state with "Import ROMs".
+- **Check:** `tests/test_bigpicture_home.py` (`test_a_card_opens_the_library_on_its_console`,
+  `test_an_empty_library_offers_to_import`), `tests/test_bigpicture_shell.py`
+  (`test_the_library_opens_on_the_scope_it_last_showed`), `tests/test_bigpicture_games.py`
+  (`test_the_games_take_the_focus_once_their_cards_exist`).
+
+### RT-3046 — Collections: Favorites, the Trophy Case, Hidden and the playlists
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, two favorites, a playlist "Couch co-op"
+  with two games.
+- **Steps:**
+  1. Open Big Picture, press RB twice; `make devbox-shot OUT=$SCRATCH/bp-collections.png`.
+  2. Press A on "Favorites"; press B.
+  3. With no favorite, no playlist, no finished game and nothing hidden, open the tab again.
+- **Expected:** 1: "Collections" in big letters, then cards three to a row: "LIBRARY · Favorites ·
+  2 games" with a star, the playlist with a bookmark and "PLAYLIST · Couch co-op · 2 games"; no
+  card for "Recently played". 2: the games page titled "Favorites", with "‹ Collections" before
+  the title and the Collections tab still on the pill; B goes back to Collections with the focus
+  on the "Favorites" card. 3: an empty state saying that favorites and playlists show up here.
+- **Check:** the screenshot shows the above; `tests/test_bigpicture_home.py` (`TheCollectionsPage`),
+  `tests/test_bigpicture_games.py` (`test_a_collection_has_its_own_heading_and_a_way_back`).
+
+### RT-3047 — Sort orders the Library's games the way the desktop does
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** the Library tab on "Super Nintendo", the focus on the first game.
+- **Steps:**
+  1. Press Menu (Start / Options / +).
+  2. Press A on "Sort · Name (A-Z)" and choose "Recently played".
+- **Expected:** 1: the focus jumps to the Sort chip. 2: the chooser lists the desktop's orders with
+  the current one marked; the chip then reads "Sort · Recently played" and the games follow, the
+  same order the desktop shows.
+- **Check:** `tests/test_bigpicture_games.py` (`test_the_sort_chip_opens_the_desktops_orders`),
+  `tests/test_navigation.py` (`test_big_picture_contexts`), `tests/test_bigpicture_shell.py`
+  (`test_the_pad_actions_reach_the_shell`).
+
+### RT-3048 — Up and Down walk the games, the strip, the header row and the tab bar
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** the Library tab on "Super Nintendo", the focus on the first game.
+- **Steps:**
+  1. Press Up three times.
+  2. Press Down three times.
+  3. Open a console with no games through the strip.
+- **Expected:** 1: the strip's current tile, then the Sort chip in the header row, then "Library"
+  on the tab bar. 2: back to the Sort chip, the strip, then the first game. 3: the focus lands on
+  the strip.
+- **Check:** `tests/test_bigpicture_shell.py` (`test_up_from_the_top_row_reaches_the_console_strip`,
+  `test_up_and_down_between_the_bar_and_the_page`), `tests/test_bigpicture_games.py`
+  (`test_the_focus_lands_on_the_strip_when_there_are_no_games`).
+
+### RT-3049 — Filter and Sort are reachable with the keyboard alone
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, Big Picture on the Library, no pad.
+- **Steps:**
+  1. From the first game press Up twice, Enter on "Sort", Escape; Right to "Filter", Enter;
+     `make devbox-shot OUT=$SCRATCH/bp-filter.png`.
+  2. Press Escape; press Page Down, then Page Up; press Menu on a game.
+- **Expected:** 1: Sort and Filter open their choosers; Filter lists "All", "Favorites",
+  "Has save state", "Missing artwork", "Never played" and "Playing", each with its count, as round
+  marks that turn on several at a time. 2: Page Down and Page Up change the console on the strip;
+  Menu starts selecting several games (a key cannot be held, so the keyboard keeps Menu for it).
+  The hint bar shows "PgUp/PgDn Console" and "Menu Select".
+- **Check:** the screenshot shows the above; `tests/test_bigpicture_games.py`
+  (`test_the_filter_chooser_counts_and_filters`), `tests/test_bigpicture_shell.py`
+  (`test_the_keyboard_keys_stand_in_for_the_pad`).
 
 ## Big Picture — Game details as a card (issue 1535)
 
@@ -33886,7 +34041,7 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
      console (from "All games") and take another screenshot.
 - **Expected:** 1: the card is centred, about three quarters of the width and most of the height,
   rounded, in the surface colour; around it the games page shows dimmed, still (it does not move
-  or follow the focus). A thin stripe in the console's colour (the Shelf card's colour) runs along
+  or follow the focus). A thin stripe in the console's colour (the console card's colour on Home) runs along
   the card's top. "Continue" (or "Play") is focused. 2: the stripe and the console's icon and name
   over the title follow the console of the game shown; the dimmed games behind stay the same.
 - **Check:** the screenshots; `tests/test_bigpicture_details.py`

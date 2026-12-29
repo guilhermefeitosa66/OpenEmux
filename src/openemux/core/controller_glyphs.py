@@ -26,12 +26,12 @@ _KEYWORDS = (
 
 #: position -> label, per family. "south" confirms, "east" cancels, "west"
 #: is the context/details button, "north" the favorite; the shoulders
-#: switch consoles; "menu" is Select/View/Options/-; "start" is Start/+.
+#: switch consoles (the tabs in Big Picture), the triggers its console strip; "menu" is Select/View/Options/-; "start" is Start/+.
 _LABELS = {
-    XBOX: {"south": "A", "east": "B", "west": "X", "north": "Y", "shoulders": "LB/RB", "menu": "View", "start": "Menu", "guide": "Guide"},
-    PLAYSTATION: {"south": "✕", "east": "○", "west": "□", "north": "△", "shoulders": "L1/R1", "menu": "Share", "start": "Options", "guide": "PS"},
-    NINTENDO: {"south": "B", "east": "A", "west": "Y", "north": "X", "shoulders": "L/R", "menu": "−", "start": "+", "guide": "Home"},
-    GENERIC: {"south": "A", "east": "B", "west": "X", "north": "Y", "shoulders": "L1/R1", "menu": "Select", "start": "Start", "guide": "Guide"},
+    XBOX: {"south": "A", "east": "B", "west": "X", "north": "Y", "shoulders": "LB/RB", "menu": "View", "start": "Menu", "triggers": "LT/RT", "guide": "Guide"},
+    PLAYSTATION: {"south": "✕", "east": "○", "west": "□", "north": "△", "shoulders": "L1/R1", "menu": "Share", "start": "Options", "triggers": "L2/R2", "guide": "PS"},
+    NINTENDO: {"south": "B", "east": "A", "west": "Y", "north": "X", "shoulders": "L/R", "menu": "−", "start": "+", "triggers": "ZL/ZR", "guide": "Home"},
+    GENERIC: {"south": "A", "east": "B", "west": "X", "north": "Y", "shoulders": "L1/R1", "menu": "Select", "start": "Start", "triggers": "L2/R2", "guide": "Guide"},
 }
 
 
@@ -74,4 +74,6 @@ def glyphs(family, swap_confirm_cancel=False):
         "guide": labels["guide"],
         "directions": "✚",
         "range": "L2/R2+✚",
+        # The triggers' own press (issue 1534): Big Picture's console strip.
+        "triggers": labels["triggers"],
     }

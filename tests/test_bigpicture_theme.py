@@ -29,10 +29,10 @@ from openemux.ui.bigpicture import theme
 #: the console stripes, the Play pair's radius moved to ``.bp-details-actions``),
 #: and nothing else.
 FROZEN = {
-    0.6: "3c343dc5b480c4ba810fc42a3f7a8efc64aa083f226fbb4585bf21b4de3bfb74",
-    1.0: "dcc5b2f04426e9e3d95e7f07ac253cbfdf5f163f2aa76f5e272b076b757b3ee0",
-    1.333: "646253538c6b1faea1eeab50973c1631973ace6127686de3b958bc1af45fed4f",
-    2.2: "a9345c9256b77ea9f2e866dc8546afddd2eada1ea8ebbeb370fa7aa7f88fdacf",
+    0.6: "b8acf7c8c0c36ac2de6b5d4c7cebf0c002416d276bcfcb7466f574429d228731",
+    1.0: "195e252eb44835a8812c4b58714ca487a35e30bf55a12d41d8002d44e25924c5",
+    1.333: "57125f33b27061e68d5aacef9b2d31a6a0aaf98a0b95ad2b9a165e33f4462a65",
+    2.2: "89e193c43173cc2bdef9f87be747bbe6efc42331495a4bc12c5cf52488ee691e",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST
@@ -334,8 +334,6 @@ class IconProportionTest(unittest.TestCase):
          ".big-picture .bp-play .bp-button-content > image"),
         ("pill_icon", theme.SIZES["row_subtitle"] + 2, theme.ICON_RATIO_BUTTON,
          ".big-picture .bp-pill-button .bp-button-content > image"),
-        ("search_icon", theme.SIZES["page_subtitle"], theme.ICON_RATIO_BUTTON,
-         ".big-picture .bp-search .bp-button-content > image"),
         ("row_icon", theme.SIZES["row_title"], theme.ICON_RATIO_ROW,
          ".big-picture .bp-row-content > image"),
         ("row_trailing_icon", theme.SIZES["row_title"], theme.ICON_RATIO_TRAILING,
@@ -351,7 +349,6 @@ class IconProportionTest(unittest.TestCase):
         ("button_gap", ".big-picture .bp-button-content"),
         ("play_gap", ".big-picture .bp-play .bp-button-content"),
         ("pill_gap", ".big-picture .bp-pill-button .bp-button-content"),
-        ("search_gap", ".big-picture .bp-search .bp-button-content"),
         ("row_gap", ".big-picture .bp-row-content"),
         ("banner_gap", ".big-picture .bp-banner-content"),
     )
@@ -380,7 +377,7 @@ class IconProportionTest(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertEqual(theme.SIZES[token], theme.icon_for(base, ratio))
         # At 1080p, the sizes the plan published.
-        expected = {"button_icon": 27, "play_icon": 29, "pill_icon": 22, "search_icon": 25,
+        expected = {"button_icon": 27, "play_icon": 29, "pill_icon": 22,
                     "row_icon": 32, "row_trailing_icon": 29, "banner_icon": 27,
                     "round_icon": 28, "segment_icon": 28, "button_gap": 12, "row_gap": 16}
         self.assertEqual({k: theme.px(k, 1.0) for k in expected}, expected)

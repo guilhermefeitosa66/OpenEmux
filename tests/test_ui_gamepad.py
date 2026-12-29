@@ -585,7 +585,20 @@ class TheTriggerEdgesTests(unittest.TestCase):
         )
         self._dispatch(token, True)
         self._dispatch(token, False)
-        self.assertEqual(self.actions, [f"{stateful}_on", f"{stateful}_off"])
+        self.assertEqual(self.actions[0], f"{stateful}_on")
+        self.assertEqual(self.actions[-1], f"{stateful}_off")
+
+    def test_each_trigger_also_reports_its_press(self):
+        # Issue 1534: the left trigger steps back, the right one forward,
+        # on the press only; the held state is reported as before.
+        self._dispatch("+2", True)
+        self._dispatch("+2", False)
+        self._dispatch("+5", True)
+        self._dispatch("+5", False)
+        self.assertEqual(
+            self.actions,
+            ["range_on", "prev_section", "range_off", "range_on", "next_section", "range_off"],
+        )
 
     def test_a_trigger_is_not_reported_while_suspended(self):
         stateful = next(iter(STATEFUL_ACTIONS))

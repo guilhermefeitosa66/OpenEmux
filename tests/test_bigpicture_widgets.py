@@ -35,7 +35,7 @@ if HAVE_DISPLAY:
         pixel_icon_geometry,
     )
     from openemux.ui.bigpicture import theme
-    from openemux.ui.bigpicture.rail import NavRail
+    from openemux.ui.bigpicture.tab_bar import TabBar
 
 
 def _pump():
@@ -325,44 +325,59 @@ class TheAndroidPiecesTests(unittest.TestCase):
         self.assertIsNone(widgets.icon_button("starred-symbolic").get_tooltip_text())
         self.assertEqual(widgets.console_badge_text("sfcxyz"), "SFCX")
 
-    def test_the_navigation_rail(self):
+    def test_the_tab_bar(self):
+        # Issue 1534: five tabs across the top, Home first and current.
         picked = []
-        rail = NavRail(lambda key: key, picked.append)
-        self.assertEqual(rail.current, "library")
-        self.assertFalse(rail.get_hexpand())
-        rail.buttons["import"].emit("clicked")
+        bar = TabBar(lambda key: key, picked.append)
+        self.assertEqual(bar.current, "home")
+        self.assertEqual(list(bar.buttons), ["home", "library", "collections", "import", "settings"])
+        self.assertTrue(bar.buttons["home"].has_css_class("bp-current"))
+        self.assertEqual(bar.buttons["home"].label.get_label(), "big_picture.tab.home")
+        bar.buttons["import"].emit("clicked")
         self.assertEqual(picked, ["import"])
-        rail.mark("settings")
-        self.assertTrue(rail.buttons["settings"].has_css_class("bp-current"))
-        self.assertFalse(rail.buttons["library"].has_css_class("bp-current"))
-        self.assertEqual(rail.neighbour(1), "library")
-        rail.current = "nowhere"
-        self.assertEqual(rail.neighbour(1), "recent")
+        bar.mark("settings")
+        self.assertTrue(bar.buttons["settings"].has_css_class("bp-current"))
+        self.assertFalse(bar.buttons["home"].has_css_class("bp-current"))
+        self.assertEqual(bar.neighbour(1), "home")
+        self.assertEqual(bar.neighbour(-1), "import")
+        bar.current = "nowhere"
+        self.assertEqual(bar.neighbour(1), "library")
+        # Up stays in the bar; Down asks the shell, when one listens.
+        self.assertTrue(bar.pad_move("up", None))
+        self.assertFalse(bar.pad_move("down", None))
+        self.assertFalse(bar.pad_move("left", None))
+        down = []
+        bar.on_down = lambda: down.append(True)
+        self.assertTrue(bar.pad_move("down", None))
+        self.assertEqual(down, [True])
 
-    def test_the_rail_ends_with_back_to_desktop(self):
-        # Issue 978: after Settings, drawn like a tab, but an action.
-        left = []
-        rail = NavRail(lambda key: key, lambda _tab: None, lambda: left.append(True))
+    def test_the_bar_ends_with_search_and_back_to_desktop(self):
+        # Issue 978's way out, at the right end now: round buttons, actions
+        # rather than tabs, never under the pill.
+        left, searched = [], []
+        bar = TabBar(lambda key: key, lambda _tab: None, lambda: searched.append(True),
+                     lambda: left.append(True))
         children = []
-        child = rail.get_first_child()
+        child = bar.get_first_child()
         while child is not None:
             children.append(child)
             child = child.get_next_sibling()
-        self.assertIs(children[-1], rail.desktop)
-        self.assertIs(children[-2], rail.buttons["settings"])
-        self.assertEqual(rail.desktop.label.get_label(), "big_picture.tab.desktop")
-        self.assertTrue(rail.desktop.label.get_wrap())
-        self.assertNotIn("desktop", rail.buttons)
-        rail.desktop.emit("clicked")
-        self.assertEqual(left, [True])
-        rail.mark("desktop")
-        self.assertFalse(rail.desktop.has_css_class("bp-current"))
-        rail.mark("settings")
-        self.assertEqual(rail.neighbour(1), "library")
-        rail.retranslate(lambda key: key.upper())
-        self.assertEqual(rail.desktop.label.get_label(), "BIG_PICTURE.TAB.DESKTOP")
-        # With nobody to tell, a click does nothing.
-        NavRail(lambda key: key, lambda _tab: None).desktop.emit("clicked")
+        self.assertIs(children[-1], bar.desktop_button)
+        self.assertIs(children[-2], bar.search_button)
+        self.assertIs(children[1], bar.prev_glyph)
+        self.assertEqual(bar.desktop_button.get_tooltip_text(), "big_picture.tab.desktop")
+        self.assertNotIn("desktop", bar.buttons)
+        bar.desktop_button.emit("clicked")
+        bar.search_button.emit("clicked")
+        self.assertEqual((left, searched), ([True], [True]))
+        bar.mark("desktop")
+        self.assertFalse(bar.desktop_button.has_css_class("bp-current"))
+        bar.set_glyphs("LB/RB")
+        self.assertEqual((bar.prev_glyph.get_label(), bar.next_glyph.get_label()), ("LB", "RB"))
+        bar.retranslate(lambda key: key.upper())
+        self.assertEqual(bar.desktop_button.get_tooltip_text(), "BIG_PICTURE.TAB.DESKTOP")
+        self.assertEqual(bar.search_button.get_tooltip_text(), "HINTS.SEARCH")
+        self.assertEqual(bar.buttons["settings"].label.get_label(), "BIG_PICTURE.TAB.SETTINGS")
 
 
 @needs_display

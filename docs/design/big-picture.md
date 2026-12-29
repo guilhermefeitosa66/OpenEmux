@@ -14,9 +14,9 @@ Gap IDs on this page use the prefix `BP-`.
 - [Palette and theme integration](#palette-and-theme-integration)
 - [Focus visuals](#focus-visuals)
 - [Components](#components)
-  - [Shell](#shell) · [Rail](#rail) · [Page frame and breadcrumb](#page-frame-and-breadcrumb) · [Hint bar](#hint-bar)
+  - [Shell](#shell) · [Tab bar](#tab-bar) · [Page frame and breadcrumb](#page-frame-and-breadcrumb) · [Hint bar](#hint-bar)
   - [Row](#row) · [Tile](#tile) · [Chip](#chip) · [Segments (view switch)](#segments-view-switch) · [Buttons](#buttons) · [Task banner](#task-banner) · [Empty state](#empty-state)
-  - [Shelf and shelf card](#shelf-and-shelf-card) · [Games page](#games-page) · [Game details](#game-details) · [Recent](#recent) · [Statistics](#statistics)
+  - [Home](#home) · [Collections](#collections) · [Scope card](#scope-card) · [Games page](#games-page) · [Game details](#game-details) · [Recent](#recent) · [Statistics](#statistics)
   - [Chooser](#chooser) · [Play together pages](#play-together-pages) · [Text entry](#text-entry) · [On-screen keyboard](#on-screen-keyboard) · [File browser](#file-browser) · [Import page](#import-page)
   - [Settings](#settings) · [Input settings](#input-settings) · [Cover sync page (tasks)](#cover-sync-page-tasks) · [Confirmation dialog](#confirmation-dialog) · [Toast](#toast)
   - [Launch splash](#launch-splash) · [Pause menu](#pause-menu)
@@ -29,29 +29,30 @@ Gap IDs on this page use the prefix `BP-`.
 |---|---|
 | F11 (capture-phase key handler, `window.py` `_on_big_picture_key`) | F11 |
 | Guide / Home / PS on the pad (action `big_picture`, `navigation.py` `_resolve_big_picture`) | The same button (outside a game) |
-| Header-bar button, icon `video-display-symbolic`, action `win.big-picture` (`window.py`, `big_picture_btn`) | "Back to desktop", last on the rail (`rail.py`, `DESKTOP`) |
+| Header-bar button, icon `video-display-symbolic`, action `win.big-picture` (`window.py`, `big_picture_btn`) | "Back to desktop", the round button at the tab bar's right end (`tab_bar.py`, `DESKTOP`) |
 | Main menu, `openemux --big-picture`, Settings › System › "Start in Big Picture" (config `ui.big_picture.start`) | |
 
-`OpenEmuxWindow.toggle_big_picture()` (`window.py`) adds the `big-picture` CSS class to the window, shows the `big-picture` child of `mode_stack`, goes fullscreen and calls `BigPictureShell.enter()`, which forces the color scheme, generates the stylesheet, borrows the desktop page stack and lands on the Shelf. Leaving reverses each step. A toast confirms both ways (`big_picture.toast.on`: "Big Picture on. Guide, F11 or “Back to desktop” leaves it.", `big_picture.toast.off`: "Back to the desktop"). Escape and B never leave the mode (`window.py` `_on_window_escape`).
+`OpenEmuxWindow.toggle_big_picture()` (`window.py`) adds the `big-picture` CSS class to the window, shows the `big-picture` child of `mode_stack`, goes fullscreen and calls `BigPictureShell.enter()`, which forces the color scheme, generates the stylesheet, borrows the desktop page stack and lands on Home. Leaving reverses each step. A toast confirms both ways (`big_picture.toast.on`: "Big Picture on. Guide, F11 or “Back to desktop” leaves it.", `big_picture.toast.off`: "Back to the desktop"). Escape and B never leave the mode (`window.py` `_on_window_escape`).
 
 While the mode is on, the game grid zoom is forced to `BIG_PICTURE_ZOOM` = the last of `ZOOM_LEVELS` (`core/library_view.py`: 2.0) and the view mode is Big Picture's own (`ui.big_picture.view_mode`, cartridges by default), without touching the desktop's saved values (`window.py` `display_settings_for`).
 
 ## Navigation model
 
-The pad's meaning is resolved per context in `src/openemux/ui/navigation.py` (`_resolve_big_picture`). The contexts are `bp-shelf`, `bp-games`, `bp-pane`, `bp-rail`, `bp-page`, `bp-osk`, `bp-grid`, `bp-browser`, `bp-pause`, `bp-selection`, `bp-text` (`navigation.py` lines 40 to 56), plus the desktop's dialog and popover contexts.
+The pad's meaning is resolved per context in `src/openemux/ui/navigation.py` (`_resolve_big_picture`). The contexts are `bp-home`, `bp-games`, `bp-pane`, `bp-tabs` (the tab bar), `bp-page`, `bp-osk`, `bp-grid`, `bp-browser`, `bp-pause`, `bp-selection`, `bp-text` (`navigation.py` lines 40 to 56), plus the desktop's dialog and popover contexts.
 
 | Pad (Xbox face) | Keyboard (`BP_KEYBOARD_GLYPHS`) | Everywhere | On the grid (`bp-grid`) |
 |---|---|---|---|
 | D-pad / left stick | Arrows | Move the focus | Move between cards |
 | A (south) | Enter | Activate | Open the game's details page |
-| A held | (Enter⏳ in the glyph table) | | Enter multi-select |
-| B (east) | Esc | Back one level (`shell.handle_back`): splash, keyboard, the page's own back, pop, then the Library tab | Back to the Shelf |
+| B (east) | Esc | Back one level (`shell.handle_back`): splash, keyboard, the page's own back, pop, then Home | Back to Home (to Collections from a collection's games) |
 | X (west) | Ctrl+D | The page's secondary action | Favorite |
-| Y (north) | Alt+Enter | The page's other action (Order on the Shelf, Options on details) | Options |
-| LB / RB | Tab / Shift+Tab | Tabs, from a tab's first page; a page's own sections (`shell.step_console`) | Console chips |
-| LT / RT | Shift+arrows | Shift on the text keyboard | Range selection |
+| Y (north) | Alt+Enter | The page's other action (Order on a Home console card, Details on a Home game, Options on details) | Options |
+| LB / RB | Tab / Shift+Tab | The tabs, from any page; a page with sections of its own (game details, Settings, Statistics) walks those (`shell.step_console`) | The tabs |
+| LT / RT, pressed | Page Up / Page Down | The Library's console strip (`prev_section` / `next_section`, `shell.step_strip`), the focus kept where it is; Shift on the text keyboard | The console before or after |
+| LT / RT, held | Shift+arrows | | Range selection in multi-select |
 | View | Ctrl+F | Search (opens the on-screen keyboard) | |
-| Menu (Start) | Menu key | Search's Done on the keyboard | Multi-select |
+| Menu (Start) | Menu key | Search's Done on the keyboard | The Sort chip, Filter beside it (pad); multi-select (keyboard) |
+| A held | (Enter⏳) | | Multi-select |
 | Guide | F11 | Leave Big Picture; during a game, the pause menu | |
 
 Rules the code keeps:
@@ -59,6 +60,8 @@ Rules the code keeps:
 - Every focusable piece is a real `Gtk.Button` (or a box of them), so GTK's focus chain and `activate` work without special cases (`widgets.py` module docstring).
 - The arrows on the grid and on the keyboard go through the pad's table, so the keyboard and the pad cannot drift apart (`navigation.py` around line 530).
 - A choice is never a popover: it is a full page ([Chooser](#chooser)).
+- Up from a page's top row reaches the tab on screen in the [Tab bar](#tab-bar), never another tab GTK's geometry finds above (`navigation.py` `_reach_tab_bar_if_stuck`); Down from the bar goes to the page's `focus_default` (`TabBar.pad_move`). On the games page the header, the strip and the grid take Up and Down in that order (`GamesPage._header_move`, `_strip_move`).
+- The pad's triggers report a press as well as their hold (`core/ui_gamepad.py` `TRIGGER_PRESS_ACTIONS`): the press walks the strip, the hold still ranges in multi-select. The hint bar names them `LT/RT` (`L2/R2`, `ZL/ZR`; `controller_glyphs.glyphs()["triggers"]`).
 - Pushing a page lands focus with `page.focus_default()`; the page's `on_shown()` has the last word once the slide ends (`shell.py` `_watch_page`, `_on_page_shown`).
 - The slide between pages follows `gtk-enable-animations` (`shell.py` `_sync_animations`).
 
@@ -71,12 +74,17 @@ Values at scale 1.0 (1080p), from `theme.py` `SIZES`. At 720p everything is ×0.
 | Role | Key | px | Used by |
 |---|---|---|---|
 | Safe inset | `safe_x` / `safe_y` | 96 / 54 | `.bp-safe` pads `54 48 0 48` (half of `safe_x` on the sides, no bottom) |
-| Page title | `page_title` | 58, weight 700 | `.bp-page-title` ("Shelf", "Settings") |
+| Page title | `page_title` | 58, weight 700 | `.bp-page-title` ("Collections", "Settings") |
 | Title | `title` | 40, weight 700 | `.bp-title`, dialog `title-1` |
 | Breadcrumb | `crumb` | 32, weight 700 (dim parts 500) | `.bp-crumb`, `.bp-crumb-dim` |
 | Pane title | `pane_title` | 38, weight 700 | `.bp-pane-title` (game title, pause sheet) |
 | Dialog heading | `dialog_heading` | 36, weight 700 | `.bp-dialog-heading`, alert titles |
-| Shelf card name | `shelf_name` | 28, weight 700 | `.bp-shelf-name` |
+| Card name | `shelf_name` | 28, weight 700 | `.bp-shelf-name` |
+| Home section title | `home_title` | 30, weight 700 | `.bp-section-title` on Home ("Jump back in", "Consoles") |
+| Tab label | `tab_label` | 24, weight 500 (700 current) | `.bp-tab-label` |
+| Resume tile title / caption | `resume_title` / `resume_caption` | 24 weight 700 / 18 | `.bp-resume-title`, `.bp-resume-caption` |
+| Strip label | `strip_label` | 16, weight 700 | `.bp-strip-label` |
+| Glyph cap | `glyph_font` | 18, weight 700 | `.bp-glyph` (LB, RB, LT, RT beside the tabs and the strip) |
 | Section title | `section_title` | 26, weight 600 | `.bp-section-title`, `.bp-group-header` |
 | OSK key label | `osk_font` | 26, weight 600 | `.bp-osk-key` |
 | Row title | `row_title` | 24, weight 500 | `.bp-row-title` |
@@ -87,11 +95,10 @@ Values at scale 1.0 (1080p), from `theme.py` `SIZES`. At 720p everything is ×0.
 | Eyebrow / caps | `eyebrow` | 20, weight 600, letter-spacing 1px | `.bp-eyebrow` (accent text), `.bp-caps` (muted) |
 | Row subtitle | `row_subtitle` | 18 | `.bp-row-subtitle`, `.bp-back-link`, `.bp-note` |
 | Hint key | `hint_key` | 18, weight 700 | `.bp-key` |
-| Rail label | `rail_label` | 15, weight 500 (700 current) | `.bp-tab-label` |
 | Row height / padding | `row_height` / `row_padding` | 72 / 24 | `.bp-row` |
 | List row | `list_row` | 92 | `.bp-list-row` (Recent, Import formats) |
 | Button height | `button_height` | 68 | `.bp-button` |
-| Search / accent button height | `search_h` | 70 (search min width `search_w` 510) | `.bp-search`, `.bp-accent-button`, `.bp-plain-button` |
+| Accent button height | `search_h` | 70 | `.bp-accent-button`, `.bp-plain-button` |
 | Chip height | `chip_h` | 56 | `.bp-chip`, `.bp-pill-button` |
 | Play button | `play_h` | 78 | `.bp-play` |
 | Icon button | `icon_button` | 66, round | `.bp-icon-button` |
@@ -99,8 +106,11 @@ Values at scale 1.0 (1080p), from `theme.py` `SIZES`. At 720p everything is ×0.
 | OSK key | `osk_key` | 60 square | `.bp-osk-key` |
 | Hint bar | `hint_bar` | 64 | `.bp-hints` |
 | Hint key cap | `key_height` | 36 | `.bp-key`, switch, stepper |
-| Rail | `rail_width` / `rail_icon` / `rail_pill` / `logo` | 96 / 26 / 60 / 48 | `.bp-rail`, `.bp-tab` |
-| Shelf card | `shelf_card_h` / `shelf_art` / `shelf_pad_x` / `shelf_gap` | 150 / 76 / 24 / 20 | `.bp-shelf-card` |
+| Tab bar | `topbar_h` / `topbar_gap` / `tab_h` / `tab_pad` / `glyph_h` / `topbar_button` / `logo` | 64 / 14 / 52 / 26 / 36 / 60 / 48 | `.bp-topbar`, `.bp-tab`, `.bp-glyph`, the round buttons |
+| Card (Collections) | `shelf_card_h` / `shelf_art` / `shelf_pad_x` / `shelf_gap` | 150 / 76 / 24 / 20 | `.bp-shelf-card` |
+| Console card (Home) | `console_card_w` × `console_card_h` / `console_art` | 250 × 300 / 120 | `.bp-shelf-card.bp-vertical` |
+| Resume tile | `resume_w` × `resume_h` / `resume_badge` | 400 × 250 / 56 | `.bp-resume-tile`, `.bp-resume-badge` |
+| Strip tile | `strip_tile_w` × `strip_tile_h` | 96 × 84 | `.bp-strip-tile` |
 | Tile | `tile_width` × `tile_height` | 240 × 160 (wide tile 200 × 96) | `.bp-tile`, `.bp-tile.bp-wide` |
 | Pause sheet | `pause_sheet_w`, `pause_thumb`, `pause_title` | 600 wide, thumbnail 96, title 30 | `.bp-pause-sheet`, `.bp-pause-thumb`, `.bp-pause-title` |
 | Details | `details_side` / `cover_w` × `cover_h` | 520 / 480 × 600 | `.bp-details-side`, `.bp-details-cover` |
@@ -109,9 +119,9 @@ Values at scale 1.0 (1080p), from `theme.py` `SIZES`. At 720p everything is ×0.
 | Banner | `banner_h` | 66 | `.bp-banner` |
 | Splash art | `splash_art_h` | 400 min height | `.bp-splash-art` |
 | Side panel | `side` | 560 | `.bp-side` |
-| Radius | `radius` / `radius_small` | 18 / 12 | cards, rows; shelf card and Play use `radius + 6` = 24 |
+| Radius | `radius` / `radius_small` | 18 / 12 | cards, rows; scope cards and Play use `radius + 6` = 24 |
 | Gap | `gap` | 16 | paddings derived from it (`gap // 2`, `gap // 3`...) |
-| Button icon / gap | `button_icon` / `button_gap` (`play_icon`, `pill_icon`, `search_icon` and their gaps) | 27 / 12 (Play 29 / 13, pill 22 / 10, search 25 / 11) | `.bp-button-content` inside `.bp-accent-button`, `.bp-plain-button`, `.bp-button`, `.bp-play`, `.bp-pill-button`, `.bp-search` |
+| Button icon / gap | `button_icon` / `button_gap` (`play_icon`, `pill_icon` and their gaps) | 27 / 12 (Play 29 / 13, pill 22 / 10) | `.bp-button-content` inside `.bp-accent-button`, `.bp-plain-button`, `.bp-button`, `.bp-play`, `.bp-pill-button` |
 | Row icon / gap | `row_icon` / `row_gap`, `row_trailing_icon` | 32 / 16, trailing 29 | `.bp-row-content > image`, `image.bp-row-trailing` (rows, file browser, Import formats) |
 | Banner icon / gap | `banner_icon` / `banner_gap` | 27 / 13 | `.bp-banner-content` |
 | Round icon | `round_icon`, `segment_icon` | 28 | `.bp-icon-button > image`, `.bp-segment > image` |
@@ -164,27 +174,28 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 - **Plain item** (row, tile, tab pill, chip, segment, OSK key, step, section, search, plain/pill/icon button, banner, state, back link): background and border become `focus_fill` (`#3B2A6B`), text `on_focus` (`#ffffff`), `outline: none; box-shadow: none`. Nothing is drawn around it.
 - **Item already selected** (current chip, `bp-on` chip, current segment, current row, current tab pill, `bp-on` pause row): `focus_selected` (`#4E3A8C`).
 - **Accent item** (`.bp-accent-button`, `.bp-play`, `.bp-row.bp-primary`, `suggested-action` buttons and OSK keys, the pause menu's Continue): `focus_accent` (`#5B21B6`).
-- **Rail tab:** the button stays transparent, only its pill takes `focus_fill`.
-- **Art items** (shelf card, grid card `.rom-card`): a plate of `focus_fill` drawn outside the item with `box-shadow: 0 0 0 9px` (`focus_mat`); the grid card also gets `focus_fill` behind it and radius 12.
+- **Tab:** the button stays transparent, only its pill takes `focus_fill`.
+- **Art items** (scope card, resume tile, grid card `.rom-card`): a plate of `focus_fill` drawn outside the item with `box-shadow: 0 0 0 9px` (`focus_mat`); the grid card also gets `focus_fill` behind it and radius 12.
 - **Switch on a focused row:** track `focus_track` (white 28 %), checked track `on_focus`, checked knob `accent`. A focused number row's value gets `focus_wash` (white 22 %).
 - **Scrollers** never draw a scrollbar in the mode, and `.bp-scroller` adds a `focus_mat` gutter inside the clip so the plate is never cut; `widgets.reveal_whole()` scrolls the plate into view as focus moves (issue 999).
 - There is no scale-up on focus (no `transform` in the sheet): see [Gap BP-01](#gaps).
 - Some widgets still show the desktop's keyboard focus ring instead of the fill (seen in the captures: the Cancel button of the confirmation dialog, the list view's column header, the targets on the controller drawing): see Gap BP-13.
 
-![Shelf with the first card focused: the plate around the card](img/big-picture/shelf.webp)
+![Home with the first game focused: the plate around the tile](img/big-picture/home.webp)
 
 ## Components
 
 ### Shell
-**For:** the root of the mode: rail on the left, then a column with the navigation stack and the hint bar. **Use when / not when:** one per window; pages are pushed on it, never shown in a dialog.
-**Built from:** `Gtk.Box` `.bp-shell` holding `NavRail` and a `.bp-content` box with an `Adw.NavigationView` inside a `Gtk.Overlay` (the search keyboard slides up over it in a `Gtk.Revealer`, `SLIDE_UP`) and the `HintBar`; `src/openemux/ui/bigpicture/shell.py` (`BigPictureShell`). Background `bg`, text `text`.
+**For:** the root of the mode: the tab bar across the top, then the navigation stack, then the hint bar. **Use when / not when:** one per window; pages are pushed on it, never shown in a dialog.
+**Built from:** `Gtk.Box` `.bp-shell` holding a vertical `.bp-content` box: `TabBar`, a `Gtk.Overlay` with the `Adw.NavigationView` (the search keyboard slides up over it in a `Gtk.Revealer`, `SLIDE_UP`) and the `HintBar`; `src/openemux/ui/bigpicture/shell.py` (`BigPictureShell`). Background `bg`, text `text`. The tabs' first pages are Home and the games page from the start, Collections, Import and Settings built the first time they are shown (`_root_for`).
 **States:** active (mode on), inactive (stylesheet still installed, hints cleared); search open (keyboard sheet `.bp-sheet` over the page: `sheet` color, top border, top radius 24, padding `32 48`).
 
-### Rail
-**For:** the four tabs (Library, Recent, Import, Settings) and the way out. **Use when / not when:** only for top-level tabs; "Back to desktop" is an action drawn like a tab, never takes the pill, LB/RB skip it.
-**Built from:** `Gtk.Box` `.bp-rail` of `TabButton` (`Gtk.Button` `.bp-tab` with a `.bp-tab-pill` box holding the icon and a `.bp-tab-label`); logo `.bp-rail-logo` (app icon, 48 px, 32 px under it); `src/openemux/ui/bigpicture/rail.py` (`NavRail`, `TabButton`). Rail min width 96, right border 1px `divider`, padding `54 8`. Icons: `view-grid-symbolic`, `document-open-recent-symbolic`, `folder-download-symbolic`, `emblem-system-symbolic`, `video-display-symbolic`. "Back to desktop" wraps to two lines, at most 11 characters wide (`DESKTOP_LABEL_CHARS`).
-**States:** default (muted label, no pill fill); current `.bp-current` (pill `accent_soft`, icon `accent_on_soft`, label weight 700, color `text`); focus (pill `focus_fill`; on the current tab `focus_selected`). Hints: "Open" (or "Back to desktop" on the way out) and Tabs.
-![Rail with "Back to desktop" focused](img/big-picture/rail-desktop.webp)
+### Tab bar
+**For:** the five tabs (Home, Library, Collections, Import, Settings), Search and the way out, across the top of every page (issue 1534). **Use when / not when:** only for top-level tabs; Search and "Back to desktop" are actions, round buttons at the right end, never under the pill, and LB/RB never land on them.
+**Built from:** `TabBar` (`Gtk.Box` `.bp-topbar`): the app's logo `.bp-topbar-logo` (48), the shoulder's name `.bp-glyph`, the `TabButton`s (`Gtk.Button` `.bp-tab` with a `.bp-tab-pill` box holding a `.bp-tab-label`), the other shoulder's name, a spacer, then `icon_button`s `system-search-symbolic` and `video-display-symbolic` (`.bp-topbar-desktop`); `src/openemux/ui/bigpicture/tab_bar.py`. Bar min height 64, padding `40 48 0 48` at 1080p, spacing 14; pill 52 tall, padding `0 26`, label 24. The glyphs follow the pad in hand (`LB`/`RB`, `L1`/`R1`, `L`/`R`), `Shift+Tab`/`Tab` from the keyboard (`navigation.bar_glyphs`). The round buttons carry their name as the accessible label and the tooltip.
+**States:** default (muted label, no pill fill); current `.bp-current` (pill `accent_soft`, label `accent_on_soft`, weight 700); focus (pill `focus_fill`; on the current tab `focus_selected`); a round button focused (`focus_fill`). Hints: "Open" ("Search" or "Back to desktop" on those), Tabs, Back to Home.
+![The tab bar with "Back to desktop" focused](img/big-picture/tabs-desktop.webp)
+![The tab bar with a pad in hand, the Library tab focused](img/big-picture/tabs-gamepad.webp)
 
 ### Page frame and breadcrumb
 **For:** every page's frame: the safe inset, an optional breadcrumb row, a body. **Use when / not when:** subclass for every pushed page; pages with no crumb (`crumbs=[]`) have no top row.
@@ -214,10 +225,10 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 **States:** default; focus (`focus_fill`); on `.bp-on` (`accent_soft`, name and icon `accent_on_soft`; focused `focus_selected`); danger `.bp-danger` (`danger` text).
 
 ### Chip
-**For:** a console chip (walks with LB/RB), a filter chip with its count, or a period on [Statistics](#statistics). **Use when / not when:** switching scope or toggling a filter on the games page, or what a page counts.
+**For:** the games page's Sort and Filter (issue 1534), or a period on [Statistics](#statistics). **Use when / not when:** a control that opens a [Chooser](#chooser) and says what it holds ("Sort · Name (A-Z)", "Filter · All", "Filter · Favorites", "Filter · 2 on"), or what a page counts. Consoles are on the [strip](#games-page), not chips.
 **Built from:** `Chip` (`Gtk.Button` `.bp-chip`, `.bp-chip-icon` with a `PixelIcon` `.bp-chip-art` or glyph `.bp-chip-glyph`); `src/openemux/ui/bigpicture/widgets.py`, used in `games.py`. Height 56, pill radius, `surface2`, 22 px weight 500; icon 32, glyph 24, gap 10. The icon carries the soft pixel grid: at 1080p the 16 px art at 2x (issue 1257).
-**States:** default; focus (`focus_fill`); current console `.bp-current` (inverted: `chip_current_bg` `#F3F3F6`, text `#17171C`; focused `focus_selected`); filter on `.bp-on` (`accent_soft` / `accent_on_soft`; focused `focus_selected`).
-![Games page with a filter chip on and focused](img/big-picture/games-chips.webp)
+**States:** default; focus (`focus_fill`); current `.bp-current` (inverted: `chip_current_bg` `#F3F3F6`, text `#17171C`; focused `focus_selected`), the Sort chip and a period; a filter on `.bp-on` (`accent_soft` / `accent_on_soft`; focused `focus_selected`).
+![The games header with Sort focused and a filter on](img/big-picture/games-header.webp)
 
 ### Segments (view switch)
 **For:** Cartridges / Covers / List on the games page. **Use when / not when:** two to four mutually exclusive icon choices.
@@ -230,49 +241,63 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 - `.bp-accent-button`: the page's main action ("Import ROMs", "Choose files"). Height 70, radius 18, `accent`, 24 px weight 600. Focus `focus_accent`.
 - `.bp-plain-button`: a secondary full button ("Choose a whole folder", "Receive games"). Same shape on `surface2`. Focus `focus_fill`. Beside `.bp-play` it is that pair's secondary action ("Restart" in [Game details](#game-details), issues 1274 and 1535): same line (`.bp-details-actions`), stretched to Play's height and given Play's radius, Play first.
 - `.bp-button` (`button()`): dialog and panel buttons, height 68, radius 16, `surface2` + border; `suggested-action` on `accent`, `destructive-action` with `danger` text.
-- `.bp-icon-button` (`icon_button()`): round 66 px on `surface`, icon `round_icon` 28 (search, filters, favorite, options, rename, pause ✕); `.bp-on` turns the icon `star`. In the details card's button row they take Play's height on `surface2`.
+- `.bp-icon-button` (`icon_button()`): round 66 px on `surface`, icon `round_icon` 28 (favorite, options, rename, pause ✕; 60 px for Search and "Back to desktop" on the [Tab bar](#tab-bar)); `.bp-on` turns the icon `star`. In the details card's button row they take Play's height on `surface2`.
 - `.bp-pill-button`: outlined pill, height 56, 1px `accent_soft` border ("Search artwork…", "See all").
 - `.bp-play`: Play / Continue, height 78, radius 24, `accent`, 26 px; focus `focus_accent`.
-- `.bp-back-link`: "‹ Shelf", 18 px muted, no background; focusable (Gap BP-07). New ones use `back_link()` / `BigPage.add_back_link()` (`widgets.py`, issue 1274): top-left of the body, clicked only (`set_focusable(False)`), doing what B does there: "‹ Back to game details" on the Play together [Chooser](#chooser) and [pages](#play-together-pages).
-- `.bp-search`: the Shelf's "Search all consoles" pill, 70 high, min 510 wide, `surface`.
+- `.bp-back-link`: "‹ Collections" (a collection's games), 18 px muted, no background; focusable (Gap BP-07). New ones use `back_link()` / `BigPage.add_back_link()` (`widgets.py`, issue 1274): top-left of the body, clicked only (`set_focusable(False)`), doing what B does there: "‹ Back to game details" on the Play together [Chooser](#chooser) and [pages](#play-together-pages).
 **States:** default, focus (above), disabled (no rule of its own except `.bp-osk-key:disabled`, opacity 0.45, in `style.css`).
 > **Gap BP-07.** The on-screen back link (`.bp-back-link` in `games.py`) is focusable, so A on them means "back". The Android app makes on-screen back arrows touch-only for exactly that reason (`Gamepad.kt` `touchOnly()`: "focused, they turned A into 'back' against the hint bar"). **Recommended:** take the back links out of the pad's focus chain (`set_focusable(False)`), keep them clickable.
 
 ### Task banner
-**For:** a running background task (with progress), a newer release, or cores to download or update, over the Shelf and the games. **Use when / not when:** mirrors `win.tasks`, `win.update_banner` and the desktop's cores banner (`win.core_offers`, issue 1394); never for one-off messages (use a toast).
+**For:** a running background task (with progress), a newer release, or cores to download or update, on Home and over the games. **Use when / not when:** mirrors `win.tasks`, `win.update_banner` and the desktop's cores banner (`win.core_offers`, issue 1394); never for one-off messages (use a toast).
 **Built from:** `TaskBanners` (`banners.py`) holding three `Banner` (`Gtk.Button` `.bp-banner`: icon, `.bp-banner-title`, `.bp-banner-detail` "· 19 of 133", chevron, `Gtk.ProgressBar`); `widgets.py`. Min height 66, radius 16, `surface` + border, progress `accent_bright`, bar height `max(4, gap // 3)`.
-**States:** hidden (no task); indeterminate (no progress bar); determinate (bar shown); focus (`focus_fill`). A on the task banner asks to stop it (`shell.run_task_action`, a confirmation); A on the update banner does what the desktop banner's button does. The cores banner (icon `folder-download-symbolic` for a download, `software-update-available-symbolic` for an update, the button's word as its detail: "· Download", "· Update all") says on the Shelf what the desktop says over the library, and on the games page what it says for that scope; A runs the same download or update.
-**Chip form (issue 1527):** on the games page the banners are chips in the header row, before Search (`TaskBanners(compact=True)` lays them side by side; `Banner(compact=True)` adds `.bp-banner-chip`): `chip_h` tall, pill radius, `surface2` with no border, the icon at `chip_glyph`, text at the chip's size and weight, no chevron, the title cut at `Banner.COMPACT_CHARS` with the whole text as the tooltip, and the progress a line `max(2, gap // 5)` high under the text. The cores offer reads "Cores · Update all" / "Cores · Update" / "Cores · Download" (`big_picture.banner.cores_chip`), the desktop's sentence its tooltip. Use the chip form only in a header row; the Shelf keeps the full banners.
-![Shelf with a running task banner](img/big-picture/shelf-banner.webp)
-![Shelf with the cores banner offering Update all](img/big-picture/shelf-cores-banner.webp)
+**States:** hidden (no task); indeterminate (no progress bar); determinate (bar shown); focus (`focus_fill`). A on the task banner asks to stop it (`shell.run_task_action`, a confirmation); A on the update banner does what the desktop banner's button does. The cores banner (icon `folder-download-symbolic` for a download, `software-update-available-symbolic` for an update, the button's word as its detail: "· Download", "· Update all") says on Home what the desktop says over the library, and on the games page what it says for that scope; A runs the same download or update.
+**Chip form (issue 1527):** on the games page the banners are chips in the header row, before Search (`TaskBanners(compact=True)` lays them side by side; `Banner(compact=True)` adds `.bp-banner-chip`): `chip_h` tall, pill radius, `surface2` with no border, the icon at `chip_glyph`, text at the chip's size and weight, no chevron, the title cut at `Banner.COMPACT_CHARS` with the whole text as the tooltip, and the progress a line `max(2, gap // 5)` high under the text. The cores offer reads "Cores · Update all" / "Cores · Update" / "Cores · Download" (`big_picture.banner.cores_chip`), the desktop's sentence its tooltip. Use the chip form only in a header row; Home keeps the full banners.
+![Home with a running task banner](img/big-picture/home-banner.webp)
+![Home with the cores banner offering Update all](img/big-picture/home-cores-banner.webp)
 ![Games page with a task chip and the cores chip, the cores chip focused](img/big-picture/games-notices.webp)
 
 ### Empty state
-**For:** a page or pane with nothing to show. **Built from:** `empty_state(icon, text)` (`.bp-empty` with an `.bp-empty-icon` tile 88 px on `surface2`, radius 18, icon 36 px, and a centered wrapped label); `widgets.py`. Used by Recent ("Nothing played yet"), the file browser ("Nothing to import here"), Settings ("Choose a setting on the left").
+**For:** a page or pane with nothing to show. **Built from:** `empty_state(icon, text)` (`.bp-empty` with an `.bp-empty-icon` tile 88 px on `surface2`, radius 18, icon 36 px, and a centered wrapped label); `widgets.py`. Used by Home ("Your library is empty", with "Import ROMs"), Collections, Recent ("Nothing played yet"), the file browser ("Nothing to import here"), Settings ("Choose a setting on the left").
 ![Recent with nothing played](img/big-picture/recent-empty.webp)
+![Home with an empty library](img/big-picture/home-empty.webp)
+![Collections with none yet](img/big-picture/collections-empty.webp)
 
-### Shelf and shelf card
-**For:** the Library tab's root: page heading "Shelf", "N consoles · M games", the search pill, "Import ROMs", the banners, "Consoles", then the cards. **Use when / not when:** one card per scope with games: All games first, Favorites, Trophy Case (while a game is mastered or completed, issue 1476), Hidden (while a game is hidden, issue 1459), the playlists, then each console; no card for Recently played (it has a tab).
-**Built from:** `ShelfPage` and `ShelfCard` (`Gtk.Button` `.bp-shelf-card` + `bp-shelf-<console>` or `bp-shelf-all`; `.bp-shelf-art` with the console's pixel art (`PixelIcon`) or an icon, `.bp-shelf-eyebrow` short code, `.bp-shelf-name` up to two lines, `.bp-shelf-count`); `src/openemux/ui/bigpicture/shelf.py`. Grid of `COLUMNS` = 3, spacing `GRID_SPACING` = 24 (unscaled). Card min height 150, radius 24, padding `16 24`, art 76 (icon 38; the 32 px art at 2x with the soft pixel grid at 1080p), text white, eyebrow white 72 %, count white 78 %.
-**States:** default (console color); focus (9 px `focus_fill` plate outside the card); refresh keeps the focused card. Hints: Open, Order (Y opens Settings › ROM folder), Search, Tabs.
-![Shelf, first card focused](img/big-picture/shelf.webp)
-![Shelf with Nintendo 3DS games, its card focused](img/big-picture/shelf-3ds.webp)
-![Shelf with PlayStation 2 games, its card focused](img/big-picture/shelf-ps2.webp)
-![Shelf with Nintendo Wii games, its card focused](img/big-picture/shelf-wii.webp)
-![Shelf with Pokémon Mini games, its card focused](img/big-picture/shelf-pokemini.webp)
-![Shelf with the Trophy Case card focused](img/big-picture/shelf-trophies.webp)
+### Home
+**For:** the first page of the mode and the Home tab (issue 1534, direction B of issue 1528): the task banners, "Jump back in", then "Consoles". **Use when / not when:** the way back to a game and to a console; collections are their own tab, Recently played the "See all" tile.
+**Built from:** `HomePage` (`home.py`). "Jump back in": the games played last, newest first, `MAX_TILES` = 8 `ResumeTile`s (`Gtk.Button` `.bp-resume-tile`, 400 × 250, radius 18, `surface`) in a horizontal `bp_scroller`: the newest state's screenshot, else the cover, `ContentFit.COVER`, loaded off the main thread (`cover_cache.submit`); a `.bp-resume-shade` gradient; the title `.bp-resume-title` and "when · how long" `.bp-resume-caption` (`win.play_caption`); a round play badge `.bp-resume-badge` shown on the focused tile only. Then `SeeAllTile` (`.bp-see-all`, "See all ›") opens [Recent](#recent) over Home. "Consoles": the vertical [scope cards](#scope-card), All games first, then each console with games. Sections titled with `.bp-section-title` at `home_title`.
+**States:** played games; nothing played yet (the row's place says "Games you play show up here", focus on the first card); empty library (both sections hidden, the [empty state](#empty-state) with "Import ROMs", which opens Import); focus (`focus_fill` plate on a tile or a card); a rebuild (a scan, a game ending) keeps the focused tile, "See all" or card. Hints on a tile: Continue (A runs what Play runs, the automatic state when there is one), Favorite (X), Details (Y), Tabs, Search; on a card: Open, Order (Y opens Settings › ROM folder), Tabs, Search.
+![Home: Jump back in over the consoles, the first game focused](img/big-picture/home.webp)
+![Home with nothing played yet, All games focused](img/big-picture/home-nothing-played.webp)
+![Home with Nintendo 3DS games, its card focused](img/big-picture/home-3ds.webp)
+![Home with PlayStation 2 games, its card focused](img/big-picture/home-ps2.webp)
+![Home with Nintendo Wii games, its card focused](img/big-picture/home-wii.webp)
+![Home with Pokémon Mini games, its card focused](img/big-picture/home-pokemini.webp)
+
+### Collections
+**For:** the scopes that are not consoles, a tab of their own (issue 1534): Favorites, the Trophy Case (while a game is mastered or completed, issue 1476), Hidden (while a game is hidden, issue 1459), then every playlist, regular and smart. **Use when / not when:** the root of the Collections tab; A on a card pushes the [games page](#games-page) for that scope with a "‹ Collections" link back.
+**Built from:** `CollectionsPage` (`collections_page.py`): `page_heading("Collections")`, then a `Gtk.Grid` of horizontal [scope cards](#scope-card), `COLUMNS` = 3, spacing `GRID_SPACING` = 24 (unscaled).
+**States:** cards; none yet (the [empty state](#empty-state): "Favorites, playlists and the Trophy Case show up here", the focus on the tab bar); a rebuild keeps the focused card. Hints: Open, Back to Home, Tabs, Search.
+![Collections with the Trophy Case card focused](img/big-picture/collections.webp)
+
+### Scope card
+**For:** one scope on Home or Collections: its art, a short line, its name, its count. **Use when / not when:** `card_for(shell, scope_id, vertical=…)`; no card for Recently played.
+**Built from:** `ScopeCard` (`cards.py`, `Gtk.Button` `.bp-shelf-card` + `bp-shelf-<console>` or `bp-shelf-all`; `.bp-shelf-art` with the console's pixel art (`PixelIcon`) or an icon, `.bp-shelf-eyebrow` short code ("Library", "Playlist" or the console's), `.bp-shelf-name` up to two lines, `.bp-shelf-count`). Horizontal on Collections: min height 150, radius 24, padding `16 24`, art 76 (icon 38). Vertical on Home (`.bp-vertical`): 250 × 300, the art 120 over centred text that wraps rather than widens the card. Text white, eyebrow white 72 %, count white 78 %.
+**States:** default (console color, or `surface2` for a collection); focus (9 px `focus_fill` plate outside the card).
 ![The Trophy Case on the games page](img/big-picture/trophy-case.webp)
 > **Gap BP-05.** Card text is hard-coded white (`color: #ffffff`, eyebrow and count `rgba(255,255,255,…)`) while Favorites and playlist cards have no console color and sit on `surface2`. Under a light custom theme `surface2` is the theme's `popover_bg`, so those cards get white text on a light background (no contrast floor is applied to them). **Recommended:** derive the card ink from the card's background (`readable_on`), as the palette already does for the other roles.
 
 ### Games page
-**For:** the games of one scope across the whole width. **Use when / not when:** pushed from a shelf card; the grid itself is the desktop's page, borrowed.
-**Built from:** `GamesPage` (`games.py`), two rows over the games (issue 1527). The header row (`.bp-games-header`, at least `icon_button` tall): back link "‹ Shelf", the title `.bp-title` (ellipsized), the count `.bp-page-subtitle`, the "Searching for …" note while a search is on, the filter chips in a horizontal `bp_scroller` that takes the remaining width (⋯ hides it and a spacer keeps the buttons right), the [task banners as chips](#task-banner), then Search and ⋯ `.bp-icon-button`. No eyebrow and no view heading: the current console chip and the current segment say both. The second row: the console chips in a horizontal `bp_scroller` (expands) with `Segments` at its right. Then `win.content_overlay` moved in (`attach_content`). Grid cards from zoom 2.0, grown to fill the width (issue 1000) but never so tall that fewer than two rows (`grid.BIG_PICTURE_ROWS`) fit in the page's scroller: `RomGrid._max_fit_card_width` caps them, drawing them under the zoom's size when the screen is short; `.rom-title` 22, `.rom-console` 18, `gridview` padding `16 0`. The games are in the order saved for the page on the desktop, "Most played" and "Highest rated" included; there is no control for it here (issue 1460).
-**Focus:** Up from the top row of games lands on the view switch (`focus_above_grid`); Left walks the console chips; Up from them reaches the header row. LB/RB walk the console chips.
+**For:** the games of one scope across the whole width: the Library tab's root on All games or a console, or a collection's games pushed over Collections. **Use when / not when:** the grid itself is the desktop's page, borrowed.
+**Built from:** `GamesPage` (`games.py`), two rows over the games (issues 1527, 1534). The header row (`.bp-games-header`): the back link "‹ Collections" (only over Collections), the title `.bp-title` (ellipsized), the count `.bp-page-subtitle`, the "Searching for …" note while a search is on, the Sort and Filter [chips](#chip), a spacer, `Segments` (the view switch), then the [task banners as chips](#task-banner). Sort opens a [Chooser](#chooser) with the desktop's orders for the page (`win._sort_orders_for_scope`) and applies one as the desktop does; Filter opens a multi-choice Chooser: All, then every facet with its count ("Favorites (3)"), any number on, All turning them off. The strip (`.bp-strip`): the triggers' names (`.bp-glyph`, `LT`/`RT`, `Page Up`/`Page Down`) either side of a horizontal `bp_scroller` of `StripTile`s (`.bp-strip-tile`, 96 × 84: the console's pixel art over its short code, "ALL" first), the current one `.bp-current`; a collection's scope marks none. Then `win.content_overlay` moved in (`attach_content`). Grid cards from zoom 2.0, grown to fill the width (issue 1000) but never so tall that fewer than two rows (`grid.BIG_PICTURE_ROWS`) fit in the page's scroller: `RomGrid._max_fit_card_width` caps them, drawing them under the zoom's size when the screen is short; `.rom-title` 22, `.rom-console` 18, `gridview` padding `16 0`.
+**Focus:** Up from the games' top row reaches the strip's current tile (`focus_above_grid`), Up from the strip the Sort chip, Up from the header the tab bar; Down goes back the same way. LT/RT (Page Up/Page Down) step the strip from anywhere on the page, wrapping, and keep the focus on the games when it was there; from a collection, RT goes to the first console and LT to the last. Menu (Start) on the games lands on the Sort chip. The Library remembers the scope it last showed while the mode is on; it opens on All games the first time.
 **States:** cartridges, covers, list views; focus on a card (`focus_fill` behind and a 9 px plate); search active (`.bp-pane-meta` label shows the query); filters on; multi-select (`bp-selection`: A toggles, X select all, Y remove, View share, B done); empty (the desktop's status pages, `statuspage` title 36, icon 72).
 ![Games, cartridge view, first card focused](img/big-picture/games-cartridges.webp)
 ![Games, cover view](img/big-picture/games-covers.webp)
 ![Games, list view](img/big-picture/games-list.webp)
 ![Games, multi-select](img/big-picture/games-selection.webp)
+![The Filter chooser with two facets on](img/big-picture/games-filter.webp)
+![A collection's games, pushed over Collections with its way back](img/big-picture/games-collection.webp)
 
 ### Game details
 **For:** one game, as a card over the page it came from: art, title, Continue, the save states, starting points, per-game settings. **Use when / not when:** A on a game in the grid, in Recent or in search; LB/RB walk the neighbouring games inside the card.
@@ -288,11 +313,11 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 
 ### Recent
 **For:** the last 12 games played (`RECENT_LIMIT`), newest first. **Built from:** `RecentPage` / `RecentRow` (`recent.py`): `.bp-row .bp-list-row` (min 92) with a 128 × 96 picture (the last state's screenshot, else the cover), `.bp-row-title`, `.bp-row-subtitle` "Console · played 2 h ago", chevron. Above them, once a play session was recorded (of a game that is not hidden), a "Statistics" `Row` with its icon opens [Statistics](#statistics); the page still opens on the first game.
-**States:** list; empty (`empty_state`, "Nothing played yet", focus goes to the rail, or to "Statistics" when it is there); focus (`focus_fill`). Hints: Details ("Open" on "Statistics"), Tabs.
+**States:** list; empty (`empty_state`, "Nothing played yet", focus goes to the tab bar, or to "Statistics" when it is there); focus (`focus_fill`). Hints: Details ("Open" on "Statistics"), Tabs.
 ![Recent with the Statistics row on top](img/big-picture/recent.webp)
 
 ### Statistics
-**For:** play time this week, month or year: the desktop's [Statistics page](desktop.md#statistics-page) for the couch (issue 1458). **Use when / not when:** opened from Recent, B goes back; it is not a rail tab.
+**For:** play time this week, month or year: the desktop's [Statistics page](desktop.md#statistics-page) for the couch (issue 1458). **Use when / not when:** opened from Recent, B goes back; it is not a tab.
 **Built from:** `StatisticsPage` (`statistics.py`), a `BigPage` reading `win.statistics`: Week / Month / Year `Chip`s, `page_heading()` with the total, the `note()` saying since when it counts, then under `.bp-section-title`s the periods' lines and the consoles as `TimeRow`s, and the games as Recent's rows (`RecentRow`), which open the game's details. `TimeRow` is a `.bp-row` with the name, the time as `.bp-row-value` and a `Gtk.ProgressBar` under them: `accent_bright` on `raised`, `on_focus` on `focus_wash` while focused. The time is always text. A `TimeRow` takes the focus though A does nothing on it: that is how the pad scrolls, and `ROW_INFO` would be drawn as disabled.
 **States:** a period with no play (`empty_state`); a missing game (a `TimeRow` with no bar); hidden games are left out, as on the desktop. Hints: Pick on a chip, Details on a game, Period (LB/RB), Back.
 **Not shown here:** "Clear statistics…", which is the desktop's.
@@ -339,7 +364,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 **States:** nothing chosen (empty state); entry chosen (`.bp-current` on the left); focus in the list (hints Open, Back, Tabs) or in the pane (hints Change, Back); irreversible actions ask first (`shell.confirm`).
 ![Settings, Appearance › Theme section, Text size row focused](img/big-picture/settings.webp)
 
-**Library backup (issue 1461):** System's "Library Backup" group has the desktop's rows and runs the desktop's flow (`win.library_backup`): the same dialogs drawn as `.bp-dialog`, the [file browser](#file-browser) in place of the system picker, a toast when the work starts, since the [task banner](#task-banner) is on the Shelf.
+**Library backup (issue 1461):** System's "Library Backup" group has the desktop's rows and runs the desktop's flow (`win.library_backup`): the same dialogs drawn as `.bp-dialog`, the [file browser](#file-browser) in place of the system picker, a toast when the work starts, since the [task banner](#task-banner) is on Home.
 ![Settings, System, "Back up library" focused](img/big-picture/settings-library-backup.webp)
 Replace or Merge (issue 1479) is a [chooser](#settings) page, "Restore Library", Replace marked and focused; the dialog that follows has the chosen mode's heading, counts and three responses (the confirm, "Show Games", Cancel). "Show Games" pushes `RestoreGamesPage` (`restore_games.py`): the desktop's `GameList` drawn as `.bp-row .bp-list-row` rows, `bp-caps` group titles that the pad does not stop on, hint Back; B brings the dialog back.
 ![Replace or Merge, Replace focused](img/big-picture/library-restore-mode.webp)
@@ -390,7 +415,7 @@ Issue 957 made Big Picture follow the Android app's gamepad layout element by el
 - Palette: accent `#7C3AED`, focus fill `#3B2A6B` (dark soft), accent focus `#5B21B6`, selected `#4E3A8C` (Android `Theme.kt` `FocusTones`; desktop `theme.py`).
 - Focus model (issue 951): the background takes the focus tone, nothing drawn around it; art items get a plate. Android `FocusMat` = 6 dp, desktop `focus_mat` = 9 px at 1080p (the 720p captures × 1.5).
 - Console card colors and short names (`core/big_picture_shelf.py` copied from `Console.kt`; Arcade and Dreamcast are desktop additions).
-- Four tabs in the same order: Library, Recent, Import, Settings (Android `AppNav.kt` `TAB_ITEMS`), as a rail with a pill on the current tab.
+- A pill on the current tab. Android keeps a rail of four tabs (Library, Recent, Import, Settings, `AppNav.kt` `TAB_ITEMS`); the desktop's are five across the top since issue 1534 (Home, Library, Collections, Import, Settings), see the table below.
 - Hint bar centered at the bottom with the confirm key filled in `accent_bright` (Android `PadBadge`, desktop `.bp-key.bp-confirm`); faces follow the pad family.
 - Recent limit 12 (`ShelfLayout.kt` `RECENT_LIMIT`, desktop `play_history.RECENT_LIMIT`).
 - Buttons: A confirms, B backs one level, X favorite, Y options/share, shoulders walk tabs or chips.
@@ -403,8 +428,8 @@ Issue 957 made Big Picture follow the Android app's gamepad layout element by el
 | Theme | Follows light and dark (`FocusTones.SoftLight` `#E4D9FD`, `OnLight` `#D3C2FB`) | Forced dark under System, Light and Dark; light only under a custom light theme |
 | Focus scale | `gamepadFocus(scale = …)` grows the item in 120 ms | No scale-up (Gap BP-01) |
 | Sizing | Density-independent dp with fixed values (`HintBarHeight` 40 dp, hint label 12 sp, badge 22 dp, `PadTarget` 44 dp) | One scale factor from window height and "Text size" (hint bar 64 px, hint 22 px, keycap 36 px at 1080p) |
-| Shelf | 2 columns on phones, 3 on an expanded tablet (`WindowLayout.kt` `shelfSpecOf`), cards 104 or 148 dp, a Continue row on the shelf | Always 3 columns (`COLUMNS`), cards 150 px; no Continue row (Recent is the tab) |
-| Rail | 80 dp, 88 dp on a wide tablet (`RailWidth`), custom icons (Cart, Clock, Download, Sliders), no exit entry | 96 px, freedesktop symbolic icons, logo on top, "Back to desktop" last |
+| First page | The shelf: 2 columns on phones, 3 on an expanded tablet (`WindowLayout.kt` `shelfSpecOf`), cards 104 or 148 dp, a Continue row | Home: "Jump back in" (8 wide tiles and "See all") over a carousel of tall console cards; collections on their own tab, 3 columns |
+| Tabs | A rail of 80 dp, 88 dp on a wide tablet (`RailWidth`), custom icons (Cart, Clock, Download, Sliders), no exit entry | A bar across the top, text tabs between the shoulders' names, Search and "Back to desktop" as round buttons at its right |
 | Back affordances | On-screen back arrows are `touchOnly()` | Back links are focusable (Gap BP-07) |
 | PlayStation faces | Drawn vectors (`PadGlyph`) | Unicode text (Gap BP-10) |
 | Pause menu | Tile grid of 5 columns (4 upright) (`game/TileGrid.kt`), with skins, shader and screens tiles | A side sheet of rows over the game's blurred picture; no skins, shader or screens rows |
@@ -417,12 +442,12 @@ Issue 957 made Big Picture follow the Android app's gamepad layout element by el
 
 > **Gap BP-01.** The focus block's comment says art items "sit on a plate of the tone and grow a little" (`theme.py`, focus section), but no rule scales anything; Android scales focused items (`Gamepad.kt` `gamepadFocus`, `scale`, 120 ms). **Recommended:** either add a `transform: scale()` on focused art items (GTK 4 CSS supports it) or fix the comment.
 
-> **Gap BP-02.** Many sizes are fixed pixels in Python and do not follow the scale: box spacings everywhere (`spacing=24` in `BigPage`, 28 in the hint bar, 10 in the OSK grid, 48 between the details columns), `GRID_SPACING` = 24 on the Shelf, the Settings left column `set_size_request(560, -1)`, the splash art 420 × 420, Recent thumbnails 128 × 96, the Import format icon 40, the spinner 32. At 720p or with Text size 150 % they keep their 1080p value while the text around them scales. **Recommended:** route them through `theme.px()` or move them into the generated stylesheet (`border-spacing`, `min-width`).
+> **Gap BP-02.** Many sizes are fixed pixels in Python and do not follow the scale: box spacings everywhere (`spacing=24` in `BigPage`, 28 in the hint bar, 10 in the OSK grid, 48 between the details columns), `GRID_SPACING` = 24 on Collections, the Settings left column `set_size_request(560, -1)`, the splash art 420 × 420, Recent thumbnails 128 × 96, the Import format icon 40, the spinner 32. At 720p or with Text size 150 % they keep their 1080p value while the text around them scales. **Recommended:** route them through `theme.px()` or move them into the generated stylesheet (`border-spacing`, `min-width`).
 
 > **Gap BP-03.** Duplicate or unused size sources (state tile, cover, splash art, `state_tile`), see [Game details](#game-details).
 
 
-> **Gap BP-05.** White text on theme-colored Favorites and playlist cards, see [Shelf and shelf card](#shelf-and-shelf-card).
+> **Gap BP-05.** White text on theme-colored Favorites and playlist cards, see [Scope card](#scope-card).
 
 > **Gap BP-06.** docs/BIG_PICTURE.md is behind the code: it says the palette is dark "always, whatever the desktop's theme" while a light custom theme now forces light (`shell.py` `_force_dark`); its Settings list misses the Accounts group (Achievements, ScreenScraper) and Game info. **Recommended:** update docs/BIG_PICTURE.md in the PR that changes the behavior, as the test book rule already asks for behavior.
 
@@ -439,5 +464,3 @@ Issue 957 made Big Picture follow the Android app's gamepad layout element by el
 > **Gap BP-12.** Recent's hints omit Back, see [Hint bar](#hint-bar).
 
 > **Gap BP-13.** The desktop focus ring leaks into the mode: the confirmation dialog's Cancel button, the list view's column header and the controller drawing's targets show the desktop's keyboard focus ring (accent outline) rather than the Big Picture fill, because they are not in the focus selector list (`theme.py`). **Recommended:** the single focus class of BP-11, carried by those widgets too.
-
-> **Gap BP-14.** At Text size 150 % the Shelf header's subtitle is cut ("145 ga…"): the header row does not wrap or give the subtitle room as the scale grows. **Recommended:** let the header wrap under the title at large scales, and check every page at 150 % when a header changes.

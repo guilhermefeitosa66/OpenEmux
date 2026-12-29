@@ -2075,6 +2075,20 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/collections-empty.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/collections-empty",
+   "state": "empty",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/collections.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/collections",
+   "state": "Trophy Case focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/confirm-dialog.webp": {
    "generator": "gallery",
    "scene": "big-picture/confirm-dialog",
@@ -2152,10 +2166,10 @@
    "surface": "big-picture",
    "theme": "dark"
   },
-  "big-picture/games-chips.webp": {
+  "big-picture/games-collection.webp": {
    "generator": "gallery",
-   "scene": "big-picture/games-chips",
-   "state": "chip focus",
+   "scene": "big-picture/games-collection",
+   "state": "from Collections",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -2163,6 +2177,20 @@
    "generator": "gallery",
    "scene": "big-picture/games-covers",
    "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/games-filter.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-filter",
+   "state": "two facets on",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/games-header.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-header",
+   "state": "Sort focus",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -2191,6 +2219,83 @@
    "generator": "gallery",
    "scene": "big-picture/graphics",
    "state": "a game's Graphics list",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-3ds.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-3ds",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-banner.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-banner",
+   "state": "task",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-cores-banner.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-cores-banner",
+   "state": "update",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-empty.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-empty",
+   "state": "empty library",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-nothing-played.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-nothing-played",
+   "state": "card focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-pokemini.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-pokemini",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-ps2.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-ps2",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-wii.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-wii",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home.gruvbox-light.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "gruvbox-light"
+  },
+  "big-picture/home.nord.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "nord"
+  },
+  "big-picture/home.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home",
+   "state": "focus",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -2257,13 +2362,6 @@
    "surface": "big-picture",
    "theme": "dark"
   },
-  "big-picture/rail-desktop.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/rail-desktop",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
   "big-picture/recent-empty.webp": {
    "generator": "gallery",
    "scene": "big-picture/recent-empty",
@@ -2306,76 +2404,6 @@
    "surface": "big-picture",
    "theme": "dark"
   },
-  "big-picture/shelf-3ds.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf-3ds",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
-  "big-picture/shelf-banner.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf-banner",
-   "state": "task",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
-  "big-picture/shelf-cores-banner.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf-cores-banner",
-   "state": "update",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
-  "big-picture/shelf-pokemini.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf-pokemini",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
-  "big-picture/shelf-ps2.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf-ps2",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
-  "big-picture/shelf-trophies.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf-trophies",
-   "state": "Trophy Case focus",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
-  "big-picture/shelf-wii.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf-wii",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
-  "big-picture/shelf.gruvbox-light.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "gruvbox-light"
-  },
-  "big-picture/shelf.nord.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "nord"
-  },
-  "big-picture/shelf.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
   "big-picture/splash-error.webp": {
    "generator": "gallery",
    "scene": "big-picture/splash-error",
@@ -2401,6 +2429,20 @@
    "generator": "gallery",
    "scene": "big-picture/statistics",
    "state": "row focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/tabs-desktop.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/tabs-desktop",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/tabs-gamepad.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/tabs-gamepad",
+   "state": "gamepad, tab focus",
    "surface": "big-picture",
    "theme": "dark"
   },

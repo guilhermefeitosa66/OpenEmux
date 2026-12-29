@@ -1,12 +1,13 @@
-"""The Big Picture shell: the rail, the pages, the hint bar, the way in and out.
+"""The Big Picture shell: the tab bar, the pages, the hint bar, the way in and out.
 
 One widget the window swaps in for its desktop layout while the mode is on.
-It follows the Android app's gamepad layout (issue 957): a navigation rail
-down the left (Library, Recent, Import, Settings), and beside it a
-navigation stack whose root is the tab's first page -- the Shelf, the
-recently played games, Import, Settings -- with the games of a console, a
-game expanded, the choosers and the keyboard pushed over it. The hint bar
-runs under the pages; the search keyboard slides up over them.
+The tab bar runs across the top (issue 1534, direction B of issue 1528):
+Home, Library, Collections, Import, Settings, which LB and RB walk, with
+Search and "Back to desktop" at its right. Under it a navigation stack whose
+root is the tab's first page -- Home, the games, the collections, Import,
+Settings -- with the recent list, a collection's games, a game's details,
+the choosers and the keyboard pushed over it. The hint bar runs under the
+pages; the search keyboard slides up over them.
 
 The desktop layout is never torn down: the window's page stack is borrowed
 by the games page for the duration and handed back on the way out, so
@@ -28,14 +29,15 @@ from openemux.core.theme import THEME_DARK, THEME_LIGHT
 from openemux.ui import theming
 from openemux.ui.bigpicture import theme
 from openemux.ui.bigpicture.osk import MODE_SEARCH, OnScreenKeyboard
-from openemux.ui.bigpicture.rail import (
+from openemux.ui.bigpicture.tab_bar import (
     DESKTOP,
+    TAB_COLLECTIONS,
+    TAB_HOME,
     TAB_IDS,
     TAB_IMPORT,
     TAB_LIBRARY,
-    TAB_RECENT,
     TAB_SETTINGS,
-    NavRail,
+    TabBar,
 )
 from openemux.ui.bigpicture.widgets import HintBar, once, reveal_whole
 from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID, RECENT_ID, TROPHIES_ID, collection_slug, is_collection_scope, is_games_scope
@@ -44,10 +46,10 @@ logger = logging.getLogger(__name__)
 
 #: Navigation contexts the shell reports to the navigator, by where the
 #: focus is. The grid and the dialogs are the navigator's own contexts.
-CTX_SHELF = "bp-shelf"
+CTX_HOME = "bp-home"
 CTX_GAMES = "bp-games"
 CTX_PANE = "bp-pane"
-CTX_RAIL = "bp-rail"
+CTX_TABS = "bp-tabs"
 CTX_OSK = "bp-osk"
 CTX_PAGE = "bp-page"
 
@@ -71,6 +73,11 @@ def scope_kind(scope_id):
     if is_collection_scope(scope_id):
         return "collection"
     return "console"
+
+
+def is_library_scope(scope_id):
+    """Whether a scope belongs on the Library's strip: All games or a console."""
+    return scope_id is not None and scope_kind(scope_id) in ("all", "console")
 
 
 CLOCK_SCHEMA = "org.gnome.desktop.interface"
@@ -122,7 +129,7 @@ def clock_text(now, twelve_hour):
 
 class BigPictureShell(Gtk.Box):
     def __init__(self, win):
-        super().__init__(orientation=Gtk.Orientation.HORIZONTAL)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.win = win
         self.t = win.t
         self.add_css_class("bp-shell")
@@ -134,21 +141,23 @@ class BigPictureShell(Gtk.Box):
         self._active = False
         self._pushed = set()
         self._color_scheme = None
-        self.tab = TAB_LIBRARY
+        self.tab = TAB_HOME
+        #: The scope the Library tab last showed, for the next time it opens.
+        self._library_scope = None
         # A theme picked or edited while Big Picture is open shows at once.
         theming.add_listener(self._on_theme_painted)
-
-        self.rail = NavRail(self.t, self.switch_tab, lambda: self.win.toggle_big_picture())
-        # The rail's hints are one context; A says what it does on the way out,
-        # so moving onto or off it redraws them (issue 978).
-        self.rail.desktop.connect(
-            "notify::has-focus", lambda *_a: self.win.navigation.refresh_hints(force=True)
-        )
-        self.append(self.rail)
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         content.add_css_class("bp-content")
         content.set_hexpand(True)
+        content.set_vexpand(True)
+        self.tab_bar = TabBar(self.t, self.switch_tab, self.open_search, lambda: self.win.toggle_big_picture())
+        # The bar's hints say what A does on the round buttons, so moving onto
+        # or off one redraws them (issue 978).
+        for button in (self.tab_bar.desktop_button, self.tab_bar.search_button):
+            button.connect("notify::has-focus", lambda *_a: self.win.navigation.refresh_hints(force=True))
+        self.tab_bar.on_down = self.focus_page
+        content.append(self.tab_bar)
         self.nav = Adw.NavigationView()
         self.nav.set_vexpand(True)
         self.nav.connect("popped", self._on_popped)
@@ -187,21 +196,21 @@ class BigPictureShell(Gtk.Box):
         self.append(content)
 
         from openemux.ui.bigpicture.games import GamesPage
-        from openemux.ui.bigpicture.shelf import ShelfPage
-
+        from openemux.ui.bigpicture.home import HomePage
         from openemux.ui.bigpicture.splash import LaunchSplash
 
-        self.shelf = ShelfPage(self)
+        self.home = HomePage(self)
         self.library = GamesPage(self)
         #: The launch splash; the window puts it in its mode stack.
         self.splash = LaunchSplash(self)
-        self.nav.add(self.shelf)
-        self._watch_page(self.shelf)
+        self.nav.add(self.home)
+        self._watch_page(self.home)
         self._watch_page(self.library)
-        self._roots = {TAB_LIBRARY: self.shelf}
+        self._roots = {TAB_HOME: self.home, TAB_LIBRARY: self.library}
         self._details = None
         self._settings = None
         self._import = None
+        self._collections = None
         self._recent = None
         self._statistics = None
         self._covers = None
@@ -237,15 +246,15 @@ class BigPictureShell(Gtk.Box):
         return self._active
 
     def enter(self):
-        """The mode just turned on: dark, sized up, the games borrowed, the Shelf."""
+        """The mode just turned on: dark, sized up, the games borrowed, Home."""
         self._active = True
         self._force_dark(True)
         self.apply_scale()
         self.library.attach_content()
-        self.shelf.refresh()
+        self.library.sync()
         self.sync_status()
         self._start_clock()
-        self.switch_tab(TAB_LIBRARY, focus=False)
+        self.switch_tab(TAB_HOME, focus=False)
         GLib.idle_add(self._focus_visible)
 
     def leave(self):
@@ -254,7 +263,8 @@ class BigPictureShell(Gtk.Box):
         self._stop_clock()
         self.splash.close()
         self.hide_search()
-        self.switch_tab(TAB_LIBRARY, focus=False)
+        self.switch_tab(TAB_HOME, focus=False)
+        self._library_scope = None
         self.library.detach_content()
         self.hint_bar.set_hints([])
         self._force_dark(False)
@@ -396,8 +406,18 @@ class BigPictureShell(Gtk.Box):
     def sync_status(self):
         """The clock, and the task banners the library pages show (issue 957)."""
         self.sync_clock()
-        for page in (self.shelf, self.library):
+        for page in (self.home, self.library):
             page.sync_banners()
+        self.sync_glyphs()
+
+    def sync_glyphs(self):
+        """The shoulders' and triggers' names on the bar and the strip, for the pad in hand."""
+        navigation = getattr(self.win, "navigation", None)
+        if navigation is None:
+            return
+        glyphs = navigation.bar_glyphs()
+        self.tab_bar.set_glyphs(glyphs["consoles"])
+        self.library.set_glyphs(glyphs["triggers"])
 
     def _start_clock(self):
         if not self._clock_source:
@@ -420,7 +440,7 @@ class BigPictureShell(Gtk.Box):
         while row is not None:
             scope_id = getattr(row, "id", None)
             # The capture pages are the desktop's (issue 1133) and Statistics
-            # opens from Recent (issue 1458): the shelf is games only.
+            # opens from Recent (issue 1458): Home and Collections are games only.
             if scope_id is not None and is_games_scope(scope_id):
                 ids.append(scope_id)
             row = row.get_next_sibling()
@@ -450,11 +470,13 @@ class BigPictureShell(Gtk.Box):
         return len(hidden.listed_paths(win.collection_manager.paths(collection_slug(scope_id))))
 
     def on_library_changed(self):
-        """The window rebuilt its library: the shelf, the chips and the recent list follow."""
+        """The window rebuilt its library: Home, the strip and the recent list follow."""
         if not self._active:
             return
         self.library.sync()
-        self.shelf.refresh()
+        self.home.refresh()
+        if self._collections is not None:
+            self._collections.refresh()
         if self._recent is not None:
             self._recent.refresh()
         if self._statistics is not None:
@@ -469,12 +491,15 @@ class BigPictureShell(Gtk.Box):
             self.library.on_scope_changed(scope_id)
 
     def open_library(self, scope_id=None):
-        """A shelf card: the games of ``scope_id``, over the Shelf."""
+        """A console card: the Library tab on ``scope_id`` (or on the scope it last showed)."""
+        return self.switch_tab(TAB_LIBRARY, scope=scope_id)
+
+    def open_collection(self, scope_id):
+        """A Collections card: its games, pushed over Collections with a way back."""
         win = self.win
-        if self.tab != TAB_LIBRARY:
-            self.switch_tab(TAB_LIBRARY, focus=False)
-        if scope_id is not None and win.current_console != scope_id:
+        if win.current_console != scope_id:
             win.sidebar.select(scope_id)
+        self.library.set_from_collections(True)
         self.library.sync()
         self.push(self.library)
         return True
@@ -501,11 +526,11 @@ class BigPictureShell(Gtk.Box):
     # -- tabs ----------------------------------------------------------------------------
     def _root_for(self, tab):
         if tab not in self._roots:
-            if tab == TAB_RECENT:
-                from openemux.ui.bigpicture.recent import RecentPage
+            if tab == TAB_COLLECTIONS:
+                from openemux.ui.bigpicture.collections_page import CollectionsPage
 
-                self._recent = RecentPage(self)
-                self._roots[tab] = self._recent
+                self._collections = CollectionsPage(self)
+                self._roots[tab] = self._collections
             elif tab == TAB_IMPORT:
                 from openemux.ui.bigpicture.import_page import ImportPage
 
@@ -520,14 +545,38 @@ class BigPictureShell(Gtk.Box):
             self.nav.add(self._roots[tab])
         return self._roots[tab]
 
-    def switch_tab(self, tab, focus=True):
-        """Show a tab's first page; the pages pushed over the last one go."""
+    def collections_page(self):
+        """The Collections tab's page, built the first time it is asked for."""
+        return self._root_for(TAB_COLLECTIONS)
+
+    def switch_tab(self, tab, focus=True, scope=None):
+        """Show a tab's first page; the pages pushed over the last one go.
+
+        ``scope`` is the Library's console to open on, instead of the one
+        it last showed.
+        """
         if tab not in TAB_IDS:
             return False
+        win = self.win
+        # A tab opens on its first item, not where Home was left.
+        self.home.forget_focus()
+        if self.tab == TAB_LIBRARY and self.is_root() and self._active:
+            self._library_scope = win.current_console
+        if scope is not None:
+            self._library_scope = scope
         root = self._root_for(tab)
         self.tab = tab
-        self.rail.mark(tab)
+        self.tab_bar.mark(tab)
         self.hide_search()
+        if root is self.library:
+            # The Library opens on the scope it last showed in Big Picture
+            # (All games the first time), as a root: no way back to anything.
+            scope = self._library_scope if is_library_scope(self._library_scope) else ALL_CONSOLES_ID
+            self._library_scope = scope
+            self.library.set_from_collections(False)
+            if win.current_console != scope:
+                win.sidebar.select(scope)
+            self.library.sync()
         refresh = getattr(root, "refresh", None)
         if refresh is not None:
             refresh()
@@ -539,8 +588,8 @@ class BigPictureShell(Gtk.Box):
         return True
 
     def step_tab(self, delta):
-        """LB and RB on a tab's first page: the tab above or below."""
-        return self.switch_tab(self.rail.neighbour(delta))
+        """LB and RB: the tab before or after the one on screen."""
+        return self.switch_tab(self.tab_bar.neighbour(delta))
 
     def is_root(self, page=None):
         page = page or self.visible_page()
@@ -554,8 +603,10 @@ class BigPictureShell(Gtk.Box):
         if self.visible_page() is page:
             GLib.idle_add(self._focus_visible)
             return
+        if self.visible_page() is self.home:
+            self.home.remember_focus()
         self._watch_page(page)
-        if page in self._pushed:
+        if page in self._pushed or self.is_root(page):
             self.nav.pop_to_page(page)
         else:
             self._pushed.add(page)
@@ -596,8 +647,10 @@ class BigPictureShell(Gtk.Box):
             # Back on the games: the focus goes to the game the page showed
             # (none when the game was removed: forget_games let it go).
             self.library.return_to(page.rom.get("path"))
-        if self.visible_page() is self.shelf:
-            self.shelf.refresh()
+        if page is self.library and self.visible_page() is not self.library:
+            self.library.set_from_collections(False)
+        if self.visible_page() is self.home:
+            self.home.refresh()
         GLib.idle_add(self._focus_visible)
 
     def _focus_visible(self):
@@ -613,10 +666,22 @@ class BigPictureShell(Gtk.Box):
         return GLib.SOURCE_REMOVE
 
     def go_home(self):
-        self.switch_tab(TAB_LIBRARY)
+        self.switch_tab(TAB_HOME)
+
+    def focus_tabs(self):
+        """Up from a page's top row: the tab on screen, in the bar."""
+        return self.tab_bar.focus_current()
+
+    def focus_page(self):
+        """Down from the bar: the page's own first place."""
+        page = self.visible_page()
+        return page.focus_default() if page is not None else False
+
+    def in_tab_bar(self, widget):
+        return widget is not None and (widget is self.tab_bar or widget.is_ancestor(self.tab_bar))
 
     def handle_back(self):
-        """B, or Escape: the splash, the keyboard, the page's own back, the page, the Library tab."""
+        """B, or Escape: the splash, the keyboard, the page's own back, the page, Home."""
         if self.splash.shown:
             self.splash.close()
             return True
@@ -629,24 +694,30 @@ class BigPictureShell(Gtk.Box):
             return True
         if self.pop():
             return True
-        if self.tab != TAB_LIBRARY:
-            # Android: B on another tab's first page goes back to the Library.
-            return self.switch_tab(TAB_LIBRARY)
+        if self.tab != TAB_HOME:
+            # B on another tab's first page goes Home; on Home it does nothing.
+            return self.switch_tab(TAB_HOME)
         return False
 
     def step_console(self, delta):
         """LB and RB: the page's own sections, else the tabs.
 
-        The games page walks its console chips; a game's details page walks
-        the games beside it (``step_section(delta)``); a tab's first page
-        walks the tabs.
+        A game's details page walks the games beside it
+        (``step_section(delta)``); everywhere else they walk the tabs, the
+        bar's round buttons never among them.
         """
         page = self.visible_page()
         step = getattr(page, "step_section", None)
-        if step is not None and step(delta):
-            return True
-        if self.is_root(page):
-            return self.step_tab(delta)
+        if step is not None:
+            return bool(step(delta))
+        return self.step_tab(delta)
+
+    def step_strip(self, delta):
+        """LT and RT (Page Up and Page Down): the Library's console strip."""
+        page = self.visible_page()
+        step = getattr(page, "step_strip", None)
+        if step is not None:
+            return bool(step(delta))
         return False
 
     # -- search ------------------------------------------------------------------------
@@ -655,10 +726,10 @@ class BigPictureShell(Gtk.Box):
         return self.osk_revealer.get_reveal_child()
 
     def open_search(self):
-        """View (or Ctrl+F): the keyboard, over the games.
+        """View (or Ctrl+F), or the bar's Search: the keyboard, over the games.
 
-        From anywhere but a games page, Android's "Search all consoles":
-        All games opens, and the keyboard over it.
+        From anywhere but a games page, "Search all consoles": the Library
+        opens on All games, and the keyboard over it.
         """
         win = self.win
         if not win.search_entry.get_sensitive():
@@ -717,14 +788,14 @@ class BigPictureShell(Gtk.Box):
 
     # -- contexts and hints -----------------------------------------------------------------
     def context_for(self, focus):
-        """Where the focus is, for the navigator: the keyboard, the rail, the page."""
+        """Where the focus is, for the navigator: the keyboard, the tab bar, the page."""
         if self.splash.shown:
             return CTX_PAGE
         if focus is not None:
             if focus.is_ancestor(self.osk):
                 return CTX_OSK
-            if focus.is_ancestor(self.rail):
-                return CTX_RAIL
+            if self.in_tab_bar(focus):
+                return CTX_TABS
         return getattr(self.visible_page(), "context", CTX_PAGE)
 
     def set_hints(self, pairs):
@@ -748,13 +819,20 @@ class BigPictureShell(Gtk.Box):
                 (glyphs["start"], t("big_picture.hints.done")),
                 (glyphs["back"], t("big_picture.hints.close_search")),
             ]
-        if context == CTX_RAIL:
+        if context == CTX_TABS:
             # The window's focus, not has_focus(): that one also needs the
             # window to be the active one, and the bar is redrawn when it is not.
-            leave = self.win.get_focus() is self.rail.desktop
+            focus = self.win.get_focus()
+            if focus is self.tab_bar.desktop_button:
+                label = t(DESKTOP[1])
+            elif focus is self.tab_bar.search_button:
+                label = t("hints.search")
+            else:
+                label = t("big_picture.hints.open")
             return [
-                (glyphs["confirm"], t(DESKTOP[1] if leave else "big_picture.hints.open")),
+                (glyphs["confirm"], label),
                 (glyphs["consoles"], t("big_picture.hints.tabs")),
+                (glyphs["back"], t("big_picture.hints.home")),
             ]
         page = self.visible_page()
         if page is not None:
@@ -811,12 +889,25 @@ class BigPictureShell(Gtk.Box):
         self.switch_tab(TAB_IMPORT)
         return self._root_for(TAB_IMPORT)
 
+    def recent_page(self):
+        """The recent list, made the first time "See all" needs it."""
+        from openemux.ui.bigpicture.recent import RecentPage
+
+        if self._recent is None:
+            self._recent = RecentPage(self)
+        return self._recent
+
     def open_recent(self):
-        self.switch_tab(TAB_RECENT)
-        return self._root_for(TAB_RECENT)
+        """Home's "See all": every game played, pushed over Home."""
+        if self.tab != TAB_HOME or not self.is_root():
+            self.switch_tab(TAB_HOME, focus=False)
+        page = self.recent_page()
+        page.refresh()
+        self.push(page)
+        return page
 
     def open_statistics(self):
-        """Play time by week, month and year (issue 1458), over Recent."""
+        """Play time by week, month and year (issue 1458), over the recent list."""
         from openemux.ui.bigpicture.statistics import StatisticsPage
 
         if self._statistics is None:
@@ -859,18 +950,21 @@ class BigPictureShell(Gtk.Box):
         return True
 
     # -- the pieces every page borrows ---------------------------------------
-    def open_chooser(self, title, options, current, on_pick, crumbs=None, lead=None, back=None):
+    def open_chooser(self, title, options, current, on_pick, crumbs=None, lead=None, back=None,
+                     multi=False, is_on=None):
         """A full-page list to pick one option from.
 
         ``options`` are ``{"id", "label", "subtitle"?}`` dicts; A on one
         calls ``on_pick(id)`` and pops the page, B keeps ``current``. With
-        ``back``, a back link so labelled does what B does.
+        ``back``, a back link so labelled does what B does. With ``multi``,
+        A toggles the option and the page stays, ``is_on(id)`` marking each.
         """
         from openemux.ui.bigpicture.chooser import ChooserPage
 
         if self._chooser is None:
             self._chooser = ChooserPage(self)
-        self._chooser.open(title, options, current, on_pick, crumbs=crumbs, lead=lead, back=back)
+        self._chooser.open(title, options, current, on_pick, crumbs=crumbs, lead=lead, back=back,
+                           multi=multi, is_on=is_on)
         self.push(self._chooser)
         return self._chooser
 
@@ -930,6 +1024,7 @@ class BigPictureShell(Gtk.Box):
 
 
 __all__ = [
-    "BigPictureShell", "CTX_SHELF", "CTX_GAMES", "CTX_PANE", "CTX_RAIL", "CTX_OSK", "CTX_PAGE",
-    "TAB_LIBRARY", "TAB_RECENT", "TAB_IMPORT", "TAB_SETTINGS", "scope_kind",
+    "BigPictureShell", "CTX_HOME", "CTX_GAMES", "CTX_PANE", "CTX_TABS", "CTX_OSK", "CTX_PAGE",
+    "TAB_HOME", "TAB_LIBRARY", "TAB_COLLECTIONS", "TAB_IMPORT", "TAB_SETTINGS", "scope_kind",
+    "is_library_scope",
 ]

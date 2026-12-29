@@ -1,16 +1,20 @@
-"""The games of a console, across the whole width (issues 957, 975, 1527).
+"""The Library: the games of a scope, across the whole width (issues 957, 975, 1527, 1534).
 
-Two rows over the games, so they start high on the screen (issue 1527). The
-header row: "‹ Shelf", the scope's title and how many games it has, the
-filter chips (Favorites · N, Has save state · N, Missing artwork · N, Never
-played · N) in the room left over, the task banners as chips, then the
-search and filter buttons. The second row: the console chips (All ·
-Favorites · the playlists · every console), which LB and RB walk, with the
-Cartridges / Covers / List switch at their right. Then the games themselves
--- the window's own page for the scope, borrowed while the mode is on, so
-its grids, its per-console sections in "All" and its empty states are the
-desktop's -- at 200%, grown so the columns fill the width (issue 1000) but
-never so tall that two rows do not fit.
+A root page of its own since issue 1534. Two rows over the games, so they
+start high on the screen. The header row: the scope's title and how many
+games it has, the "Sort · Name" and "Filter · All" chips, the Cartridges /
+Covers / List switch and the task banners as chips. The console strip
+under it: the trigger that steps back (LT), All and one tile per console --
+its pixel art over its short code, the one on screen marked -- and the
+trigger that steps forward (RT); the triggers walk it, wrapping. Then the
+games themselves -- the window's own page for the scope, borrowed while the
+mode is on, so its grids, its per-console sections in "All" and its empty
+states are the desktop's -- at 200%, grown so the columns fill the width
+(issue 1000) but never so tall that two rows do not fit.
+
+A collection (Favorites, a playlist) opens the same page pushed over the
+Collections tab, with "‹ Collections" to go back; the strip marks no tile
+then, and the triggers go to the consoles.
 
 A game's details are a page of their own (``details.GameDetailsPage``),
 which A opens; B comes back here, to the same game, the scroll kept.
@@ -33,17 +37,17 @@ from openemux.core import cartridge_render
 from openemux.core.scraper import COVER_ART
 from openemux.core.systems import get_icon_name
 from openemux.ui.bigpicture.banners import TaskBanners
+from openemux.ui.bigpicture.tab_bar import glyph_label
 from openemux.ui.bigpicture.widgets import (
     BigPage,
     Chip,
     PixelIcon,
     Segments,
     bp_scroller,
-    icon_button,
     once,
 )
-from openemux.ui.console_icons import console_art_textures, scope_icon_name
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, collection_slug, is_collection_scope
+from openemux.ui.console_icons import console_art_textures
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID
 
 #: The view switch: id, icon, the key of its tooltip and heading.
 VIEWS = (
@@ -64,6 +68,36 @@ FACET_KEYS = {
 }
 
 
+#: The Filter chooser's first row: every facet off.
+FILTER_ALL = "all"
+
+
+class StripTile(Gtk.Button):
+    """A console on the strip: its pixel art over its short code."""
+
+    def __init__(self, scope_id, label, art, on_activate):
+        super().__init__()
+        self.scope_id = scope_id
+        self.add_css_class("bp-strip-tile")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        box.add_css_class("bp-strip-content")
+        box.set_halign(Gtk.Align.CENTER)
+        box.set_valign(Gtk.Align.CENTER)
+        art.set_halign(Gtk.Align.CENTER)
+        box.append(art)
+        self.label = Gtk.Label(label=label)
+        self.label.add_css_class("bp-strip-label")
+        box.append(self.label)
+        self.set_child(box)
+        self.connect("clicked", lambda _b: on_activate(self.scope_id))
+
+    def set_current(self, current):
+        if current:
+            self.add_css_class("bp-current")
+        else:
+            self.remove_css_class("bp-current")
+
+
 class GamesPage(BigPage):
     context = "bp-games"
 
@@ -75,24 +109,29 @@ class GamesPage(BigPage):
         self._facts_scope = None
         self._facts_achievements = None
         self._facet_serial = 0
-        self._chip_ids = None
+        self._strip_ids = None
         self._attached = False
-        self.console_chips = {}
-        self.facet_chips = {}
+        #: Pushed over the Collections tab (a collection's games), not the Library tab.
+        self.from_collections = False
+        self.strip_tiles = {}
 
         self.body.set_spacing(0)
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         left.set_hexpand(True)
 
-        # One row over the games (issue 1527): back, the title and its count,
-        # the filter chips in the room that used to be an empty band, the
-        # tasks as chips, search and the filter toggle.
+        # One row over the strip (issue 1527): back (from Collections only),
+        # the title and its count, Sort and Filter, the view switch, the tasks.
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         top.add_css_class("bp-games-header")
+        # Up and Down between the bar, the header, the strip and the games
+        # are this page's, not the geometry's: Up from a strip tile under
+        # the tab bar's middle would land on a tab (issue 1534).
+        top.pad_move = self._header_move
         self.header = top
-        self.back_button = Gtk.Button(label=t("big_picture.games.back"))
+        self.back_button = Gtk.Button(label=t("big_picture.games.back_collections"))
         self.back_button.add_css_class("bp-back-link")
         self.back_button.set_valign(Gtk.Align.CENTER)
+        self.back_button.set_visible(False)
         self.back_button.connect("clicked", lambda _b: self.shell.pop())
         top.append(self.back_button)
         self.title_label = Gtk.Label(xalign=0.0)
@@ -110,61 +149,51 @@ class GamesPage(BigPage):
         self.search_label.set_valign(Gtk.Align.CENTER)
         self.search_label.set_visible(False)
         top.append(self.search_label)
-
-        # In a scroller of its own, like the console chips: four chips with
-        # their counts can be wider than the room the title leaves, and a
-        # row that cannot shrink pushes the whole window wider than itself.
-        self.facets_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        for facet in library_facets.FACETS:
-            chip = Chip(t(FACET_KEYS[facet]), on_activate=lambda facet=facet: self.toggle_facet(facet))
-            chip.facet = facet
-            self.facets_box.append(chip)
-            self.facet_chips[facet] = chip
-        self.facets_scroller = bp_scroller(self.facets_box, horizontal=True)
-        self.facets_scroller.set_valign(Gtk.Align.CENTER)
-        self.facets_scroller.set_hexpand(True)
-        self.facets_scroller.set_propagate_natural_width(True)
-        top.append(self.facets_scroller)
-        # Takes the filters' room while ⋯ hides them: the buttons stay right.
-        self.header_spacer = Gtk.Box()
-        self.header_spacer.set_hexpand(True)
-        self.header_spacer.set_visible(False)
-        top.append(self.header_spacer)
-
-        self.banners = TaskBanners(shell, compact=True)
-        self.banners.set_valign(Gtk.Align.CENTER)
-        top.append(self.banners)
-        self.search_button = icon_button("system-search-symbolic", t("hints.search"), self.shell.open_search)
-        self.search_button.set_valign(Gtk.Align.CENTER)
-        top.append(self.search_button)
-        self.filter_button = icon_button("view-more-horizontal-symbolic", t("big_picture.games.filters"),
-                                         self.toggle_filters)
-        self.filter_button.set_valign(Gtk.Align.CENTER)
-        top.append(self.filter_button)
-        left.append(top)
-
-        # The console chips and, at their right, the view switch.
-        chips_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        self.chips_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.chips_scroller = bp_scroller(self.chips_box, horizontal=True)
-        self.chips_scroller.set_hexpand(True)
-        self.chips_scroller.set_valign(Gtk.Align.CENTER)
-        chips_row.append(self.chips_scroller)
+        self.sort_chip = Chip("", on_activate=self.open_sort)
+        self.sort_chip.set_valign(Gtk.Align.CENTER)
+        top.append(self.sort_chip)
+        self.filter_chip = Chip("", on_activate=self.open_filter)
+        self.filter_chip.set_valign(Gtk.Align.CENTER)
+        top.append(self.filter_chip)
+        spacer = Gtk.Box()
+        spacer.set_hexpand(True)
+        top.append(spacer)
         self.segments = Segments(
             [(view_id, icon, t(key)) for view_id, icon, key in VIEWS], self.set_view
         )
-        chips_row.append(self.segments)
-        left.append(chips_row)
+        top.append(self.segments)
+        self.banners = TaskBanners(shell, compact=True)
+        self.banners.set_valign(Gtk.Align.CENTER)
+        top.append(self.banners)
+        left.append(top)
 
+        # The console strip, between the triggers' names.
+        strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        strip.add_css_class("bp-strip")
+        strip.pad_move = self._strip_move
+        self.strip = strip
+        self.prev_glyph = glyph_label()
+        strip.append(self.prev_glyph)
+        self.strip_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.strip_scroller = bp_scroller(self.strip_box, horizontal=True)
+        self.strip_scroller.set_hexpand(True)
+        self.strip_scroller.set_valign(Gtk.Align.CENTER)
+        strip.append(self.strip_scroller)
+        self.next_glyph = glyph_label()
+        strip.append(self.next_glyph)
+        left.append(strip)
+
+        self._focus_retry = 0
         self.content_host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.content_host.set_vexpand(True)
         left.append(self.content_host)
         self.body.append(left)
         self.sync_view()
+        self.sync_sort()
 
     # -- the desktop's content, borrowed ------------------------------------
     def attach_content(self):
-        """Move the window's page stack under the chips."""
+        """Move the window's page stack under the strip."""
         if self._attached:
             return
         win = self.win
@@ -182,33 +211,36 @@ class GamesPage(BigPage):
         self._attached = False
         self.set_facets(frozenset())
 
+    def set_from_collections(self, pushed):
+        """Over the Collections tab (a collection's games) or the Library's root."""
+        self.from_collections = bool(pushed)
+        self.back_button.set_visible(self.from_collections)
+
     # -- the scope -------------------------------------------------------------------
-    def chip_scopes(self):
-        """The console chips, in the sidebar's order: everything but Recently played."""
-        return [scope for scope in self.shell.library_scopes() if scope != RECENT_ID]
+    def strip_scopes(self):
+        """The strip's tiles, in the sidebar's order: All and the consoles."""
+        from openemux.ui.bigpicture.shell import scope_kind
+
+        return [scope for scope in self.shell.library_scopes() if scope_kind(scope) in ("all", "console")]
 
     def sync(self):
-        """Rebuild the chips when the scopes changed; mark the current one; recount."""
+        """Rebuild the strip when the scopes changed; mark the current one; recount."""
         win = self.win
-        ids = self.chip_scopes()
-        if ids != self._chip_ids:
-            child = self.chips_box.get_first_child()
+        ids = self.strip_scopes()
+        if ids != self._strip_ids:
+            child = self.strip_box.get_first_child()
             while child is not None:
                 following = child.get_next_sibling()
-                self.chips_box.remove(child)
+                self.strip_box.remove(child)
                 child = following
-            self.console_chips = {}
+            self.strip_tiles = {}
             for scope_id in ids:
-                chip = Chip(self._chip_label(scope_id),
-                            on_activate=lambda scope_id=scope_id: self.select_scope(scope_id),
-                            icon=self._chip_icon(scope_id))
-                chip.scope_id = scope_id
-                self.chips_box.append(chip)
-                self.console_chips[scope_id] = chip
-            self._chip_ids = ids
-        scope = win.current_console
-        for scope_id, chip in self.console_chips.items():
-            chip.set_current(scope_id == scope)
+                tile = StripTile(scope_id, self._strip_label(scope_id), self._strip_art(scope_id),
+                                 self.select_scope)
+                self.strip_box.append(tile)
+                self.strip_tiles[scope_id] = tile
+            self._strip_ids = ids
+        self._mark_strip(win.current_console)
         self._sync_heading()
         self._facts = None
         self.sync_facets()
@@ -217,35 +249,31 @@ class GamesPage(BigPage):
             # state that changed since must reach the games, not only the counts.
             self.win.apply_library_filters()
         self.sync_search()
+        self.sync_sort()
         self.sync_banners()
 
-    def _chip_label(self, scope_id):
+    def _mark_strip(self, scope):
+        for scope_id, tile in self.strip_tiles.items():
+            tile.set_current(scope_id == scope)
+
+    def _strip_label(self, scope_id):
         from openemux.ui.bigpicture.shell import scope_kind
 
-        t = self.win.t
-        kind = scope_kind(scope_id)
-        if kind == "all":
-            return t("big_picture.games.all")
-        if kind == "console":
-            return short_name(scope_id)
-        return self.win.sidebar.label_for(scope_id)
+        if scope_kind(scope_id) == "all":
+            return self.win.t("big_picture.games.all").upper()
+        return short_name(scope_id)
 
-    def _chip_icon(self, scope_id):
-        """The chip's icon (issue 962): the console's pixel art, as on the shelf.
+    def _strip_art(self, scope_id):
+        """The tile's art: the console's pixel art (issue 962), else its glyph."""
+        from openemux.ui.bigpicture.shell import scope_kind
 
-        All, Favorites and the playlists take their glyphs (the sidebar's); a
-        console with no art, its symbolic icon (the sidebar's fallback).
-        """
-        smart = is_collection_scope(scope_id) and self.win.collection_manager.is_smart(
-            collection_slug(scope_id)
-        )
-        icon_name = scope_icon_name(scope_id, smart=smart)
-        if icon_name is None:
+        if scope_kind(scope_id) == "all":
+            image = Gtk.Image.new_from_icon_name("view-grid-symbolic")
+        else:
             textures = console_art_textures(scope_id)
             if textures:
                 return PixelIcon(textures)
-            icon_name = get_icon_name(scope_id)
-        image = Gtk.Image.new_from_icon_name(icon_name)
+            image = Gtk.Image.new_from_icon_name(get_icon_name(scope_id))
         image.add_css_class("bp-chip-glyph")
         return image
 
@@ -267,19 +295,19 @@ class GamesPage(BigPage):
         self.set_title(title)
 
     def on_scope_changed(self, scope_id):
-        """The window moved to another scope: the chips and the heading follow."""
-        for chip_scope, chip in self.console_chips.items():
-            chip.set_current(chip_scope == scope_id)
-        chip = self.console_chips.get(scope_id)
-        if chip is not None:
-            GLib.idle_add(once(self._scroll_chip_into_view, chip))
+        """The window moved to another scope: the strip and the heading follow."""
+        self._mark_strip(scope_id)
+        tile = self.strip_tiles.get(scope_id)
+        if tile is not None:
+            GLib.idle_add(once(self._scroll_tile_into_view, tile))
         self._sync_heading()
         self._facts = None
         self.sync_facets()
+        self.sync_sort()
 
-    def _scroll_chip_into_view(self, chip):
-        adjustment = self.chips_scroller.get_hadjustment()
-        allocation = chip.get_allocation()
+    def _scroll_tile_into_view(self, tile):
+        adjustment = self.strip_scroller.get_hadjustment()
+        allocation = tile.get_allocation()
         if allocation.width <= 0:
             return
         page = adjustment.get_page_size()
@@ -292,14 +320,20 @@ class GamesPage(BigPage):
             win.sidebar.select(scope_id)
         return True
 
-    def step_section(self, delta):
-        """LB and RB: the chip before or after the current one, the focus kept."""
-        ids = self.chip_scopes()
+    def step_strip(self, delta):
+        """LT and RT: the console before or after the current one, wrapping, the focus kept.
+
+        Off the strip (a collection's games), the first console forward or
+        the last one back.
+        """
+        ids = self.strip_scopes()
         if not ids:
             return False
         win = self.win
-        index = ids.index(win.current_console) if win.current_console in ids else 0
-        target = ids[(index + delta) % len(ids)]
+        if win.current_console in ids:
+            target = ids[(ids.index(win.current_console) + delta) % len(ids)]
+        else:
+            target = ids[0] if delta > 0 else ids[-1]
         if target == win.current_console:
             return False
         focus = win.get_focus()
@@ -308,6 +342,77 @@ class GamesPage(BigPage):
         if in_grid:
             GLib.idle_add(once(self.win.navigation._cmd_focus_grid))
         return True
+
+    def _header_move(self, direction, _focus):
+        """Up from the header: the tab bar. Down: the strip."""
+        if direction == "up":
+            return self.shell.focus_tabs()
+        if direction == "down":
+            return self.focus_above_grid()
+        return False
+
+    def _strip_move(self, direction, _focus):
+        """Up from the strip: the Sort chip. Down: the games."""
+        if direction == "up":
+            return self.sort_chip.grab_focus()
+        if direction == "down":
+            self._focus_games()
+            return True  # no games: the focus stays on the strip
+        return False
+
+    #: How often, and how many times, the games are asked again for the focus
+    #: while their cards are still being built (issue 1534).
+    FOCUS_RETRY_MS = 50
+    FOCUS_RETRIES = 20
+
+    def _focus_games(self):
+        grid = self.win.pages.grid_for(self.win.current_console)
+        if grid is not None and grid.count() > 0:
+            self.win.navigation._cmd_focus_grid()
+            if not self._games_have_focus():
+                self._retry_games_focus()
+            return True
+        return False
+
+    def _games_have_focus(self):
+        focus = self.win.get_focus()
+        return focus is not None and focus.is_ancestor(self.content_host)
+
+    def _retry_games_focus(self):
+        """Ask the games again until a card takes the focus.
+
+        A virtualized grid has no card to focus until it is laid out, and
+        the tab just switched to has not been yet: the grid's one retry
+        missed, and the navigation view left the focus on the page's first
+        control, the Sort chip. The retries stop as soon as the focus moves
+        anywhere else, so they never take it back from the player.
+        """
+        if self._focus_retry:
+            return
+        held = self.win.get_focus()
+        attempts = [0]
+
+        def retry():
+            attempts[0] += 1
+            if (self.win.get_focus() is not held or not self.shell.active
+                    or self.shell.visible_page() is not self):
+                self._focus_retry = 0
+                return GLib.SOURCE_REMOVE
+            self.win.navigation._cmd_focus_grid()
+            if self._games_have_focus() or attempts[0] >= self.FOCUS_RETRIES:
+                self._focus_retry = 0
+                return GLib.SOURCE_REMOVE
+            return GLib.SOURCE_CONTINUE
+
+        self._focus_retry = GLib.timeout_add(self.FOCUS_RETRY_MS, retry)
+
+    def set_glyphs(self, pair):
+        """The triggers' names at either end of the strip."""
+        from openemux.ui.bigpicture.tab_bar import shoulder_glyphs
+
+        left, right = shoulder_glyphs(pair)
+        self.prev_glyph.set_label(left)
+        self.next_glyph.set_label(right)
 
     # -- the filter chips -------------------------------------------------------------
     def _scope_roms(self):
@@ -353,19 +458,36 @@ class GamesPage(BigPage):
             return None
         return achievements.has_achievements
 
-    def sync_facets(self):
-        """The chips' counts and marks, for the scope on screen."""
-        t = self.win.t
+    def shown_facets(self):
+        """The facets the Filter chooser offers: achievements only while they are on."""
         shows_achievements = self._has_achievements() is not None
-        if not shows_achievements and library_facets.HAS_ACHIEVEMENTS in self.active_facets:
-            # A hidden chip must not keep filtering: nobody could turn it off.
+        return [
+            facet for facet in library_facets.FACETS
+            if facet != library_facets.HAS_ACHIEVEMENTS or shows_achievements
+        ]
+
+    def facet_counts(self):
+        return library_facets.facet_counts(self._scope_roms(), self.facts())
+
+    def sync_facets(self):
+        """The Filter chip's label, for the scope on screen."""
+        if self._has_achievements() is None and library_facets.HAS_ACHIEVEMENTS in self.active_facets:
+            # A facet the chooser no longer offers must not keep filtering:
+            # nobody could turn it off.
             self.set_facets(self.active_facets - {library_facets.HAS_ACHIEVEMENTS})
-        counts = library_facets.facet_counts(self._scope_roms(), self.facts())
-        for facet, chip in self.facet_chips.items():
-            chip.set_label(t("big_picture.facet.count", name=t(FACET_KEYS[facet]), count=counts[facet]))
-            chip.set_on(facet in self.active_facets)
-            if facet == library_facets.HAS_ACHIEVEMENTS:
-                chip.set_visible(shows_achievements)
+        self.sync_filter_chip()
+
+    def sync_filter_chip(self):
+        t = self.win.t
+        active = [facet for facet in library_facets.FACETS if facet in self.active_facets]
+        if not active:
+            label = t("big_picture.games.filter", name=t("big_picture.games.all"))
+        elif len(active) == 1:
+            label = t("big_picture.games.filter", name=t(FACET_KEYS[active[0]]))
+        else:
+            label = t("big_picture.games.filter_count", count=len(active))
+        self.filter_chip.set_label(label)
+        self.filter_chip.set_on(bool(active))
 
     def toggle_facet(self, facet):
         self.set_facets(library_facets.toggle(self.active_facets, facet))
@@ -376,14 +498,13 @@ class GamesPage(BigPage):
             return False
         self.active_facets = active
         self._facet_serial += 1
-        for facet, chip in self.facet_chips.items():
-            chip.set_on(facet in active)
+        self.sync_filter_chip()
         if self._attached:
             self.win.apply_library_filters()
         return True
 
     def facet_filter(self):
-        """``(key, predicate)`` for the grid, or None with no chip on."""
+        """``(key, predicate)`` for the grid, or None with no facet on."""
         if not self.active_facets:
             return None
         active = self.active_facets
@@ -391,11 +512,65 @@ class GamesPage(BigPage):
         key = (self.win.current_console, active, self._facet_serial, id(facts))
         return (key, lambda rom: library_facets.matches(rom, active, facts))
 
-    def toggle_filters(self):
-        """The filter button: the chips row in and out (the filters stay on)."""
-        shown = not self.facets_scroller.get_visible()
-        self.facets_scroller.set_visible(shown)
-        self.header_spacer.set_visible(not shown)
+    def open_filter(self):
+        """The Filter chip: every facet with its count, any number of them on; All clears."""
+        t = self.win.t
+        title = t("big_picture.games.filter_title")
+        self.shell.open_chooser(
+            title, self._filter_options(), None, self._pick_filter,
+            crumbs=[self.title_label.get_label(), title], multi=True, is_on=self._filter_is_on,
+        )
+        return True
+
+    def _filter_options(self):
+        t = self.win.t
+        counts = self.facet_counts()
+        options = [{"id": FILTER_ALL, "label": t("big_picture.games.all")}]
+        for facet in self.shown_facets():
+            options.append({
+                "id": facet,
+                "label": t("big_picture.facet.count", name=t(FACET_KEYS[facet]), count=counts[facet]),
+            })
+        return options
+
+    def _filter_is_on(self, option_id):
+        if option_id == FILTER_ALL:
+            return not self.active_facets
+        return option_id in self.active_facets
+
+    def _pick_filter(self, option_id):
+        if option_id == FILTER_ALL:
+            self.set_facets(frozenset())
+        else:
+            self.toggle_facet(option_id)
+
+    # -- the order ----------------------------------------------------------------------
+    def sort_order(self):
+        return self.win._sort_order
+
+    def sync_sort(self):
+        win = self.win
+        self.sort_chip.set_label(
+            win.t("big_picture.games.sort", name=win.metadata.sort_label(self.sort_order()))
+        )
+
+    def open_sort(self):
+        """The Sort chip: the desktop's orders for the page on screen (``_sort_orders_for_scope``)."""
+        win = self.win
+        title = win.t("big_picture.games.sort_title")
+        options = [{"id": order, "label": win.metadata.sort_label(order)} for order in win._sort_orders_for_scope()]
+        self.shell.open_chooser(
+            title, options, self.sort_order(), self._pick_sort,
+            crumbs=[self.title_label.get_label(), title],
+        )
+        return True
+
+    def _pick_sort(self, order):
+        # Through the action, so the desktop's Sort menu checks the same order.
+        self.win.activate_action("win.sort-order", GLib.Variant("s", order))
+        self.sync_sort()
+        self._facts = None
+        self.sync_facets()
 
     # -- search --------------------------------------------------------------------------
     def sync_search(self):
@@ -449,42 +624,60 @@ class GamesPage(BigPage):
         self.banners.sync()
 
     def focus_above_grid(self):
-        """Up from the games' top row: the view switch, the nearest control above.
+        """Up from the games' top row: the strip's current tile, the nearest control above.
 
         A grid view keeps the focus on its own top row, so without this the
-        chips, the switch and the search above the games were out of the
-        D-pad's reach (issue 957, QA round 1).
+        strip and the header above the games were out of the D-pad's reach
+        (issue 957, QA round 1). Up from the strip reaches the header, and Up
+        from the header the tab bar.
         """
-        return self.segments.focus_current()
+        tile = self.strip_tiles.get(self.win.current_console)
+        if tile is None:
+            tile = next(iter(self.strip_tiles.values()), None)
+        if tile is not None:
+            return tile.grab_focus()
+        return self.sort_chip.grab_focus()
+
+    def focus_header(self):
+        """Menu (Start) on the games: the Sort chip, Filter beside it."""
+        return self.sort_chip.grab_focus()
 
     def focus_default(self):
-        grid = self.win.pages.grid_for(self.win.current_console)
-        if grid is not None and grid.count() > 0:
-            self.win.navigation._cmd_focus_grid()
+        if self._focus_games():
             return True
-        chip = self.console_chips.get(self.win.current_console)
-        if chip is not None:
-            return chip.grab_focus()
-        return self.back_button.grab_focus()
+        tile = self.strip_tiles.get(self.win.current_console)
+        if tile is not None:
+            return tile.grab_focus()
+        return self.sort_chip.grab_focus()
+
+    def _back_hint(self, t):
+        return t("big_picture.hints.collections" if self.from_collections else "big_picture.hints.home")
 
     def hints(self, g, t):
         return [
             (g["confirm"], t("big_picture.hints.open")),
-            (g["back"], t("big_picture.hints.shelf")),
-            (g["consoles"], t("big_picture.hints.console")),
+            (g["back"], self._back_hint(t)),
+            (g["triggers"], t("big_picture.hints.console")),
+            (g["consoles"], t("big_picture.hints.tabs")),
             (g["search"], t("hints.search")),
         ]
 
     def grid_hints(self, g, t):
-        """The grid's, Android's: Details, Favorite, Options, Console, Select, Shelf."""
-        return [
+        """The grid's: Details, Favorite, Options, Console, Sort / filter, Select, Back.
+
+        The keyboard has no key standing in for Menu's Sort / filter (its
+        Menu key is multi-select, with no hold on Enter): Up reaches the chips.
+        """
+        pairs = [
             (g["confirm"], t("big_picture.hints.details")),
             (g["context"], t("hints.favorite")),
             (g["favorite"], t("big_picture.hints.options")),
-            (g["consoles"], t("big_picture.hints.console")),
+            (g["triggers"], t("big_picture.hints.console")),
+            (g["sort"], t("big_picture.hints.sort_filter")),
             (g["select"], t("big_picture.hints.select")),
-            (g["back"], t("big_picture.hints.shelf")),
+            (g["back"], self._back_hint(t)),
         ]
+        return [pair for pair in pairs if pair[0]]
 
 
-__all__ = ["GamesPage", "VIEWS", "FACET_KEYS", "ALL_CONSOLES_ID", "FAVORITES_ID"]
+__all__ = ["GamesPage", "StripTile", "VIEWS", "FACET_KEYS", "FILTER_ALL", "ALL_CONSOLES_ID", "FAVORITES_ID"]

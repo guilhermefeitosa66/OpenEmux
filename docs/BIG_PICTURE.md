@@ -22,7 +22,7 @@ them.
 |---|---|
 | F11 | F11 |
 | The pad's Guide/Home/PS button | The same button |
-| The header-bar button (a screen icon, next to Search) | "Back to desktop", last on the rail |
+| The header-bar button (a screen icon, next to Search) | "Back to desktop", the screen icon at the tab bar's right end |
 | Main menu › Big Picture | |
 | `openemux --big-picture` | |
 | Settings › System › "Start in Big Picture" | |
@@ -38,7 +38,7 @@ the accelerator is gone; the shortcuts window still lists F11.
 The desktop layout is never torn down. The window holds both layouts in a
 stack; entering the mode moves the window's page stack (the grids, the
 grouped pages, the empty states, the search's "no match" page) under the
-games page's chips and gives it back on the way out, so leaving lands on exactly
+games page's console strip and gives it back on the way out, so leaving lands on exactly
 the desktop that was there, on the same page. Settings changed in either
 layout are the same config.
 
@@ -50,24 +50,27 @@ The pad means the same thing on every page:
 |---|---|---|
 | D-pad, left stick | Move the focus | Move between cards; Up/Down cross console groups on All |
 | A | Open / confirm / change | Open the game's detail card; hold for selection mode |
-| B | Back one level; on a tab's first page, back to the Library; never leaves the mode | Back to the Shelf (from the card, back to the grid) |
-| X | The page's secondary action | Favorite |
-| Y | The page's other action (Order on the Shelf, the options on the card) | The game's options |
-| LB / RB | The tabs, from a tab's first page; the games beside one on the detail card | The console chips |
-| LT / RT | Shift on the text keyboard; range in selection mode | Range selection |
+| B | Back one level; on a tab's first page, back to Home; never leaves the mode | Back to Home (to Collections from a collection's games; from the card, back to the grid) |
+| X | The page's secondary action (the star on a Home game) | Favorite |
+| Y | The page's other action (Details on a Home game, Order on a Home console card, the options on the card) | The game's options |
+| LB / RB | The tabs, from any page; the games beside one on the detail card, the sections of Settings and Statistics | The tabs |
+| LT / RT, pressed | The Library's console strip, before or after, from anywhere on the games page; Shift on the text keyboard | The console before or after, the focus kept on the games |
+| LT / RT, held | Range in selection mode | Range selection |
 | View (Select / Share / −) | Search: the on-screen keyboard | |
-| Menu (Start / Options / +) | Search (Done on the keyboard) | Multi-select |
+| Menu (Start / Options / +) | Search (Done on the keyboard) | The Sort chip, Filter beside it |
 | Guide / Home / PS | Leave Big Picture; during a game, the pause menu | |
 
-With a keyboard: arrows, Enter, Escape as B, Tab and Shift+Tab as the
-shoulders, Ctrl+D as X, Alt+Enter as Y, Ctrl+F as View, Menu as Menu, F11
-as Guide. Escape, like B, never leaves the mode. The hint bar, centered as
+Multi-select is holding A on a game (issue 1534 gave Menu to Sort and
+Filter). With a keyboard: arrows, Enter, Escape as B, Tab and Shift+Tab as
+the shoulders, Page Up and Page Down as the triggers' press, Ctrl+D as X,
+Alt+Enter as Y, Ctrl+F as View, Menu for multi-select (a key has no hold),
+F11 as Guide; Up from the games reaches Sort and Filter. Escape, like B, never leaves the mode. The hint bar, centered as
 on Android, always shows what the buttons do, with the letters of the pad
 in hand (Xbox, PlayStation, Nintendo or generic, or the keys when a
 keyboard is driving); the confirm key is drawn filled in the accent.
 
-The contexts the navigator tells apart (`ui/navigation.py`): the Shelf,
-the games page, the detail card, the tab rail, a page of rows, the
+The contexts the navigator tells apart (`ui/navigation.py`): Home,
+the games page, the detail card, the tab bar, a page of rows, the
 on-screen keyboard, the grid and its multi-select, the file browser and the
 pause menu, plus the desktop's own dialog and popover contexts. Dialogs
 that remain dialogs (share nearby, the welcome tour, the import's "which
@@ -76,23 +79,34 @@ the theme.
 
 ## The pages
 
-- **The rail**: the app's logo, then Library, Recent, Import and Settings,
-  the tab on screen on an accent pill; last, "Back to desktop", drawn like a
-  tab but an action: A leaves the mode, LB and RB skip it (issue 978).
-- **Shelf** (the Library tab's first page): "Shelf", "N consoles · M
-  games", a "Search all consoles" field and "Import ROMs"; the task banners
-  (a running task with its progress, a newer release); then the cards three
-  to a row: All games, Favorites, the playlists, and one card per console
-  in the console's own color (`core/big_picture_shelf.py`, copied from
-  Android's `Console.kt`) with its art, short code, name and count.
-- **The games** of a scope, across the whole width (issue 1527): one
-  header row with the back link, the title and count, the filter chips with
-  counts (`core/library_facets.py`), the running task, a newer release and
-  the cores offer as chips, search and the filter toggle; then the console
-  chips (LB/RB) with the Cartridges / Covers / List switch at their right
-  (Big Picture's own view, the desktop's untouched); then the window's own
-  page for the scope, borrowed, its cards never so tall that fewer than two
-  rows show. A game's details open as a card over it.
+- **The tab bar** (issue 1534, the first part of the redesign in issue
+  1528): across the top of every page, the app's logo, the shoulders' names
+  and five tabs (Home, Library, Collections, Import, Settings), the tab on
+  screen on an accent pill; at the right, Search and "Back to desktop" as
+  round buttons, actions rather than tabs, which LB and RB never land on
+  (issue 978). Up from a page's top row reaches the tab on screen; Down
+  comes back.
+- **Home** (the first page): the task banners; "Jump back in", the eight
+  games played last as wide tiles (the newest state's screenshot, else the
+  cover, with when and how long), A continuing the game as Play does, X its
+  star, Y its details, and "See all" for the recent list; then "Consoles",
+  tall cards for All games and every console with games, in the console's
+  own color (`core/big_picture_shelf.py`, copied from Android's
+  `Console.kt`), A opening the Library on it. An empty library shows the
+  empty state with "Import ROMs".
+- **Collections**: Favorites, the Trophy Case, Hidden and every playlist
+  as cards three to a row; A opens the collection's games over the tab with
+  a "‹ Collections" link back.
+- **The Library**: the games of All games or a console, across the whole
+  width: one header row (issue 1527) with the title and count, the Sort
+  and Filter chips (Sort offers the desktop's orders; Filter any number of
+  `core/library_facets.py` facets with their counts), the Cartridges /
+  Covers / List switch (Big Picture's own view, the desktop's untouched)
+  and the running task, a newer release and the cores offer as chips; then
+  the console strip, walked by LT and RT; then the window's own page for the
+  scope, borrowed, its cards never so tall that fewer than two rows show.
+  It opens on the console it last showed while the mode is on. A game's
+  details open as a card over it.
 - **The detail card** (`ui/bigpicture/details.py`, issue 1535): A on a
   game opens a card over a still, dimmed image of the page it came from,
   with a stripe of the console's colour along its top. On the left the art
@@ -106,7 +120,8 @@ the theme.
   Hide. B closes it on the same game in the grid, X is favorite, Y the
   options, LB/RB the previous / next game inside the card. It is still a
   page of the stack, so every chooser it opens works as on any page.
-- **Recent**: the last 12 games played, with their last state's screenshot.
+- **Recent** ("See all" on Home): the last 12 games played, with their last
+  state's screenshot, and the Statistics row.
 - **Import**: Choose files, Choose a whole folder (both open the pad file
   browser: folders first, A enters or marks, X marks, Y imports, B goes up),
   Receive games, and every console's accepted formats.

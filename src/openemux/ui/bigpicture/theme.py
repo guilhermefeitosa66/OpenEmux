@@ -94,19 +94,35 @@ SIZES = {
     "state_tile": 150,
     # The tasks pages' side panel (the progress mirror, the providers).
     "side": 560,
-    # The Android layout (issue 957), at 1080p: the 720p captures times 1.5.
-    # The rail is about half its first width (issue 975): it only shows
-    # four tabs, and the games need the room more.
-    "rail_width": 96,
-    "rail_icon": 26,
-    "rail_label": 15,
-    "rail_pill": 60,
+    # The tab bar across the top (issue 1534, direction B of issue 1528).
+    "topbar_h": 64,
+    "topbar_gap": 14,
+    "tab_h": 52,
+    "tab_pad": 26,
+    "tab_label": 24,
+    "glyph_h": 36,
+    "glyph_font": 18,
+    "topbar_button": 60,
     "logo": 48,
     # The pause menu's side sheet (issue 1536): a third of a 1080p screen,
     # the game's thumbnail, its title and the gesture note at the top left.
     "pause_sheet_w": 600,
     "pause_thumb": 96,
     "pause_title": 30,
+    # Home's "Jump back in" tiles and its console carousel (issue 1534).
+    "resume_w": 400,
+    "resume_h": 250,
+    "resume_title": 24,
+    "resume_caption": 18,
+    "resume_badge": 56,
+    "home_title": 30,
+    "console_card_w": 250,
+    "console_card_h": 300,
+    "console_art": 120,
+    # The Library's console strip: a tile per console, its art over its code.
+    "strip_tile_w": 96,
+    "strip_tile_h": 84,
+    "strip_label": 16,
     "page_title": 58,
     "page_subtitle": 22,
     "section_title": 26,
@@ -123,7 +139,6 @@ SIZES = {
     "shelf_name": 28,
     "shelf_count": 19,
     "search_h": 70,
-    "search_w": 510,
     "chip": 22,
     "chip_h": 56,
     # The console chips' icon (issue 962): at 1080p the 16-px pixel art at 2x,
@@ -180,8 +195,6 @@ SIZES.update({
     "play_gap": icon_for(SIZES["button"] + 2, ICON_GAP_RATIO),
     "pill_icon": icon_for(SIZES["row_subtitle"] + 2, ICON_RATIO_BUTTON),
     "pill_gap": icon_for(SIZES["row_subtitle"] + 2, ICON_GAP_RATIO),
-    "search_icon": icon_for(SIZES["page_subtitle"], ICON_RATIO_BUTTON),
-    "search_gap": icon_for(SIZES["page_subtitle"], ICON_GAP_RATIO),
     "row_icon": icon_for(SIZES["row_title"], ICON_RATIO_ROW),
     "row_gap": icon_for(SIZES["row_title"], ROW_GAP_RATIO),
     "row_trailing_icon": icon_for(SIZES["row_title"], ICON_RATIO_TRAILING),
@@ -581,6 +594,11 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 .big-picture .bp-safe {{
     padding: {s('safe_y')}px {s('safe_x') // 2}px 0 {s('safe_x') // 2}px;
 }}
+/* Under the tab bar (issue 1534) a page starts closer to the top: the bar
+   already keeps the safe distance from the screen's edge. */
+.big-picture .bp-content .bp-safe {{
+    padding-top: {s('gap') * 2}px;
+}}
 .big-picture .bp-title {{
     font-size: {s('title')}px;
     font-weight: 700;
@@ -635,38 +653,48 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     border: none;
 }}
 
-/* The navigation rail on the left (Android's). */
-.big-picture .bp-rail {{
-    min-width: {s('rail_width')}px;
-    background-color: {p['bg']};
-    border-right: 1px solid {p['divider']};
-    padding: {s('safe_y')}px {s('gap') // 2}px;
+/* The tab bar across the top (issue 1534). */
+.big-picture .bp-topbar {{
+    min-height: {s('topbar_h')}px;
+    padding: {s('safe_y') * 3 // 4}px {s('safe_x') // 2}px 0 {s('safe_x') // 2}px;
+    border-spacing: {s('topbar_gap')}px;
 }}
-.big-picture .bp-rail-logo {{
+.big-picture .bp-topbar-logo {{
     min-width: {s('logo')}px;
     min-height: {s('logo')}px;
     -gtk-icon-size: {s('logo')}px;
-    margin-bottom: {s('gap') * 2}px;
+    margin-right: {s('gap')}px;
+}}
+.big-picture .bp-glyph {{
+    min-width: {s('glyph_h')}px;
+    min-height: {s('glyph_h')}px;
+    padding: 0 {s('gap') * 5 // 8}px;
+    border-radius: 999px;
+    background-color: {p['surface2']};
+    color: {p['text']};
+    font-size: {s('glyph_font')}px;
+    font-weight: 700;
 }}
 .big-picture .bp-tab {{
     background: none;
     border: none;
     box-shadow: none;
     color: {p['muted']};
-    padding: {s('gap') // 4}px {s('gap') // 4}px;
-    border-radius: {s('radius')}px;
-}}
-.big-picture .bp-tab .bp-tab-pill {{
-    min-width: {s('rail_pill')}px;
-    min-height: {s('rail_icon') + s('gap')}px;
+    padding: 0;
     border-radius: 999px;
 }}
-.big-picture .bp-tab image {{
-    -gtk-icon-size: {s('rail_icon')}px;
+.big-picture .bp-tab .bp-tab-pill {{
+    min-height: {s('tab_h')}px;
+    padding: 0 {s('tab_pad')}px;
+    border-radius: 999px;
 }}
 .big-picture .bp-tab .bp-tab-label {{
-    font-size: {s('rail_label')}px;
+    font-size: {s('tab_label')}px;
     font-weight: 500;
+}}
+.big-picture .bp-topbar .bp-icon-button {{
+    min-width: {s('topbar_button')}px;
+    min-height: {s('topbar_button')}px;
 }}
 .big-picture .bp-tab.bp-current {{
     color: {p['text']};
@@ -848,17 +876,98 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 {shelf_rules()}
 {stripe_rules()}
 
-/* The search field and the accent buttons. */
-.big-picture .bp-search {{
-    min-height: {s('search_h')}px;
-    min-width: {s('search_w')}px;
-    border-radius: 999px;
+/* Home's console carousel: the same cards, stood up (issue 1534). */
+.big-picture .bp-shelf-card.bp-vertical {{
+    min-width: {s('console_card_w') - 2 * s('gap')}px;
+    min-height: {s('console_card_h') - 2 * s('gap')}px;
+    padding: {s('gap')}px;
+}}
+.big-picture .bp-shelf-card.bp-vertical > box {{
+    border-spacing: {s('gap') // 2}px;
+}}
+.big-picture .bp-shelf-card.bp-vertical .bp-shelf-art {{
+    min-width: {s('console_art')}px;
+    min-height: {s('console_art')}px;
+}}
+.big-picture .bp-shelf-card.bp-vertical .bp-shelf-art image {{
+    -gtk-icon-size: {s('console_art') * 3 // 5}px;
+}}
+
+/* Home's "Jump back in" tiles: the game's picture, its name over a shade. */
+.big-picture .bp-resume-tile {{
+    min-width: {s('resume_w')}px;
+    min-height: {s('resume_h')}px;
+    padding: 0;
+    border-radius: {s('radius')}px;
     background-color: {p['surface']};
     border: none;
-    color: {p['muted']};
-    font-size: {s('page_subtitle')}px;
-    padding: 0 {s('gap') * 2}px;
+    box-shadow: none;
 }}
+.big-picture .bp-resume-tile > overlay,
+.big-picture .bp-resume-picture {{
+    border-radius: {s('radius')}px;
+}}
+.big-picture .bp-resume-shade {{
+    border-radius: {s('radius')}px;
+    background-image: linear-gradient(to top, rgba(10, 10, 14, 0.92), rgba(10, 10, 14, 0) 60%);
+}}
+.big-picture .bp-resume-text {{
+    padding: 0 {s('gap') + 6}px {s('gap') + 2}px {s('gap') + 6}px;
+}}
+.big-picture .bp-resume-title {{
+    font-size: {s('resume_title')}px;
+    font-weight: 700;
+    color: #ffffff;
+}}
+.big-picture .bp-resume-caption {{
+    font-size: {s('resume_caption')}px;
+    color: rgba(255, 255, 255, 0.72);
+}}
+.big-picture .bp-resume-badge {{
+    min-width: {s('resume_badge')}px;
+    min-height: {s('resume_badge')}px;
+    margin: {s('gap') + 2}px;
+    border-radius: 999px;
+    background-color: {p['accent']};
+    color: {p['on_accent']};
+    -gtk-icon-size: {s('resume_badge') * 26 // 56}px;
+    opacity: 0;
+}}
+.big-picture .bp-resume-tile:focus .bp-resume-badge {{
+    opacity: 1;
+}}
+.big-picture .bp-see-all {{
+    min-width: {s('resume_h')}px;
+    color: {p['text']};
+    font-size: {s('button')}px;
+    font-weight: 600;
+}}
+
+/* The Library's console strip: a tile per console, between the triggers. */
+.big-picture .bp-strip-tile {{
+    min-width: {s('strip_tile_w')}px;
+    min-height: {s('strip_tile_h')}px;
+    padding: {s('gap') // 4}px {s('gap') // 2}px;
+    border-radius: {s('radius_small')}px;
+    background-color: {p['surface']};
+    color: {p['muted']};
+    border: none;
+    box-shadow: none;
+}}
+.big-picture .bp-strip-content {{
+    border-spacing: {s('gap') // 4}px;
+}}
+.big-picture .bp-strip-label {{
+    font-size: {s('strip_label')}px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}}
+.big-picture .bp-strip-tile.bp-current {{
+    background-color: {p['accent_soft']};
+    color: {p['accent_on_soft']};
+}}
+
+/* The search field and the accent buttons. */
 .big-picture .bp-search-field {{
     min-height: {s('search_h')}px;
     border-radius: 999px;
@@ -922,12 +1031,6 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 }}
 .big-picture .bp-pill-button .bp-button-content > image {{
     -gtk-icon-size: {s('pill_icon')}px;
-}}
-.big-picture .bp-search .bp-button-content {{
-    border-spacing: {s('search_gap')}px;
-}}
-.big-picture .bp-search .bp-button-content > image {{
-    -gtk-icon-size: {s('search_icon')}px;
 }}
 .big-picture .bp-row-content {{
     border-spacing: {s('row_gap')}px;
@@ -1541,7 +1644,6 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 .big-picture .bp-section:focus,
 .big-picture .bp-chip:focus,
 .big-picture .bp-segment:focus,
-.big-picture .bp-search:focus,
 .big-picture .bp-plain-button:focus,
 .big-picture .bp-pill-button:focus,
 .big-picture .bp-icon-button:focus,
@@ -1555,6 +1657,15 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     color: {p['on_focus']};
     outline: none;
     box-shadow: none;
+}}
+.big-picture .bp-strip-tile:focus,
+.big-picture .bp-see-all:focus {{
+    background-color: {p['focus_fill']};
+    color: {p['on_focus']};
+    outline: none;
+}}
+.big-picture .bp-strip-tile.bp-current:focus {{
+    background-color: {p['focus_selected']};
 }}
 .big-picture .bp-chip.bp-current:focus,
 .big-picture .bp-chip.bp-on:focus,
@@ -1582,6 +1693,7 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     outline: none;
     box-shadow: none;
 }}
+.big-picture .bp-resume-tile:focus,
 .big-picture .bp-shelf-card:focus {{
     outline: none;
     box-shadow: 0 0 0 {s('focus_mat')}px {p['focus_fill']};

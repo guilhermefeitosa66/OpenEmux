@@ -131,6 +131,10 @@ def require_private_display():
     os.environ.pop("WAYLAND_DISPLAY", None)
     os.environ["GDK_BACKEND"] = "x11"
     os.environ["GSK_RENDERER"] = "cairo"
+    # cairo repaints only what the render nodes say changed, and a glyph can
+    # ink a pixel outside its node: a page switched away leaves such pixels
+    # on the screen the capture reads. A full redraw per frame leaves none.
+    os.environ["GSK_DEBUG"] = "full-redraw"
     os.environ["GTK_A11Y"] = "none"
     os.environ["ADW_DISABLE_PORTAL"] = "1"
     os.environ["GTK_USE_PORTAL"] = "0"

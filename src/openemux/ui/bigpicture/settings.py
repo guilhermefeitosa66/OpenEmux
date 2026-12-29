@@ -4,7 +4,7 @@ Two columns, Android's (issue 957). On the left the BIOS card, then the
 entries under their headings -- Appearance (Theme, Language), Achievements,
 Artwork, one entry per console ("Snes9x · CRT Geom" under it), Share
 nearby, and General (ROM folder, Controllers, Check for updates, System,
-About); LB and RB walk the tabs. The way out is on the rail (issue 978). A opens an
+About); LB and RB walk the tabs. The way out is on the tab bar (issues 978, 1534). A opens an
 entry on the right, "Choose a setting on the left" until one is; B goes
 back to the list. On the right the rows of that entry, every one a
 full-width card the D-pad walks: A flips a switch in place, opens a
@@ -1946,7 +1946,7 @@ class SettingsPage(BigPage):
         self._stale = set(self.sections) | {"input"}
         self._focus_row = None
         self._build_entries()
-        self.shell.rail.retranslate(t)
+        self.shell.tab_bar.retranslate(t)
         if self.current is not None:
             self.show_section(self.current)
         return GLib.SOURCE_REMOVE

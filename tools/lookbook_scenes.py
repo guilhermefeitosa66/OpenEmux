@@ -1302,23 +1302,81 @@ BP = dict(size=BIG_PICTURE, themes=("dark",))
 BP_THEMED = dict(size=BIG_PICTURE, themes=("dark", "nord", "gruvbox-light"))
 
 
-@scene("big-picture/shelf", state="focus", **BP_THEMED)
-def bp_shelf(ctx):
+def _bp_played(ctx):
+    """Three games played at different times, so Home's row is in an order."""
+    _play_log(ctx)
+    ctx.win.play_history.update_many({
+        ctx.game(console)["path"]: {"last_played": time.time() - hours * 3600, "play_count": 1}
+        for console, hours in (("PS", 2), ("SFC", 5), ("GBA", 30))
+    })
+
+
+@scene("big-picture/home", state="focus", settle=1.0, **BP_THEMED)
+def bp_home(ctx):
+    """Home (issue 1534): Jump back in over the consoles, the first game focused."""
+    _bp_played(ctx)
     shell = ctx.big_picture()
-    shell.shelf.cards[0].grab_focus()
+    shell.home.refresh()
+    ctx.pump(0.5)
+    shell.home.focus_default()
     ctx.win.navigation.refresh_hints(force=True)
 
 
-@scene("big-picture/shelf-trophies", state="Trophy Case focus", **BP)
-def bp_shelf_trophies(ctx):
+@scene("big-picture/home-nothing-played", state="card focus", **BP)
+def bp_home_nothing_played(ctx):
+    ctx.patch_object(ctx.win.pages, "recent_entries", return_value=[])
+    shell = ctx.big_picture()
+    shell.home.refresh()
+    shell.home.cards[0].grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/home-empty", state="empty library", **BP)
+def bp_home_empty(ctx):
+    shell = ctx.big_picture()
+    ctx.patch_object(shell, "game_count", return_value=0)
+    shell.home.refresh()
+    shell.home.focus_default()
+    ctx.win.navigation.refresh_hints(force=True)
+    ctx.pump(0.3)
+    ctx.win.queue_draw()  # the sections just hidden leave no trace in the capture
+
+
+def _bp_collections(ctx):
+    _trophies(ctx)
+    win = ctx.win
+    win.playlist_manager.toggle_favorite(ctx.game("SFC", 0))  # no toast in the picture
+    slug = win.collection_manager.create("Couch co-op")
+    win.collection_manager.add(slug, [ctx.game("SFC", 1)["path"], ctx.game("FC", 0)["path"]])
+    win.refresh_library(force=True)
+    ctx.pump(0.3)
+    shell = ctx.big_picture()
+    shell.switch_tab("collections")
+    ctx.pump(0.3)
+    return shell
+
+
+@scene("big-picture/collections", state="Trophy Case focus", **BP)
+def bp_collections(ctx):
     from openemux.ui.scopes import TROPHIES_ID
 
-    _trophies(ctx)
-    shell = ctx.big_picture()
-    shell.shelf.refresh()
-    ctx.pump(0.3)
-    next(card for card in shell.shelf.cards if card.scope_id == TROPHIES_ID).grab_focus()
+    shell = _bp_collections(ctx)
+    page = shell.collections_page()
+    next(card for card in page.cards if card.scope_id == TROPHIES_ID).grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/collections-empty", state="empty", **BP)
+def bp_collections_empty(ctx):
+    shell = ctx.big_picture()
+    shell.switch_tab("collections")
+    page = shell.collections_page()
+    ctx.patch_object(page, "scopes", return_value=[])
+    page.refresh()
+    page.focus_default()
+    ctx.pump(0.3)
+    ctx.win.navigation.refresh_hints(force=True)
+    ctx.win.queue_draw()
 
 
 @scene("big-picture/trophy-case", **BP, settle=1.0)
@@ -1327,59 +1385,74 @@ def bp_trophy_case(ctx):
 
     _trophies(ctx)
     shell = ctx.big_picture()
-    shell.open_library(TROPHIES_ID)
+    shell.switch_tab("collections")
+    shell.open_collection(TROPHIES_ID)
     ctx.pump(0.8)
 
 
-@scene("big-picture/shelf-3ds", state="focus", **BP)
-def bp_shelf_3ds(ctx):
+@scene("big-picture/home-3ds", state="focus", **BP)
+def bp_home_3ds(ctx):
     _add_3ds_games(ctx)
-    shell = ctx.big_picture()
-    card = next(card for card in shell.shelf.cards if card.has_css_class("bp-shelf-n3ds"))
-    card.grab_focus()
-    ctx.win.navigation.refresh_hints(force=True)
+    _focus_console_card(ctx, "bp-shelf-n3ds")
 
 
-@scene("big-picture/shelf-ps2", state="focus", **BP)
-def bp_shelf_ps2(ctx):
+@scene("big-picture/home-ps2", state="focus", **BP)
+def bp_home_ps2(ctx):
     _add_ps2_games(ctx)
-    shell = ctx.big_picture()
-    card = next(card for card in shell.shelf.cards if card.has_css_class("bp-shelf-ps2"))
-    card.grab_focus()
-    ctx.win.navigation.refresh_hints(force=True)
+    _focus_console_card(ctx, "bp-shelf-ps2")
 
 
-@scene("big-picture/shelf-wii", state="focus", **BP)
-def bp_shelf_wii(ctx):
+@scene("big-picture/home-wii", state="focus", **BP)
+def bp_home_wii(ctx):
     _add_wii_games(ctx)
-    _focus_shelf_card(ctx, "bp-shelf-wii")
+    _focus_console_card(ctx, "bp-shelf-wii")
 
 
-@scene("big-picture/shelf-pokemini", state="focus", **BP)
-def bp_shelf_pokemini(ctx):
+@scene("big-picture/home-pokemini", state="focus", **BP)
+def bp_home_pokemini(ctx):
     _add_pokemini_games(ctx)
-    _focus_shelf_card(ctx, "bp-shelf-pokemini")
+    _focus_console_card(ctx, "bp-shelf-pokemini")
 
 
-def _focus_shelf_card(ctx, css_class):
+def _focus_console_card(ctx, css_class):
+    """A console's tall card on Home, focused and scrolled to."""
+    ctx.patch_object(ctx.win.pages, "recent_entries", return_value=[])
     shell = ctx.big_picture()
-    card = next(card for card in shell.shelf.cards if card.has_css_class(css_class))
+    shell.home.refresh()
+    card = next(card for card in shell.home.cards if card.has_css_class(css_class))
     card.grab_focus()
+    ctx.pump(0.3)
     ctx.win.navigation.refresh_hints(force=True)
 
 
 @scene("foundations/focus-fill-big-picture", state="gamepad focus", **BP)
 def bp_focus_fill(ctx):
+    ctx.patch_object(ctx.win.pages, "recent_entries", return_value=[])
     shell = ctx.big_picture()
-    shell.shelf.cards[1].grab_focus()
+    shell.home.refresh()
+    shell.home.cards[1].grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 
 
-@scene("big-picture/rail-desktop", state="focus", **BP)
-def bp_rail(ctx):
+@scene("big-picture/tabs-desktop", state="focus", **BP)
+def bp_tabs_desktop(ctx):
     shell = ctx.big_picture()
-    shell.rail.desktop.grab_focus()
+    shell.tab_bar.desktop_button.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/tabs-gamepad", state="gamepad, tab focus", **BP)
+def bp_tabs_gamepad(ctx):
+    """The bar with a pad in hand: LB and RB beside the tabs (issue 1534)."""
+    shell = ctx.big_picture()
+    shell.switch_tab("library")
+    ctx.pump(0.5)
+    nav = ctx.win.navigation
+    ctx.patch_object(nav, "gamepad_connected", new=True)
+    nav._set_source("gamepad")
+    shell.tab_bar.focus_current()
+    ctx.pump(0.2)
+    nav.refresh_hints(force=True)
 
 
 def _bp_games(ctx, view):
@@ -1409,15 +1482,41 @@ def bp_games_list(ctx):
     _bp_games(ctx, "list")
 
 
-@scene("big-picture/games-chips", state="chip focus", **BP, settle=1.0)
-def bp_games_chips(ctx):
+@scene("big-picture/games-filter", state="two facets on", **BP, settle=1.0)
+def bp_games_filter(ctx):
+    """The Filter chip's chooser (issue 1534): any number of facets, All clears."""
     from openemux.core import library_facets
 
     shell = _bp_games(ctx, "cover")
     games = shell.library
-    games.toggle_facet(library_facets.FAVORITES)
-    games.sync_facets()
-    games.facet_chips[library_facets.FAVORITES].grab_focus()
+    games.set_facets({library_facets.FAVORITES, library_facets.NEVER_PLAYED})
+    games.open_filter()
+    ctx.pump(0.5)
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/games-header", state="Sort focus", **BP, settle=1.0)
+def bp_games_header(ctx):
+    """Menu on the games: the Sort chip, Filter beside it (issue 1534)."""
+    from openemux.core import library_facets
+
+    shell = _bp_games(ctx, "cover")
+    games = shell.library
+    games.set_facets({library_facets.FAVORITES})
+    games.focus_header()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/games-collection", state="from Collections", **BP, settle=1.0)
+def bp_games_collection(ctx):
+    """A collection's games, pushed over Collections with the way back."""
+    shell = _bp_collections(ctx)
+    from openemux.ui.scopes import FAVORITES_ID
+
+    shell.open_collection(FAVORITES_ID)
+    ctx.pump(0.8)
+    shell.library.focus_default()
+    ctx.pump(0.3)
     ctx.win.navigation.refresh_hints(force=True)
 
 
@@ -1641,12 +1740,8 @@ def bp_recent_empty(ctx):
 
 @scene("big-picture/recent", state="focus", settle=0.8, **BP)
 def bp_recent(ctx):
-    _play_log(ctx)
     # Last played in an order that is not by name: the picture shows which one it is.
-    ctx.win.play_history.update_many({
-        ctx.game(console)["path"]: {"last_played": time.time() - hours * 3600, "play_count": 1}
-        for console, hours in (("PS", 2), ("SFC", 5), ("GBA", 30))
-    })
+    _bp_played(ctx)
     ctx.big_picture().open_recent()
 
 
@@ -1739,15 +1834,15 @@ def _bp_task_banner(ctx):
     task = ctx.win.tasks.begin("covers", "Syncing covers", total=278)
     ctx.win.tasks.update(task, current=4)
     shell.sync_status()
-    shell.shelf.cards[0].grab_focus()
+    shell.home.cards[0].grab_focus()
     ctx.cleanups.append(lambda: ctx.win.tasks.finish(task))
 
 
-scene("big-picture/shelf-banner", state="task", **BP)(_bp_task_banner)
+scene("big-picture/home-banner", state="task", **BP)(_bp_task_banner)
 scene("patterns/bp-task-banner", state="task", **BP)(_bp_task_banner)
 
 
-@scene("big-picture/shelf-cores-banner", state="update", **BP)
+@scene("big-picture/home-cores-banner", state="update", **BP)
 def bp_cores_banner(ctx):
     from openemux.core.core_offers import CoreOfferState
 
@@ -1755,7 +1850,7 @@ def bp_cores_banner(ctx):
     outdated = ["snes9x_libretro.so", "genesis_plus_gx_libretro.so", "mgba_libretro.so"]
     _cores_offer(ctx, CoreOfferState(outdated=outdated, outdated_by_console={"SFC": outdated[:1]}))
     shell.sync_status()
-    shell.shelf.cards[0].grab_focus()
+    shell.home.cards[0].grab_focus()
 
 
 class _RunningGame:
@@ -1821,4 +1916,4 @@ def bp_text_150(ctx):
     ctx.win.config_manager.set_big_picture_text_size(150)
     shell = ctx.big_picture()
     shell.apply_scale()
-    shell.shelf.cards[0].grab_focus()
+    shell.home.cards[0].grab_focus()
