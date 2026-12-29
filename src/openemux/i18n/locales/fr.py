@@ -2206,6 +2206,9 @@ TRANSLATIONS = {
     # Console folders (issue 1147).
     'prefs.group.console_folders': 'Dossiers des consoles',
     'prefs.console_folders.description': "Où se trouvent les jeux de chaque console dans le dossier des ROMs. Les dossiers nommés comme dans d'autres frontends sont trouvés tout seuls.",
+    'prefs.console_folders.summary': 'Où se trouvent les jeux de chaque console',
+    'prefs.console_folders.summary_unassigned.one': '1 dossier sans console',
+    'prefs.console_folders.summary_unassigned.many': '{count} dossiers sans console',
     'folders.detected': "Détecté d'après ses fichiers",
     'folders.menu': 'Actions du dossier',
     'folders.rename': 'Renommer le dossier…',

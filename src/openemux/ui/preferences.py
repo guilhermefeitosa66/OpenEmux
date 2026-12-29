@@ -199,6 +199,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._built = set()
         # Built with the System page (issue 1235).
         self.wallpaper_rows = None
+        # The Console Folders list, once the Library page is built.
+        self._console_folders = None
         self._background_source = 0
 
         self._key_controller = Gtk.EventControllerKey()
@@ -333,6 +335,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._commit_achievements_key(closing=True)
         if self.wallpaper_rows is not None:
             self.wallpaper_rows.close()
+        # Its subpage is never destroyed with the dialog (issue 1544).
+        if self._console_folders is not None:
+            self._console_folders.detach()
         self._stop_background_build()
         self._stop_gamepad_reader()
         self._stop_held_reader()
@@ -383,10 +388,22 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         )
         self._import_mode_row.connect("notify::selected", self._on_import_mode_changed)
         folder_group.add(self._import_mode_row)
+        # Where each console's games are, under the ROMs folder (issue 1147):
+        # a long list, so on a subpage of its own reached from a row that
+        # sums it up, like Video's Bezels and Shaders (issue 1544).
+        self._console_folders_row = None
+        self._console_folders = ConsoleFoldersGroup(
+            self, self.win.folder_actions, on_change=self._refresh_console_folders_row
+        )
+        self._console_folders_subpage = self._build_subpage(
+            self.t("prefs.group.console_folders"), [self._console_folders.group]
+        )
+        self._console_folders_row = self._subpage_row(
+            "prefs.group.console_folders", "folder-symbolic", self._console_folders_subpage
+        )
+        self._refresh_console_folders_row()
+        folder_group.add(self._console_folders_row)
         page.add(folder_group)
-        # Where each console's games are, under the ROMs folder (issue 1147).
-        self._console_folders = ConsoleFoldersGroup(self, self.win.folder_actions)
-        page.add(self._console_folders.group)
 
         # What a click on a game does (issue 1072): its details, where Play
         # is, or the game itself. Read at every click.
@@ -442,6 +459,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._provider_reorderer.autoscroll = self._library_autoscroll
         self._game_info_reorderer.autoscroll = self._library_autoscroll
         return page
+
+    def _refresh_console_folders_row(self):
+        # The group's first build runs before the row exists.
+        if self._console_folders_row is not None:
+            self._console_folders_row.set_subtitle(self._console_folders.summary())
 
     def _build_library_layout_rows(self, group):
         """View mode and sort order, into the Library page's Games group."""

@@ -2212,6 +2212,9 @@ TRANSLATIONS = {
     # Console folders (issue 1147).
     'prefs.group.console_folders': 'கன்சோல் கோப்புறைகள்',
     'prefs.console_folders.description': 'ROMs கோப்புறையில் ஒவ்வொரு கன்சோலின் விளையாட்டுகள் உள்ள இடம். பிற ஃபிரன்ட்எண்டுகள் இடும் பெயர்களைக் கொண்ட கோப்புறைகள் தானாகக் கண்டறியப்படும்.',
+    'prefs.console_folders.summary': 'ஒவ்வொரு கன்சோலின் விளையாட்டுகள் உள்ள இடம்',
+    'prefs.console_folders.summary_unassigned.one': '1 கோப்புறைக்குக் கன்சோல் இல்லை',
+    'prefs.console_folders.summary_unassigned.many': '{count} கோப்புறைகளுக்குக் கன்சோல் இல்லை',
     'folders.detected': 'அதன் கோப்புகளிலிருந்து கண்டறியப்பட்டது',
     'folders.menu': 'கோப்புறை செயல்கள்',
     'folders.rename': 'கோப்புறையின் பெயரை மாற்று…',

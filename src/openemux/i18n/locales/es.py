@@ -2206,6 +2206,9 @@ TRANSLATIONS = {
     # Console folders (issue 1147).
     'prefs.group.console_folders': 'Carpetas de las consolas',
     'prefs.console_folders.description': 'Dónde están los juegos de cada consola dentro de la carpeta de ROMs. Las carpetas con los nombres que usan otros frontends se encuentran solas.',
+    'prefs.console_folders.summary': 'Dónde están los juegos de cada consola',
+    'prefs.console_folders.summary_unassigned.one': '1 carpeta sin consola',
+    'prefs.console_folders.summary_unassigned.many': '{count} carpetas sin consola',
     'folders.detected': 'Detectada por sus archivos',
     'folders.menu': 'Acciones de la carpeta',
     'folders.rename': 'Renombrar carpeta…',

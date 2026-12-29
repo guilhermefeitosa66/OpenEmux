@@ -11,7 +11,7 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
-    from gi.repository import Adw, GLib
+    from gi.repository import Adw, GLib, Gtk
 
     from openemux.core import folder_ops, library_layout
     from openemux.ui import console_folders
@@ -346,7 +346,77 @@ class TheGroupTests(_Case):
         self.assertTrue(self.rows(group)[-1].get_sensitive())
         group.group.emit("destroy")
         self.assertNotIn(group.queue_rebuild, self.actions.listeners)
-        group._detach()
+        group.detach()
+
+    def test_every_console_row_leads_with_its_icon(self):
+        # The sidebar's icon on each console row (issue 1544).
+        from openemux.ui.console_icons import ConsolePixelArt
+
+        self.home.console_dir("snes")
+        group, _prefs = self.group()
+        console_rows = self.rows(group)[:-1]
+        self.assertTrue(console_rows)
+        prefixes = {row.get_title(): self._prefix(row) for row in console_rows}
+        for title, prefix in prefixes.items():
+            self.assertIsInstance(prefix, (ConsolePixelArt, Gtk.Image), title)
+        self.assertIsInstance(prefixes["Super Nintendo"], ConsolePixelArt)
+
+    def _prefix(self, row):
+        """The widget in the row's prefix box: the first child of its header."""
+        stack = [row.get_first_child()]
+        while stack:
+            widget = stack.pop()
+            if widget is None:
+                continue
+            if widget.has_css_class("prefixes"):
+                return widget.get_first_child()
+            stack.append(widget.get_first_child())
+            stack.append(widget.get_next_sibling())
+        return None
+
+    def test_the_group_has_the_description_and_no_title(self):
+        group, _prefs = self.group()
+        self.assertEqual(group.group.get_title(), "")
+        self.assertEqual(
+            group.group.get_description(), self.said("prefs.console_folders.description")
+        )
+
+    def test_the_summary_counts_the_unassigned_folders(self):
+        group, _prefs = self.group()
+        base = self.said("prefs.console_folders.summary")
+        self.assertEqual(group.summary(), base)
+        self.home.add_rom("Discs", "a.cue")
+        self.config.refresh_library_layout()
+        group.rebuild()
+        self.assertEqual(
+            group.summary(),
+            f"{base} · {self.said('prefs.console_folders.summary_unassigned.one')}",
+        )
+        self.home.add_rom("Other", "b.cue")
+        self.config.refresh_library_layout()
+        group.rebuild()
+        self.assertEqual(
+            group.summary(),
+            f"{base} · {self.win.t('prefs.console_folders.summary_unassigned.many', count=2)}",
+        )
+        group.detach()
+
+    def test_on_change_runs_after_each_rebuild_and_detach_drops_a_queued_one(self):
+        calls = []
+        prefs = SimpleNamespace(t=self.win.t)
+        group = ConsoleFoldersGroup(prefs, self.actions, on_change=lambda: calls.append(1))
+        self.assertEqual(calls, [1])
+        group.rebuild()
+        self.assertEqual(calls, [1, 1])
+        group.queue_rebuild()
+        self.assertIsNotNone(group._pending)
+        group.detach()
+        self.assertIsNone(group._pending)
+        self.assertNotIn(group.queue_rebuild, self.actions.listeners)
+        context = GLib.MainContext.default()
+        while context.pending():
+            context.iteration(False)
+        self.assertEqual(calls, [1, 1])
 
 
 if __name__ == "__main__":

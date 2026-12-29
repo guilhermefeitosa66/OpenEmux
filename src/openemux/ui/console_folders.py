@@ -27,6 +27,7 @@ from openemux.core.systems import (  # noqa: E402
     get_supported_extensions,
     get_system_display_name,
 )
+from openemux.ui.console_icons import console_icon  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -394,25 +395,49 @@ class ConsoleFolderActions:
 
 
 class ConsoleFoldersGroup:
-    """The "Console folders" group of the Library page."""
+    """The "Console folders" list, on its own subpage of Library (issue 1544).
 
-    def __init__(self, prefs, actions):
+    The subpage's header names it, so the group carries only the
+    description. ``on_change`` runs after every rebuild: the Library page's
+    row that opens the subpage says what it holds (``summary``).
+    """
+
+    def __init__(self, prefs, actions, on_change=None):
         self.prefs = prefs
         self.actions = actions
         self.t = prefs.t
+        self.on_change = on_change
         self.group = Adw.PreferencesGroup(
-            title=self.t("prefs.group.console_folders"),
             description=self.t("prefs.console_folders.description"),
         )
         self._rows = []
         self._pending = None
+        self._unassigned = 0
         actions.listeners.append(self.queue_rebuild)
-        self.group.connect("destroy", lambda _group: self._detach())
+        self.group.connect("destroy", lambda _group: self.detach())
         self.rebuild()
 
-    def _detach(self):
+    def detach(self):
+        """Stop following the folders.
+
+        The subpage is unparented whenever it is not shown, so the group is
+        never destroyed with the dialog: the dialog calls this when it closes.
+        """
         if self.queue_rebuild in self.actions.listeners:
             self.actions.listeners.remove(self.queue_rebuild)
+        if self._pending is not None:
+            GLib.source_remove(self._pending)
+            self._pending = None
+
+    def summary(self):
+        """The subtitle of the row that opens the list."""
+        text = self.t("prefs.console_folders.summary")
+        if self._unassigned == 1:
+            return f"{text} · {self.t('prefs.console_folders.summary_unassigned.one')}"
+        if self._unassigned:
+            many = self.t("prefs.console_folders.summary_unassigned.many", count=self._unassigned)
+            return f"{text} · {many}"
+        return text
 
     def queue_rebuild(self):
         """Rebuild on the next idle turn: never from inside a row's own signal."""
@@ -433,6 +458,7 @@ class ConsoleFoldersGroup:
             self.group.remove(row)
         self._rows = []
         layout = self.actions.config.library_layout()
+        self._unassigned = len(layout.unassigned)
         blocked = self.actions.blocker()
         for console in layout.consoles():
             self._add(self._console_row(console, layout.entries_for(console), blocked))
@@ -448,6 +474,8 @@ class ConsoleFoldersGroup:
         remove_row.connect("activated", lambda _row: self.actions.remove_empty_dialog(self.prefs))
         self._set_blocked(remove_row, blocked)
         self._add(remove_row)
+        if self.on_change is not None:
+            self.on_change()
 
     def _set_blocked(self, widget, blocked):
         widget.set_sensitive(blocked is None)
@@ -460,6 +488,8 @@ class ConsoleFoldersGroup:
             subtitle = f"{subtitle} · {self.t('folders.detected')}"
         row = Adw.ActionRow(title=get_system_display_name(console), subtitle=subtitle)
         row.set_subtitle_selectable(True)
+        # The sidebar's icon, so the long list scans by picture (issue 1544).
+        row.add_prefix(console_icon(console))
         group = Gio.SimpleActionGroup()
 
         def _add_action(name, callback):

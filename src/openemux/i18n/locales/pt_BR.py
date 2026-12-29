@@ -2212,6 +2212,9 @@ TRANSLATIONS = {
     # Console folders (issue 1147).
     'prefs.group.console_folders': 'Pastas dos consoles',
     'prefs.console_folders.description': 'Onde ficam os jogos de cada console dentro da pasta de ROMs. Pastas com os nomes usados por outros frontends são encontradas sozinhas.',
+    'prefs.console_folders.summary': 'Onde ficam os jogos de cada console',
+    'prefs.console_folders.summary_unassigned.one': '1 pasta sem console',
+    'prefs.console_folders.summary_unassigned.many': '{count} pastas sem console',
     'folders.detected': 'Detectada pelos arquivos',
     'folders.menu': 'Ações da pasta',
     'folders.rename': 'Renomear pasta…',

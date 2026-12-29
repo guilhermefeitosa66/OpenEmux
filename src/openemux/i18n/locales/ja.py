@@ -2206,6 +2206,9 @@ TRANSLATIONS = {
     # Console folders (issue 1147).
     'prefs.group.console_folders': '本体ごとのフォルダー',
     'prefs.console_folders.description': 'ROM フォルダー内で各本体のゲームがある場所です。ほかのフロントエンドの名前が付いたフォルダーは自動で見つかります。',
+    'prefs.console_folders.summary': '各本体のゲームがある場所',
+    'prefs.console_folders.summary_unassigned.one': '本体が決まっていないフォルダー：1 個',
+    'prefs.console_folders.summary_unassigned.many': '本体が決まっていないフォルダー：{count} 個',
     'folders.detected': 'ファイルから検出',
     'folders.menu': 'フォルダーの操作',
     'folders.rename': 'フォルダー名を変更…',

@@ -2206,6 +2206,9 @@ TRANSLATIONS = {
     # Console folders (issue 1147).
     'prefs.group.console_folders': '主机文件夹',
     'prefs.console_folders.description': '每台主机的游戏在 ROM 文件夹中的位置。以其他前端的命名方式命名的文件夹会被自动识别。',
+    'prefs.console_folders.summary': '每台主机的游戏所在位置',
+    'prefs.console_folders.summary_unassigned.one': '1 个文件夹没有对应主机',
+    'prefs.console_folders.summary_unassigned.many': '{count} 个文件夹没有对应主机',
     'folders.detected': '根据文件检测',
     'folders.menu': '文件夹操作',
     'folders.rename': '重命名文件夹…',
