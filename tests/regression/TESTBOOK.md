@@ -5937,6 +5937,41 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   (`test_shader_archive_refuses_members_that_escape_the_target`,
   `test_safe_destination_accepts_only_paths_under_the_target`).
 
+### RT-3054 — GameCube, Wii, 3DS, Dreamcast, PSP and PS2 start with no shader
+- **Area:** Shaders
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none (works on a fresh file in the scratch folder).
+- **Steps:** As a QA person: on a fresh config, open "Settings" → "Video" → "Shaders per console"
+  and read the value of "Nintendo GameCube", "Nintendo Wii", "Nintendo 3DS", "Sega Dreamcast", "Sony PSP"
+  and "PlayStation 2";
+  then pick "zfast CRT" for "PlayStation 2" and reopen the page.
+- **Expected:** The six consoles show "Disabled" (they belong to the LCD era, so no CRT mask or dot
+  grid by default); the handhelds (Game Boy, Game Boy Color, Game Boy Advance, Pokémon Mini, DS)
+  still show "Dot" and every other console "Geom CRT". The shader picked for PlayStation 2 is kept,
+  and picking "Disabled" for one of the six stores nothing, since it is the default (issue 1549).
+- **Check:**
+  ```bash
+  SCRATCH="$SCRATCH" PYTHONPATH=src .venv/bin/python - <<'PY'
+  import os
+  from openemux.core.shaders import ShaderConfigStore
+  p = os.environ["SCRATCH"] + "/rt3054.config"
+  if os.path.exists(p):
+      os.remove(p)
+  store = ShaderConfigStore(config_file=p)
+  for c in ("GC", "WII", "N3DS", "DC", "PSP", "PS2"):
+      assert store.get_console_shader(c) == "disabled", c
+  for c in ("GB", "GBC", "GBA", "POKEMINI", "NDS"):
+      assert store.get_console_shader(c) == "dot", c
+  for c in ("FC", "SFC", "MD", "PS", "N64"):
+      assert store.get_console_shader(c) == "geom-crt", c
+  store.set_console_shader("PS2", "zfast-crt")
+  store.set_console_shader("PSP", "disabled")
+  overrides = ShaderConfigStore(config_file=p).load()["console_overrides"]
+  assert overrides == {"PS2": "zfast-crt"}, overrides
+  print("RT-3054 OK")
+  PY
+  ```
+
 ## BIOS
 
 ### RT-090 — The BIOS tab reports per-console status

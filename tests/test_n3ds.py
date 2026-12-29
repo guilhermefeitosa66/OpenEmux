@@ -83,7 +83,8 @@ class TheRulesOfTheConsoleTests(unittest.TestCase):
         self.assertFalse(overlay_bar.keeps_strip("N3DS"))
         self.assertIn("N3DS", REWIND_HEAVY_SYSTEMS)
         self.assertNotIn("N3DS", bezels.BEZEL_CONSOLES)
-        self.assertEqual(shaders.resolve_default_shader_id("N3DS"), shaders.resolve_default_shader_id("NDS"))
+        # Not the DS's dot grid: the 3DS starts with no shader (issue 1549).
+        self.assertEqual(shaders.resolve_default_shader_id("N3DS"), shaders.DISABLED_SHADER_ID)
 
     def test_what_is_off(self):
         self.assertFalse(netplay.console_allowed("N3DS"))
