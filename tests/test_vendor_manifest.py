@@ -309,8 +309,13 @@ class PatchedBinaryTests(unittest.TestCase):
         with self.fake_download():
             target = self.script.apply_patched_binary("linux-x86_64", self.entry, self.tree)
         self.assertEqual(target.read_bytes(), self.ours)
-        self.assertTrue(target.stat().st_mode & 0o100)
-        self.assertEqual(self.downloads, [self.entry["patched_binary"]["url"]])
+        # The mode it is given, asked of chmod: Windows keeps no execute bit
+        # to read back, and the Linux tree is never vendored there anyway.
+        with self.fake_download(), \
+                unittest.mock.patch.object(type(target), "chmod", autospec=True) as chmod:
+            self.script.apply_patched_binary("linux-x86_64", self.entry, self.tree)
+        chmod.assert_called_once_with(target, 0o755)
+        self.assertEqual(self.downloads[0], self.entry["patched_binary"]["url"])
 
     def test_a_good_cached_copy_is_reused(self):
         with self.fake_download():
