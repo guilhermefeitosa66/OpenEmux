@@ -3237,6 +3237,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/table-achievements.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/table-achievements",
+   "state": "achievements",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/table-achievements.webp": {
+   "generator": "gallery",
+   "scene": "desktop/table-achievements",
+   "state": "achievements",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/table-dividers.light.webp": {
    "generator": "gallery",
    "scene": "desktop/table-dividers",
