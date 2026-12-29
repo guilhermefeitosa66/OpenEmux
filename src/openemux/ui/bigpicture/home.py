@@ -125,7 +125,7 @@ class HomePage(BigPage):
         self.played = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         self.played.append(section_title(t("big_picture.home.jump_back_in")))
         self.tiles_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=34)
-        self.tiles_scroller = bp_scroller(self.tiles_box, horizontal=True)
+        self.tiles_scroller = bp_scroller(self.tiles_box, horizontal=True, lift=True)
         self.played.append(self.tiles_scroller)
         self.nothing_played = Gtk.Label(label=t("big_picture.home.nothing_played"), xalign=0.0)
         self.nothing_played.add_css_class("bp-body")

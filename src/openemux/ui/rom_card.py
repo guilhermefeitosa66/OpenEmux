@@ -1938,3 +1938,33 @@ class RomItem(Gtk.Box):
         self._refresh_cover_after_change()
 
 
+class _PinnedWidthLayout(Gtk.BoxLayout):
+    """A box layout whose natural width is its minimum (issue 1534)."""
+
+    def do_measure(self, widget, orientation, for_size):
+        minimum, natural, min_baseline, nat_baseline = Gtk.BoxLayout.do_measure(
+            self, widget, orientation, for_size
+        )
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            natural = minimum
+        return minimum, natural, min_baseline, nat_baseline
+
+
+class FitRomItem(RomItem):
+    """Big Picture's card: as wide as its pinned size, never wider (issue 1534).
+
+    A card is centred in its cell at its natural width, and a picture's
+    natural width is its texture's: a full-resolution cover, or a long
+    title, made a card wider than its cover, so the cover's backdrop and the
+    focus reached into the next game's gap (seen on GBA). The cell's spare
+    width belongs to the gap, so the card's layout reports its minimum --
+    the pinned size -- as its natural width too.
+    """
+
+    def __init__(self, ctx):
+        super().__init__(ctx)
+        old = self.get_layout_manager()
+        layout = _PinnedWidthLayout()
+        layout.set_orientation(old.get_orientation())
+        layout.set_spacing(old.get_spacing())
+        self.set_layout_manager(layout)

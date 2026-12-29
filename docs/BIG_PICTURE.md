@@ -157,8 +157,9 @@ when the window changes size or the setting moves.
 The palette is the Android app's dark one, always, whatever the desktop's
 theme (the style manager is forced dark while the mode is on and given back
 after). The controller focus is issue 951's: the focused item's background
-takes a deeper purple, nothing is drawn around it; art items (a card, a
-cartridge) sit on a plate of that tone.
+takes a deeper purple, nothing is drawn around it. A console card takes the
+accent instead, and a picture (a "Jump back in" tile, a cover, a cartridge)
+lifts: a drop shadow and, with animations on, a slight scale (issue 1534).
 
 ## What stayed out, and why
 

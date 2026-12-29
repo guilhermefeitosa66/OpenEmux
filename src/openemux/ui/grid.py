@@ -72,6 +72,7 @@ from openemux.ui.rom_card import (  # noqa: F401  (re-exported)
     ART_UNRESOLVED,
     CardContext,
     RomEntry,
+    FitRomItem,
     RomItem,
     entry_matches,
     item_for_widget,
@@ -623,10 +624,14 @@ class RomGrid(Gtk.GridView):
         if abs(vadj.get_value() - target) >= 1:
             vadj.set_value(target)
 
+    def _card_class(self):
+        """Big Picture's cards keep their pinned width (issue 1534)."""
+        return FitRomItem if self._fit_width else RomItem
+
     def _probe_card(self):
         """A card like the ones the factory builds, for measuring only."""
         if self._probe is None:
-            self._probe = RomItem(self._card_ctx)
+            self._probe = self._card_class()(self._card_ctx)
             self._probe.set_margin_top(self._card_margin)
             self._probe.set_margin_bottom(self._card_margin)
         return self._probe
@@ -894,7 +899,7 @@ class RomGrid(Gtk.GridView):
     def _on_factory_setup(self, _factory, list_item):
         global _cards_built
         _cards_built += 1
-        card = RomItem(self._card_ctx)
+        card = self._card_class()(self._card_ctx)
         # GtkGridView has no row spacing of its own, so the vertical gap is
         # half of it on each card. The horizontal gap comes from the cell
         # being one gap wider than the card centred in it.

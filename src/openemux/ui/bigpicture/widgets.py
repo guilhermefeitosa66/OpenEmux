@@ -678,17 +678,21 @@ def button(label, on_click=None, suggested=False, destructive=False):
     return widget
 
 
-def bp_scroller(child, horizontal=False):
+def bp_scroller(child, horizontal=False, lift=False):
     """Every Big Picture scroller: ``child`` in one, edge-safe and barless.
 
-    Issue 999. The ``bp-scroller`` class gives the content a gutter of the
-    focus mat inside the clip (``theme.stylesheet``), so the focused item at
-    either end of the row, or at the bottom of a list, is drawn whole; the
+    Issue 999. The ``bp-scroller`` class gives the content a gutter of
+    ``focus_room`` inside the clip (``theme.stylesheet``), so
+    the focused item is drawn whole at either end of a row and at the bottom
+    of a list. ``lift`` marks a row of pictures that lift on focus (issue
+    1534): it gets the room above and below too (``bp-lift-row``). The
     stylesheet also hides every scrollbar in the mode, so the policy here only
     says which way the content may scroll.
     """
     widget = Gtk.ScrolledWindow()
     widget.add_css_class("bp-scroller")
+    if lift:
+        widget.add_css_class("bp-lift-row")
     if horizontal:
         widget.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
         widget.set_propagate_natural_height(True)
@@ -725,7 +729,7 @@ def reveal_whole(widget, room):
     """Scroll ``widget``'s scroller so ``room`` px around it show too (issue 999).
 
     A scroller following the focus brings the item's own edge to its edge,
-    while the focus mat is drawn ``room`` px outside it: in the middle of a
+    while a lifted item and its shadow reach ``room`` px outside it: in the middle of a
     long shelf or grid that cut the mat straight. Returns whether it moved.
     """
     scroller = widget.get_ancestor(Gtk.ScrolledWindow)
