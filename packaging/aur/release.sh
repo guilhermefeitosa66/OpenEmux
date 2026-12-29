@@ -149,11 +149,17 @@ pacman -Syu --noconfirm >/dev/null
 pacman -U --noconfirm "${PKG_PATH[openemux]}"
 verify_installed openemux
 # On x86_64 the source package carries the vendored tree too, with RetroArch
-# 1.22.2 with OpenEmux patches in it (issue 1557), runnable where it was put.
-SOURCE_RETROARCH="$(/opt/openemux/vendors/RetroArch-Linux-x86_64/usr/bin/retroarch --version 2>&1)"
-echo "$SOURCE_RETROARCH"
-grep -q -- '-openemux\.' <<< "$SOURCE_RETROARCH" || {
-  echo "FAIL: the source package's RetroArch is not ours" >&2; exit 1; }
+# 1.22.2 with OpenEmux patches in it (issue 1557). Read, not run: nothing in
+# this image depends on retroarch any more, so libGL and the audio stack it
+# loads from the host may well be missing here (the deb/rpm checks say the
+# same).
+check_our_retroarch() {
+  local ra=/opt/openemux/vendors/RetroArch-Linux-x86_64/usr/bin/retroarch
+  test -x "$ra"
+  grep -aq -- '-openemux\.' "$ra" || {
+    echo "FAIL: the $1 package's RetroArch is not RetroArch with OpenEmux patches" >&2; exit 1; }
+}
+check_our_retroarch openemux
 import_smoke
 
 # Swapping is what the conflicts are for. --ask=4 answers "remove the
@@ -173,8 +179,8 @@ swap_to() {
 }
 
 swap_to openemux-bin openemux
-# The release package's own RetroArch, runnable where it was put.
-/opt/openemux/vendors/RetroArch-Linux-x86_64/usr/bin/retroarch --version
+# The release package's own RetroArch, the same build.
+check_our_retroarch openemux-bin
 import_smoke
 
 swap_to openemux-appimage openemux-bin

@@ -172,7 +172,15 @@ def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active
     ``b...``) and keeps its strip clear (``margin_active``: the margin pass,
     or our RetroArch's viewport reserve), the game is shrunk and the bezel
     shrinks with it; on the hidden pages, and on every page when nothing
-    keeps the strip, it frames the full-size game. ``next_target`` values
+    keeps the strip, it frames the full-size game.
+
+    A known limit: in a window narrower than the bar's 4:3 box, the pages'
+    ``auto_y_separation`` (which keeps the bar on the bottom edge) also
+    moves a shrunk bezel, whose centre sits just above the middle, up and off
+    the picture. RetroArch applies separation to every descriptor off the
+    centre line, so the bar cannot stay anchored with the bezel left in
+    place; the bar wins, since covering the game is the worse failure
+    (issue 1557). ``next_target`` values
     are page names, untouched, and so are the pages' own keys
     (``viewport_reserve_bottom`` among them). The semi-transparent bar
     shrinks the same way: it is drawn above the game too (issue 1546), only

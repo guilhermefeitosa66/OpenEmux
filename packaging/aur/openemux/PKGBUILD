@@ -55,11 +55,10 @@ depends=(
 )
 makedepends=('imagemagick' 'desktop-file-utils' 'appstream')
 optdepends=('python-segno: QR code of the address in Share Nearby')
-if [ "$CARCH" = 'aarch64' ]; then
-  depends+=('retroarch')
-else
-  optdepends+=('retroarch: use the distribution RetroArch instead of the bundled one')
-fi
+# Per architecture in the arrays makepkg knows, not with an `if` on $CARCH:
+# .SRCINFO is written on an x86_64 machine, and AUR helpers read only that.
+depends_aarch64=('retroarch')
+optdepends_x86_64=('retroarch: use the distribution RetroArch instead of the bundled one')
 # The upstream archive is a 7-Zip file (scripts/vendor_retroarch.py).
 makedepends_x86_64=('7zip')
 

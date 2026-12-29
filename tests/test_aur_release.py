@@ -142,8 +142,12 @@ class ReleaseRecipeTests(unittest.TestCase):
         # distribution's RetroArch only where there is no tree (issue 1557).
         source = set(_names(_array(self.recipes["openemux"], "depends")))
         self.assertEqual(source, theirs)
-        self.assertIn("if [ \"$CARCH\" = 'aarch64' ]; then\n  depends+=('retroarch')",
-                      self.recipes["openemux"])
+        # In arrays .SRCINFO carries, never an `if` on $CARCH: the file is
+        # written on x86_64 and AUR helpers read nothing else.
+        self.assertEqual(_names(_array(self.recipes["openemux"], "depends_aarch64")), ["retroarch"])
+        self.assertEqual(_names(_array(self.recipes["openemux"], "optdepends_x86_64")),
+                         ["retroarch: use the distribution RetroArch instead of the bundled one"])
+        self.assertNotIn("$CARCH\" = 'aarch64'", self.recipes["openemux"])
         self.assertEqual(_names(_array(self.recipes["openemux"], "makedepends_x86_64")), ["7zip"])
         binary = set(_names(_array(self.recipes["openemux-bin"], "depends")))
         self.assertEqual(binary, theirs)

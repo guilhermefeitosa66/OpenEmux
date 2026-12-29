@@ -3165,7 +3165,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** At both sizes the bar is glued to the bottom edge, full width, never lifted over
   the picture; the hidden bar's "show" button sits in the bottom-right corner. The picture is
   above the bar, with at most a thin black gap between them (issue 1557; before it, the bar
-  floated up over the game in such a window).
+  floated up over the game in such a window). With a bezel on, the bezel's frame may sit higher
+  than the picture at these sizes: a known limit, not a failure.
 - **Check:** human only. The geometry: `tests/test_overlay_bar.py`
   (`ViewportReserveTests.test_a_narrow_window_keeps_the_bar_on_the_bottom_edge`).
 
