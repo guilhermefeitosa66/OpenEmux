@@ -232,6 +232,27 @@ links none of them statically.
   https://gitlab.gnome.org/GNOME/cantarell-fonts ,
   https://github.com/adobe-fonts/source-code-pro
 
+### RetroArch 1.22.2 with OpenEmux patches (bundled in the Flatpak)
+
+The Flatpak (`io.github.guilhermefeitosa66.OpenEmux`) builds and ships
+**RetroArch 1.22.2 with OpenEmux patches** (issue 1558): a modified RetroArch,
+distributed under the GPLv3 like the original.
+
+- **Corresponding source:** the public fork
+  [`guilhermefeitosa66/openemux-retroarch`](https://github.com/guilhermefeitosa66/openemux-retroarch),
+  tag `v1.22.2-openemux.1` (commit `9f1b09d6aeb477589af5074f417e0b51c80f7241`),
+  which is upstream's `v1.22.2` plus the changes listed in its
+  `CHANGES-openemux.md` and marked in each modified file's header. The build
+  recipe is the `retroarch` module of
+  [`packaging/flatpak/io.github.guilhermefeitosa66.OpenEmux.yaml`](packaging/flatpak/io.github.guilhermefeitosa66.OpenEmux.yaml):
+  flatpak-builder runs the fork's own `configure` and `make` against the GNOME
+  runtime. No RetroArch source is in this repository.
+- **Licence text:** the fork's `COPYING`, installed in the Flatpak as
+  `share/licenses/io.github.guilhermefeitosa66.OpenEmux/RetroArch-COPYING`.
+- **How OpenEmux uses it:** as everywhere else, a separate program it starts
+  with a command line, never linked: an aggregation, so OpenEmux's own code
+  stays MIT.
+
 ### RetroArch (bundled, Windows only)
 
 The Windows artifacts ship **RetroArch 1.22.2 with OpenEmux patches** (see

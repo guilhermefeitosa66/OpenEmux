@@ -417,7 +417,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `shaders_slang` for Windows' `d3d11`) and the other one, then RetroArch's fonts and icons on Linux
   (RT-1460). A game launched before its core arrived
   fetches that console's core on the spot ("Preparing Super Nintendo… (1/2)" on the banner, Stop
-  cancels it) and then starts. Inside Flatpak, or with the updater off, nothing is owed. Cores that
+  cancels it) and then starts. With the updater off nothing is owed; the Flatpak owes them like every
+  other package, since it bundles its own RetroArch (issue 1558). Cores that
   later go missing from disk are restored at start-up without re-running the first boot (RT-370).
 - **Check:** suite files `tests/test_first_boot.py` (`TheFirstBootWaitsForNoDownloadTests`,
   `TheDeferredDownloadTests`, `DownloadingACoreOnDemandTests`), `tests/test_window.py`
@@ -441,9 +442,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `xmb/monochrome/png/menu_check.png` exist; `buildbot_cache` holds no `assets.zip` and there is no
   `retroarch_assets.part` folder. If the download fails, the sweep stays owed and the retry banner
   appears, as for the cores; Cancel on the banner stops the download within a moment. On Windows
-  nothing is downloaded (the bundled RetroArch ships its own `assets/`), nor inside Flatpak (the
-  RetroArch Flatpak ships its own), nor where no RetroArch is vendored (the ARM packages use the
-  distribution's, which has its own).
+  nothing is downloaded (the bundled RetroArch ships its own `assets/`), nor where no RetroArch is
+  vendored (the ARM `.deb`/`.rpm` use the distribution's, which has its own). The Flatpak downloads
+  them like the other Linux packages: its RetroArch is linked at the vendored path (issue 1558).
 - **Check:** `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets"` prints `COPYING glui ozone pkg xmb`
   and `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets/xmb"` prints `monochrome`; suite files
   `tests/test_retroarch_buildbot_updater.py` (`TheMenuAssetsTests`), `tests/test_first_boot.py`
@@ -486,7 +487,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   latest `~/.openemux/runtime/runtime_*.cfg` has `assets_directory` pointing at
   `~/.openemux/runtime/retroarch_assets`; the user's own `~/.config/retroarch/retroarch.cfg` is
   not changed. With a RetroArch of the user's own (`runtime.retroarch.binary`, a distribution
-  package, the RetroArch Flatpak) no `assets_directory` is written: it keeps its own assets.
+  package) no `assets_directory` is written: it keeps its own assets.
 - **Check:** human only (the look); `grep assets_directory "$(ls -t ~/.openemux/runtime/runtime_*.cfg | head -1)"`
   prints the folder; suite file `tests/test_retroarch_launcher.py` (`RetroArchsAssetsTests`).
 
@@ -502,8 +503,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   (issue 1359) and kept its `PPSSPP/` folder whole: `compat.ini`, `ppge_atlas.zim`, `flash0/`,
   `lang/`, `shaders/` and an `.openemux-pack` marker holding a 64-character SHA-256. The cache holds
   no `PPSSPP.zip` and there is no `PPSSPP.part` folder. If the download fails, the sweep stays owed
-  and the retry banner appears, as for the cores. With the updater off nothing is downloaded. Inside
-  Flatpak the system files are downloaded too, the cores are not (issue 1513).
+  and the retry banner appears, as for the cores. With the updater off nothing is downloaded. The
+  Flatpak downloads both, into its own RetroArch's folders in the sandbox (issue 1558).
 - **Check:** `ls "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/compat.ini" "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/ppge_atlas.zim"`
   succeeds and `wc -c < "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/.openemux-pack"` prints
   `65`; suite files `tests/test_retroarch_buildbot_updater.py` (`TheSystemPacksTests`),
@@ -625,7 +626,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   its place, and both are tried again at the next launch.
   On a healthy install nothing is shown and no request reaches the buildbot. Before this, the
   completed first boot was never re-run, and the only way out was deleting `~/.openemux`, settings
-  and all (issue #512). Inside Flatpak, or with the updater off, nothing starts.
+  and all (issue #512). With the updater off nothing starts; the Flatpak repairs like the rest
+  (issue 1558).
 - **Check:** screenshots of steps 2 and 3; `grep -A3 "status: completed"
   ~/.local/share/openemux-devbox/home/.openemux/config.yaml`; `ls
   ~/.local/share/openemux-devbox/home/.config/retroarch/cores | grep -c _libretro` is not 0. The
@@ -636,7 +638,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Startup
 - **Mode:** AUTO-UI
 - **Preconditions:** A **throwaway** `HOME` with a completed first boot, the updater on and network
-  (the devbox: `make devbox-app` once, then quit it). Not inside Flatpak.
+  (the devbox: `make devbox-app` once, then quit it). Any package, the Flatpak included.
 - **Steps:**
   1. With the app closed, overwrite one installed core with something else, so its build no longer
      matches the buildbot's: `printf old > "$DEVBOX_HOME/.config/retroarch/cores/ppsspp_libretro.so"`
@@ -690,8 +692,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Startup
 - **Mode:** AUTO-UI
 - **Preconditions:** As RT-2603 (throwaway `HOME`, completed first boot, updater on, network,
-  "Check for updates at startup" on), with games for "Super Nintendo" in the library. Not inside
-  Flatpak.
+  "Check for updates at startup" on), with games for "Super Nintendo" in the library. Any package,
+  the Flatpak included.
 - **Steps:**
   1. With the app closed, delete every Super Nintendo core from OpenEmux's folder:
      `rm -f "$DEVBOX_HOME/.config/retroarch/cores/"{snes9x,bsnes,bsnes_hd_beta,snes9x2010,mesen-s}_libretro.so`
@@ -756,7 +758,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   The rules in `tests/test_core_offers_ui.py` (`TheStartUpCheck`, `TheBanner`) and
   `tests/test_retroarch_buildbot_updater.py` (`test_only_limits_the_update_to_those_cores`).
 
-### RT-2636 — Offline, with checks off, with the updater off or in Flatpak, nothing unworkable is offered
+### RT-2636 — Offline, with checks off or with the updater off, nothing unworkable is offered
 - **Area:** Startup
 - **Mode:** AUTO-UI
 - **Preconditions:** As RT-2635 (one outdated core) and RT-2633 (one console without cores).
@@ -766,11 +768,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Turn "Check for updates at startup" off in "Preferences", restart (network on).
   3. Turn the core updater off (`runtime.retroarch.updater.enabled: false` in
      `$DEVBOX_HOME/.openemux/config.yaml`), restart.
-  4. Run the Flatpak build.
+  4. (Retired step: the Flatpak build used to offer nothing; since issue 1558 it bundles RetroArch
+     and offers cores like every package.)
 - **Expected:** 1: no cores banner, no toast, no error in the log beyond an INFO line
   `core offers: no check: …`. 2: no update offer and no request to the buildbot at start; the
-  console without cores still reads "No core for … yet" (a launch would fetch the same core). 3 and
-  4: no cores banner at all.
+  console without cores still reads "No core for … yet" (a launch would fetch the same core). 3: no
+  cores banner at all.
 - **Check:** screenshots; `grep "core offers" "$DEVBOX_HOME/.devbox/app.log"`. The rules in
   `tests/test_core_offers_ui.py` (`WhenItApplies`, `TheStartUpCheck`).
 
@@ -3148,8 +3151,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Launch
 - **Mode:** MANUAL
 - **Preconditions:** RT-062 done in the same session; note the modification time of the
-  RetroArch config OpenEmux launches with (`~/.config/retroarch/retroarch.cfg`, or the RetroArch
-  Flatpak's `~/.var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg`).
+  RetroArch config OpenEmux launches with (`~/.config/retroarch/retroarch.cfg`, or in the OpenEmux
+  Flatpak `~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch/retroarch.cfg`).
 - **Steps:**
   1. Start a game and click the bar's volume − four times. Quit the game.
   2. Start any game (another console is fine) and click volume − once.
@@ -3323,14 +3326,15 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Launch
 - **Mode:** MANUAL
 - **Preconditions:** OpenEmux installed as a Flatpak (`make flatpak`, or the openemux-flatpak
-  repo) with RetroArch from Flathub (`org.libretro.RetroArch`); a game of any console.
+  repo), which bundles its own RetroArch (issue 1558; Flathub's `org.libretro.RetroArch` is not
+  needed); a game of any console.
 - **Steps:**
   1. Launch the game from the Flatpak OpenEmux.
   2. Hide the bar with its eye-slash button, then show it again with the faded eye.
 - **Expected:** The game opens with OpenEmux's bar on the bottom edge and the game above it, as
   in RT-327; hiding and showing behave as in RT-329. `~/.openemux/runtime/overlay/` holds
   `openemux-bar.cfg`, its PNGs and the margin shaders, and that is where the launch points
-  RetroArch — not at OpenEmux's `/app`, which the RetroArch Flatpak cannot see (issue #482).
+  RetroArch (issue #482; kept since issue 1558, although the bundled RetroArch could read `/app`).
 - **Check:** human only; `grep input_overlay ~/.openemux/runtime/runtime_*.cfg | tail -1` names
   `~/.openemux/runtime/overlay/openemux-bar.cfg`. Suite files `tests/test_overlay_bar.py`
   (`StageAssetsTests`) and `tests/test_retroarch_launcher.py`.
@@ -3518,8 +3522,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: confirm that stopping a game asks RetroArch to quit first, and that a
   game which ignores that — or the signal after it — is still ended.
 - **Expected:** The stop walks QUIT → SIGTERM → SIGKILL, stopping at the first step that works;
-  every launch is configured so a single QUIT command quits (`quit_press_twice = "false"`) and,
-  under Flatpak, so the sandbox dies with the process the app holds (`--die-with-parent`).
+  every launch is configured so a single QUIT command quits (`quit_press_twice = "false"`). In the
+  Flatpak RetroArch is a child process inside the same sandbox (issue 1558), so the signals reach
+  it directly.
 - **Check:** suite files `tests/test_runtime_manager.py`, `tests/test_retroarch_launcher.py`.
 
 ### RT-069 — A launch never writes into the user's RetroArch config
@@ -3527,7 +3532,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** MANUAL
 - **Preconditions:** A working core and ROM. Know which config the RetroArch you launch uses:
   `~/.config/retroarch/retroarch.cfg` for a native/vendored one,
-  `~/.var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg` for the Flatpak.
+  `~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch/retroarch.cfg` for the
+  Flatpak (issue 1558).
 - **Steps:**
   1. Note the file's timestamp: `stat -c %y <config>`.
   2. Launch a game, play briefly, close it.
@@ -4258,6 +4264,95 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   print("RT-216 OK")
   EOF
   ```
+
+<!-- RT-3058 to RT-3062: the Flatpak bundles RetroArch (issue 1558). -->
+
+### RT-3058 — The Flatpak runs its own RetroArch, with no Flathub RetroArch installed
+- **Area:** Packaging
+- **Mode:** MANUAL
+- **Preconditions:** A machine **without** `org.libretro.RetroArch` (`flatpak list | grep -i retroarch`
+  prints nothing); the OpenEmux Flatpak built from this branch (`make flatpak`, then
+  `flatpak install --user dist/OpenEmux-<version>.flatpak`); a game of any console in the library.
+- **Steps:**
+  1. Start OpenEmux from the applications menu and let the first start finish.
+  2. Launch the game; open RetroArch's menu with F1 and read "Information" → "System Information".
+  3. Quit the game from the in-game bar.
+  4. In "Preferences" → "System", use "Check Cores" and "Update Cores".
+- **Expected:** 1: the first start downloads the cores (no "install RetroArch from Flathub"
+  message anywhere). 2: the game runs with OpenEmux's bar; the version reads
+  `1.22.2-openemux.1`. 3: the game closes at once and the window comes back. 4: both rows are
+  shown and work, as on the AppImage. `flatpak list --app` lists one new app, OpenEmux; no second
+  RetroArch entry appears in the applications menu.
+- **Check:** human only (the game); `flatpak run --command=retroarch
+  io.github.guilhermefeitosa66.OpenEmux --version | grep -q 1.22.2-openemux.1`;
+  `ls ~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch/cores/*.so | head -1`.
+  Suite file `tests/test_flatpak_sandbox.py` (`TheBundledRetroArchTests`).
+
+### RT-3059 — Updating from the old Flatpak copies the Flathub RetroArch's files once
+- **Area:** Packaging
+- **Mode:** MANUAL
+- **Preconditions:** The previous release's OpenEmux Flatpak and Flathub's `org.libretro.RetroArch`,
+  used together: at least one BIOS file in its `system/`, a save and a save state of a game
+  (`~/.var/app/org.libretro.RetroArch/config/retroarch/{system,saves,states}`). Write down the
+  number of files in those folders and in `config/` (`find <folder> -type f | wc -l`).
+- **Steps:**
+  1. Install the Flatpak built from this branch over the old one and start it.
+  2. Read the start-up progress and the toast after it.
+  3. Launch the game that has a save: load its save state.
+  4. Quit OpenEmux and start it again.
+- **Expected:** 1: the progress screen shows "Copying your files from the RetroArch Flatpak", then
+  the cores step. 2: the toast says "Files copied from the RetroArch Flatpak: N. Its own folder was
+  left as it was." with N the files written down. 3: the save and the state are there; a console
+  that needs the BIOS starts. 4: no copy step and no toast this time. The Flathub RetroArch's folder
+  is unchanged (same file count, same modification times), and it can still be started on its own.
+- **Check:** human only; `find ~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch/system -type f | wc -l`
+  equals the count before for `system/`; `grep -A6 flatpak_retroarch_migration
+  ~/.var/app/io.github.guilhermefeitosa66.OpenEmux/.openemux/config.yaml` shows `status: copied`
+  and `announced: true`; no copied `config/**/*.cfg` has a `*_directory` line
+  (`grep -r "_directory" ~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch/config --include=*.cfg`
+  prints nothing). Suite files `tests/test_flatpak_migration.py`, `tests/test_first_boot.py`
+  (`TheFlatpakMigrationStepTests`).
+
+### RT-3060 — A fresh Flatpak install has nothing to copy and says nothing
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A machine that never had `org.libretro.RetroArch`.
+- **Steps:** As a QA person: install the OpenEmux Flatpak from this branch and start it.
+- **Expected:** The first start runs as usual; no migration toast. The state is stored as
+  `nothing`, so the step never runs again.
+- **Check:** `make devbox-tests CMD=tests.test_flatpak_migration` and
+  `make devbox-tests CMD=tests.test_first_boot` pass (`NothingToCopyTests`,
+  `test_a_fresh_flatpak_install_runs_it_in_order_with_nothing_to_copy`).
+
+### RT-3061 — A full disk during the copy leaves no half file, and the next start finishes it
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none (the suite fills the disk with a fake copy).
+- **Steps:** As a QA person: confirm that a copy that runs out of space keeps what it copied, leaves
+  no partial file, warns the user, and finishes at the next start without copying twice; that a
+  folder that cannot be read or a file that cannot be written is skipped and the rest still comes;
+  and that a copy that keeps failing is tried three times in all, never at every start.
+- **Expected:** The toast says the disk is full and the copy will finish next time; no
+  `.oe-*.partial` file remains; the next start copies the rest and turns nothing on twice. After the
+  third failed run the toast says some files could not be copied, without promising another try,
+  and the first-boot window no longer opens for it.
+- **Check:** `make devbox-tests CMD=tests.test_flatpak_migration` (`WriteErrorTests`) and
+  `make devbox-tests CMD=tests.test_first_boot` (`TheFlatpakMigrationStepTests`) pass.
+
+### RT-3062 — Steam shortcuts from the Flatpak ask the user to close Steam
+- **Area:** Steam
+- **Mode:** MANUAL
+- **Preconditions:** The OpenEmux Flatpak from this branch; Steam installed and **running**, signed
+  in once.
+- **Steps:**
+  1. Right-click a game → "Add to Steam".
+  2. Read the dialog; press "Cancel", then do it again and quit Steam by hand, then press
+     "Steam Is Closed".
+  3. Start Steam.
+- **Expected:** 1: a "Close Steam First" dialog explains that the Flatpak cannot close Steam by
+  itself. 2: Cancel writes nothing; after "Steam Is Closed" the shortcut is written and OpenEmux does
+  not try to start Steam. 3: the game is in the Steam library.
+- **Check:** human only; suite file `tests/test_steam_flow.py` (`FromOurFlatpakTests`).
 
 ### RT-217 — A package carries the sources, not the maintainer's build state
 - **Area:** Packaging

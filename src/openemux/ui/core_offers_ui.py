@@ -35,7 +35,6 @@ from openemux.core.core_offers import (
 )
 from openemux.core.check_schedule import CORE_INDEX, schedule_for
 from openemux.core.first_boot import FirstBootBootstrapper, _first_failure_reason
-from openemux.core.paths import is_running_in_flatpak
 from openemux.core.retroarch_buildbot_updater import RetroArchBuildbotUpdater
 from openemux.core.systems import get_system_display_name
 
@@ -82,11 +81,8 @@ class CoreOffers:
     def available(self):
         """Whether OpenEmux downloads cores here at all.
 
-        Not inside Flatpak (RetroArch's own updater owns the cores there), not
-        with the updater off, and not before the first boot completed.
+        Not with the updater off, and not before the first boot completed.
         """
-        if is_running_in_flatpak():
-            return False
         config = self.win.config_manager
         if config.get_bootstrap_state().get("status") != "completed":
             return False

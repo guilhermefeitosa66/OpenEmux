@@ -1171,8 +1171,7 @@ class SystemSection(Section):
         self.add("bootstrap_retry", Row(t("settings.system.bootstrap.retry.title"),
                                         t("settings.system.bootstrap.retry.subtitle"), kind=ROW_ACTION,
                                         on_activate=lambda: win._trigger_bootstrap_retry()), setup)
-        # Cores lost after the first boot (issue #512). The Flatpak's cores
-        # belong to RetroArch's own, so the row is not offered there.
+        # Cores lost after the first boot (issue #512).
         running = bool(win._core_repair_running)
         verify = Row(
             t("settings.system.cores.verify.title"),
@@ -1180,7 +1179,6 @@ class SystemSection(Section):
             kind=ROW_ACTION, on_activate=lambda: win._start_core_repair(manual=True),
         )
         verify.set_sensitive(not running)
-        verify.set_visible(not is_running_in_flatpak())
         self.add("verify_cores", verify, setup)
         # Newer builds of the installed cores, only when asked (issue 1360).
         update = Row(
@@ -1189,7 +1187,6 @@ class SystemSection(Section):
             kind=ROW_ACTION, on_activate=lambda: win._start_core_update(),
         )
         update.set_sensitive(not running)
-        update.set_visible(not is_running_in_flatpak())
         self.add("update_cores", update, setup)
 
     def _set_auto_resume(self, active):

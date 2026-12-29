@@ -50,9 +50,6 @@ class OffersCase(WindowCase):
         patcher = mock.patch.object(core_offers_ui, "Thread", _SyncThread)
         patcher.start()
         self.addCleanup(patcher.stop)
-        flatpak = mock.patch.object(core_offers_ui, "is_running_in_flatpak", return_value=False)
-        flatpak.start()
-        self.addCleanup(flatpak.stop)
 
     def updater(self, index=None, outdated=(), error=None):
         fake = mock.Mock()
@@ -93,12 +90,6 @@ class WhenItApplies(OffersCase):
     def test_a_completed_first_boot_with_the_updater_on(self):
         self.assertTrue(self.offers.available())
 
-    def test_not_inside_flatpak(self):
-        with mock.patch.object(core_offers_ui, "is_running_in_flatpak", return_value=True):
-            self.assertFalse(self.offers.available())
-            self.assertFalse(REAL_CORE_OFFERS_START(self.offers))
-        self.assertFalse(self.offers.active)
-
     def test_not_before_the_first_boot_completed(self):
         self.config.start_bootstrap_run()
         self.assertFalse(self.offers.available())
@@ -108,6 +99,8 @@ class WhenItApplies(OffersCase):
             "enabled": False
         }
         self.assertFalse(self.offers.available())
+        self.assertFalse(REAL_CORE_OFFERS_START(self.offers))
+        self.assertFalse(self.offers.active)
 
     def test_a_refresh_before_the_start_does_nothing(self):
         self.assertFalse(self.offers.refresh())
@@ -438,8 +431,8 @@ class TheActions(OffersCase):
 
     def test_where_cores_are_not_downloaded_nothing_starts(self):
         offer = Offer(OFFER_DOWNLOAD, ("SFC",), ("a",), "SFC")
-        with mock.patch.object(core_offers_ui, "is_running_in_flatpak", return_value=True):
-            self.assertFalse(self.offers.activate(offer))
+        self.config.config.setdefault("runtime", {}).setdefault("retroarch", {})["updater"] = {"enabled": False}
+        self.assertFalse(self.offers.activate(offer))
         self.assertEqual(_SyncThread.started, [])
 
     def test_what_each_download_outcome_says(self):

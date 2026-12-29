@@ -16,6 +16,7 @@ from gi.repository import Gtk, Adw, Gdk, GLib, Gio, GObject, Pango
 from openemux.core.appimage_env import host_env
 from openemux.core.bios_manager import find_missing_required_for_core, get_console_bios_dir
 from openemux.core.check_schedule import APP_UPDATE, schedule_for
+from openemux.core import flatpak_migration
 from openemux.core.cores import CoreCatalog
 from openemux.core.extra_cores import (
     CANCELLED as EXTRA_CANCELLED,
@@ -68,7 +69,7 @@ from openemux.core.game_data import GameData, PathStore, library_game_data
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.save_history import SaveHistory
 from openemux.core.starting_points import StartingPointStore
-from openemux.core.paths import display_text, get_project_root, is_running_in_flatpak
+from openemux.core.paths import display_text, get_project_root
 from openemux.core.rom_actions import RomActionError, can_rename, delete_rom, rename_rom
 from openemux.core.runtime_manager import RuntimeManager
 from openemux.core.theme import toggled_theme
@@ -541,6 +542,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._start_startup_scan()
         self._warm_core_catalog()
         self._maybe_show_bootstrap_warning()
+        self._maybe_announce_flatpak_migration()
         # A repair that starts chains the deferred sweep from its done handler.
         if not self._start_core_repair():
             self._start_deferred_asset_download()
@@ -825,9 +827,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """
         if self._core_job_running:
             return False
-        # Inside Flatpak only the system files a core reads (issue 1513): the
-        # RetroArch Flatpak brings its cores, not those.
-        sweep_owed = not is_running_in_flatpak() and self.config_manager.deferred_assets_pending()
+        sweep_owed = self.config_manager.deferred_assets_pending()
         if (
             not sweep_owed
             and not menu_assets_owed(self.config_manager)
@@ -908,8 +908,6 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if self._core_job_running:
             if manual:
                 self._core_toast(self.t("toast.cores.verify.busy"))
-            return False
-        if is_running_in_flatpak():
             return False
         if not manual:
             if self.config_manager.get_bootstrap_state().get("status") != "completed":
@@ -1029,8 +1027,6 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """
         if self._core_job_running:
             self._core_toast(self.t("toast.cores.verify.busy"))
-            return False
-        if is_running_in_flatpak():
             return False
         self._core_job_running = True
         self._core_repair_running = True
@@ -3337,6 +3333,33 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         failed_step = state.get("failed_step", "-")
         toast = Adw.Toast(title=self.t("toast.bootstrap.failed", step=failed_step))
         toast.set_timeout(6)
+        self.add_toast(toast)
+
+    #: The toast each outcome of the Flatpak's copy from Flathub's RetroArch
+    #: gets (issue 1558). ``nothing`` gets none: there was nothing to say.
+    FLATPAK_MIGRATION_TOASTS = {
+        "copied": "toast.flatpak_migration.copied",
+        "unreadable": "toast.flatpak_migration.unreadable",
+        "no_space": "toast.flatpak_migration.no_space",
+        "failed": "toast.flatpak_migration.failed",
+    }
+
+    def _maybe_announce_flatpak_migration(self):
+        """Say once what the first start of the new Flatpak copied (issue 1558)."""
+        state = self.config_manager.get_flatpak_migration()
+        if not state or state.get("announced"):
+            return
+        self.config_manager.mark_flatpak_migration_announced()
+        status = state.get("status")
+        count = sum(int(n) for n in (state.get("copied") or {}).values())
+        key = self.FLATPAK_MIGRATION_TOASTS.get(status)
+        if key is None or (status == "copied" and not count):
+            return
+        if flatpak_migration.gave_up(state):
+            # No "tries again at the next start": it will not (issue 1558).
+            key = "toast.flatpak_migration.stopped"
+        toast = Adw.Toast(title=self.t(key, count=count))
+        toast.set_timeout(8)
         self.add_toast(toast)
 
     def _startup_view(self):

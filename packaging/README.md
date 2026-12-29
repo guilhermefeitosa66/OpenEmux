@@ -180,25 +180,38 @@ refuses to build when the two disagree, and
 `tests/test_reproducible_builds.py` checks all four bump sites against it on
 `develop`.
 
-**The Flatpak sandbox confines almost nothing, on purpose.** Two of its
-`finish-args` are the widest Flatpak has:
+**The Flatpak bundles RetroArch and runs it in the sandbox** (issue 1558).
+The `retroarch` module of the manifest builds **RetroArch 1.22.2 with OpenEmux
+patches** from the public fork,
+[`guilhermefeitosa66/openemux-retroarch`](https://github.com/guilhermefeitosa66/openemux-retroarch),
+at a pinned tag and commit, against the GNOME runtime; the binary is linked at
+the vendored path under `/app`, so the launcher finds it the way it finds the
+other packages' vendored build. Its licence ships as
+`share/licenses/<app id>/RetroArch-COPYING`. Cores, system files and
+RetroArch's config live in the sandbox's own
+`~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch`, and
+OpenEmux downloads the cores there as on every other format. Flathub's
+`org.libretro.RetroArch` is not used any more: the first start of the new build
+copies a user's `system/`, `saves/`, `states/` and `config/` from it once,
+read only (`core/flatpak_migration.py`).
 
-- `--talk-name=org.freedesktop.Flatpak` allows `flatpak-spawn --host` with
-  arbitrary commands — unrestricted code execution outside the sandbox. It is
-  used in exactly one place, `core/retroarch_launcher.py`'s `_launch_prefix()`,
-  to run `flatpak run org.libretro.RetroArch`. OpenEmux is a front-end for an
-  emulator that lives in its *own* Flatpak, and there is no portal for "start
-  that other app on a ROM".
-- `--filesystem=home` is load-bearing three times over: `~/.openemux` holds
-  config/playlists/input/shaders/BIOS, the ROM library defaults to
-  `~/games/roms` and can be anywhere, and RetroArch runs on the host with
-  absolute paths — the ROM and the `--appendconfig` override — that have to mean
-  the same thing on both sides.
+Earlier builds had `--talk-name=org.freedesktop.Flatpak`, which allows
+`flatpak-spawn --host` with arbitrary commands — unrestricted code execution
+outside the sandbox — to start that other Flatpak on the host. It is gone, and
+`tests/test_flatpak_sandbox.py` fails if it comes back. "Add to Steam" asks the
+user to close Steam instead of closing it from here.
+
+The widest permission left is `--filesystem=home`, load-bearing twice over:
+`~/.openemux` holds config/playlists/input/shaders/BIOS, and the ROM library
+defaults to `~/games/roms` and can be anywhere, with RetroArch handed the ROM
+and the `--appendconfig` override by absolute path. RetroArch also needs
+`--socket=x11` (not `fallback-x11`, which gives no X display on a Wayland
+session: the in-game bar needs an X client) and `--socket=pulseaudio`.
 
 The prerequisite for narrowing it is done: every file chooser now goes through
 the XDG portal via `Gtk.FileDialog`, and no `Gtk.FileChooserDialog` — the
 in-process widget, which could only ever reach what the sandbox already saw —
-is left in the app (issue #235). The three reasons above still need settling
+is left in the app (issue #235). The two reasons above still need settling
 before the grant can become a portal-granted ROM directory. Until then the
 rationale is written down in the manifest, where Flathub's reviewer will look
 for it, and `tests/test_flatpak_sandbox.py` pins the permission set so a new one

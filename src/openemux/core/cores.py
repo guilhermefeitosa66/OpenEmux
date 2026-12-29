@@ -27,7 +27,13 @@ import yaml
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.extra_cores import extra_core_name, extra_cores_for_console
 from openemux.core.state_recovery import quarantine_state_file
-from openemux.core.paths import from_stored_path, get_real_home, store_path, with_stored_keys
+from openemux.core.paths import (
+    flatpak_retroarch_dir,
+    from_stored_path,
+    get_real_home,
+    store_path,
+    with_stored_keys,
+)
 from openemux.core.platform import (
     CORE_SUFFIX,
     bundled_core_dir,
@@ -66,12 +72,19 @@ DEFAULT_CORES_CONFIG = {
 def core_search_dirs(project_root=None):
     """Every directory a core is looked for in, first match wins.
 
-    User config first, then the Flatpak, the vendored bundle, a RetroArch the
-    user installed themselves and the distribution's own locations. This is
+    User config first, then the Flathub RetroArch's, the vendored bundle, a
+    RetroArch the user installed themselves and the distribution's own
+    locations; inside the OpenEmux Flatpak, its own RetroArch's. This is
     the one list: the launcher resolves Automatic through it and the pickers
     list what is installed from it, so a core the launcher would run is a core
     the pickers can offer.
     """
+    own = flatpak_retroarch_dir()
+    if own is not None:
+        # Inside the Flatpak only the bundled RetroArch's own folder, where the
+        # updater downloads (issue 1558). The host's cores and the Flathub
+        # RetroArch's are built against other libraries than this runtime's.
+        return [own / "cores", *(Path(p) for p in system_core_dirs())]
     real_home = get_real_home()
     dirs = [
         real_home / ".config" / "retroarch" / "cores",

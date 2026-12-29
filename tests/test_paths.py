@@ -198,6 +198,25 @@ class TheFlatpakSandboxTests(unittest.TestCase):
                 self.assertEqual(paths.get_real_home(), Path.home())
 
 
+class TheFlatpaksOwnRetroArchTests(unittest.TestCase):
+    """Where the bundled RetroArch keeps its data in the sandbox (issue 1558)."""
+
+    def test_outside_the_flatpak_there_is_none(self):
+        with patch.object(paths, "is_running_in_flatpak", return_value=False):
+            self.assertIsNone(paths.flatpak_retroarch_dir())
+
+    def test_inside_it_is_xdg_config_home(self):
+        with patch.object(paths, "is_running_in_flatpak", return_value=True), \
+                patch.dict(os.environ, {"XDG_CONFIG_HOME": "/var/app/x/config"}):
+            self.assertEqual(paths.flatpak_retroarch_dir(), Path("/var/app/x/config/retroarch"))
+
+    def test_with_no_xdg_config_home_it_is_the_homes_config(self):
+        env = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
+        with patch.object(paths, "is_running_in_flatpak", return_value=True), \
+                patch.dict(os.environ, env, clear=True):
+            self.assertEqual(paths.flatpak_retroarch_dir(), Path.home() / ".config" / "retroarch")
+
+
 class WhereTheProjectRootIsTests(unittest.TestCase):
     def test_an_appimage_uses_the_tree_it_bundled(self):
         with TemporaryDirectory() as tmp_dir:

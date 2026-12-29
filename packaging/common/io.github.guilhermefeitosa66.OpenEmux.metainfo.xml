@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.guilhermefeitosa66.OpenEmux</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>MIT</project_license>
+  <project_license>MIT AND GPL-3.0-or-later</project_license>
   <name>OpenEmux</name>
   <summary>Browse and play your retro game library</summary>
 

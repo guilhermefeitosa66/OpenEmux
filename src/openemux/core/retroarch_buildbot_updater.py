@@ -13,7 +13,7 @@ from pathlib import Path
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.check_schedule import CORE_INDEX, retry_after_seconds
 from openemux.core.extra_cores import is_extra_core
-from openemux.core.paths import get_project_root
+from openemux.core.paths import flatpak_retroarch_dir, get_project_root
 from openemux.core.platform import CORE_SUFFIX
 # Aliased: this class already has a ``bundled_core_dir`` attribute meaning the
 # retroarch-assets directory, and the two must not be confused.
@@ -181,6 +181,11 @@ class RetroArchBuildbotUpdater:
         bundled = platform_bundled_core_dir(get_project_root())
         if bundled:
             return bundled
+        # The Flatpak's own RetroArch reads its cores from its own folder in
+        # the sandbox, never the Flathub RetroArch's (issue 1558).
+        own = flatpak_retroarch_dir()
+        if own is not None:
+            return own / "cores"
         candidates = [
             Path.home() / ".config" / "retroarch" / "cores",
             Path.home() / ".var" / "app" / "org.libretro.RetroArch" / "config" / "retroarch" / "cores",

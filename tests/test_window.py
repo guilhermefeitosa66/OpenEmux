@@ -2939,6 +2939,37 @@ class BootstrapReportingTests(WindowCase):
             self.said("toast.bootstrap.failed", step="cores_download"), self.toasts
         )
 
+    def test_the_flatpak_migration_is_announced_once(self):
+        # Issue 1558: what the first start of the new Flatpak copied.
+        self.config.set_flatpak_migration({"status": "copied", "copied": {"system": 2, "saves": 1}})
+        self.win._maybe_announce_flatpak_migration()
+        self.assertEqual(self.toasts, [self.said("toast.flatpak_migration.copied", count=3)])
+        self.win._maybe_announce_flatpak_migration()
+        self.assertEqual(len(self.toasts), 1)
+        self.assertTrue(self.config.get_flatpak_migration()["announced"])
+
+    def test_each_flatpak_migration_outcome_says_its_own(self):
+        for status in ("unreadable", "no_space", "failed"):
+            with self.subTest(status=status):
+                self.toasts.clear()
+                self.config.set_flatpak_migration({"status": status, "copied": {}})
+                self.win._maybe_announce_flatpak_migration()
+                self.assertEqual(self.toasts, [self.said(f"toast.flatpak_migration.{status}", count=0)])
+
+    def test_a_copy_given_up_does_not_promise_another_try(self):
+        self.config.set_flatpak_migration({"status": "failed", "copied": {"system": 1}, "attempts": 3})
+        self.win._maybe_announce_flatpak_migration()
+        self.assertEqual(self.toasts, [self.said("toast.flatpak_migration.stopped", count=1)])
+
+    def test_nothing_to_say_says_nothing(self):
+        self.win._maybe_announce_flatpak_migration()  # never ran: no state
+        for state in ({"status": "nothing", "copied": {}}, {"status": "copied", "copied": {}}):
+            with self.subTest(state=state):
+                self.config.set_flatpak_migration(state)
+                self.win._maybe_announce_flatpak_migration()
+                self.assertTrue(self.config.get_flatpak_migration()["announced"])
+        self.assertEqual(self.toasts, [])
+
     def test_a_successful_retry_is_announced(self):
         self.win.on_bootstrap_finished({"success": True})
         self.assertIn(self.said("toast.bootstrap.completed"), self.toasts)
@@ -4142,19 +4173,11 @@ class TheDeferredAssetDownloadTests(WindowCase):
         self.assertFalse(self.win._start_deferred_asset_download())
         self.assertEqual(len(self.win.tasks), 0)
 
-    def test_inside_a_flatpak_the_cores_are_not_fetched(self):
-        self.config.mark_deferred_assets_pending()
-        with mock.patch.object(window_module, "is_running_in_flatpak", return_value=True), \
-                mock.patch.object(window_module, "owed_packs", return_value=[]):
-            self.assertFalse(self.win._start_deferred_asset_download())
-
-    def test_inside_a_flatpak_the_system_files_are(self):
-        # The RetroArch Flatpak brings no Dolphin Sys files (issue 1513).
-        self.config.mark_deferred_assets_pending()
+    def test_with_the_sweep_done_only_the_system_files_are_fetched(self):
+        # Issue 1513, on every package since the Flatpak bundles RetroArch.
         fake = mock.Mock()
         fake.download_menu_assets.return_value = {"assets_only": True, "failed": 0, "cancelled": False}
-        with mock.patch.object(window_module, "is_running_in_flatpak", return_value=True), \
-                mock.patch.object(window_module, "owed_packs", return_value=["Dolphin"]), \
+        with mock.patch.object(window_module, "owed_packs", return_value=["Dolphin"]), \
                 mock.patch.object(window_module, "FirstBootBootstrapper", return_value=fake), \
                 mock.patch.object(window_module, "Thread") as thread:
             self.assertTrue(self.win._start_deferred_asset_download())
@@ -4408,13 +4431,6 @@ class TheMissingCoreRepairTests(WindowCase):
         ] = {"enabled": False}
         with mock.patch.object(window_module, "Thread") as thread:
             self.assertFalse(REAL_CORE_REPAIR(self.win))
-        thread.assert_not_called()
-
-    def test_inside_a_flatpak_nothing_starts(self):
-        with mock.patch.object(
-            window_module, "is_running_in_flatpak", return_value=True
-        ), mock.patch.object(window_module, "Thread") as thread:
-            self.assertFalse(REAL_CORE_REPAIR(self.win, manual=True))
         thread.assert_not_called()
 
     def test_what_each_outcome_says(self):
@@ -4759,13 +4775,6 @@ class UpdatingTheInstalledCoresTests(WindowCase):
             self.assertFalse(self.win._start_core_update())
         thread.assert_not_called()
         self.assertEqual(self.toasts, [self.said("toast.cores.verify.busy")])
-
-    def test_inside_a_flatpak_nothing_starts(self):
-        with mock.patch.object(
-            window_module, "is_running_in_flatpak", return_value=True
-        ), mock.patch.object(window_module, "Thread") as thread:
-            self.assertFalse(self.win._start_core_update())
-        thread.assert_not_called()
 
     def test_what_each_outcome_says(self):
         say = self.win._core_update_message

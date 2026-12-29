@@ -30,7 +30,6 @@ from openemux.core import (
     steamgriddb,
 )
 from openemux.core.embedded_credentials import has_embedded_dev_credentials
-from openemux.core.paths import is_running_in_flatpak
 from openemux.core.config import (
     BIG_PICTURE_TEXT_SIZE_STEP,
     MAX_BIG_PICTURE_TEXT_SIZE,
@@ -3089,7 +3088,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         setup_group.add(retry_row)
 
         # Cores lost after the first boot, e.g. by replacing the Windows app
-        # folder (issue #512). The Flatpak's cores belong to RetroArch's own.
+        # folder (issue #512).
         self._verify_cores_row = Adw.ActionRow(
             title=self.t("settings.system.cores.verify.title")
         )
@@ -3101,7 +3100,6 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._verify_cores_row.connect(
             "activated", lambda _r: self.win._start_core_repair(manual=True)
         )
-        self._verify_cores_row.set_visible(not is_running_in_flatpak())
         setup_group.add(self._verify_cores_row)
 
         # Newer builds of the installed cores, only when asked (issue 1360).
@@ -3114,7 +3112,6 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._update_cores_row.add_suffix(self._update_cores_chevron)
         self._update_cores_row.add_suffix(self._update_cores_spinner)
         self._update_cores_row.connect("activated", lambda _r: self.win._start_core_update())
-        self._update_cores_row.set_visible(not is_running_in_flatpak())
         setup_group.add(self._update_cores_row)
         self.set_core_job_running(self.win._core_repair_running)
         page.add(setup_group)

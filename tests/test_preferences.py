@@ -3081,10 +3081,9 @@ class TheSystemPageTests(_PreferencesCase):
         self.prefs._update_cores_row.emit("activated")
         self.assertEqual(self.called("_start_core_update"), [("_start_core_update", (), {})])
 
-    def test_update_cores_is_hidden_inside_a_flatpak(self):
-        with mock.patch.object(prefs_module, "is_running_in_flatpak", return_value=True):
-            prefs = _built_preferences(self.win)
-        self.assertFalse(prefs._update_cores_row.get_visible())
+    def test_update_cores_is_offered_on_every_package(self):
+        # The Flatpak too, since it bundles RetroArch (issue 1558).
+        self.assertTrue(self.prefs._update_cores_row.get_visible())
 
     def test_a_running_core_job_turns_update_cores_busy_and_back(self):
         row = self.prefs._update_cores_row
@@ -3104,10 +3103,8 @@ class TheSystemPageTests(_PreferencesCase):
             self.called("_start_core_repair"), [("_start_core_repair", (), {"manual": True})]
         )
 
-    def test_it_is_hidden_inside_a_flatpak(self):
-        with mock.patch.object(prefs_module, "is_running_in_flatpak", return_value=True):
-            prefs = _built_preferences(self.win)
-        self.assertFalse(prefs._verify_cores_row.get_visible())
+    def test_it_is_offered_on_every_package(self):
+        self.assertTrue(self.prefs._verify_cores_row.get_visible())
 
     def test_a_running_check_turns_the_row_busy_and_back(self):
         row = self.prefs._verify_cores_row
