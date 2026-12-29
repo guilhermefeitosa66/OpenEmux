@@ -20,7 +20,8 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Gdk, GLib, Gtk, Pango
+gi.require_version("Graphene", "1.0")
+from gi.repository import Gdk, GLib, Graphene, Gtk, Pango
 
 from openemux.ui import steam_flow
 from openemux.core import (
@@ -152,6 +153,10 @@ class CardFrame(Gtk.Widget):
         Gtk.Widget.do_dispose(self)
 
 
+def _point(x, y):
+    return Graphene.Point().init(x, y)
+
+
 class CoverFrame(Gtk.Overlay):
     """The cover at the size the theme says, whatever the picture's own size.
 
@@ -262,6 +267,8 @@ class GameDetail(Gtk.Box):
         self._step_anchor = None
         #: The stripe's console class now, so the next console's replaces it.
         self._stripe_class = None
+        #: ``(console, size)`` the eyebrow's icon was drawn for.
+        self._icon_key = None
         self._states = []
         self._cover_job = 0
         self.state_tiles = []
@@ -355,11 +362,10 @@ class GameDetail(Gtk.Box):
         for button in (self.play_button, self.restart_button, self.favorite_button, self.options_button):
             button.set_valign(Gtk.Align.CENTER)
             self.actions.append(button)
-            # A says what it does on the focused button: the hint bar follows.
-            focus_watch = Gtk.EventControllerFocus()
-            focus_watch.connect("enter", self._refresh_hints)
-            button.add_controller(focus_watch)
         info.append(self.actions)
+        # A says what it does on the focused control: the hint bar follows
+        # every move inside the card, which stays one navigator context.
+        self.win.connect("notify::focus-widget", self._on_focus_moved)
 
         states_title = Gtk.Label(label=t("big_picture.pane.states"), xalign=0.0)
         states_title.add_css_class("bp-section-title")
@@ -523,11 +529,15 @@ class GameDetail(Gtk.Box):
                 self.stripe.remove_css_class(self._stripe_class)
             self.stripe.add_css_class(stripe)
             self._stripe_class = stripe
+        # Drawn again for another console or another scale (the page is kept
+        # for the session, and the screen can change under it).
+        key = (console, px("details_console_icon", self.shell.scale()))
+        if key != self._icon_key:
+            self._icon_key = key
             child = self.console_icon_host.get_first_child()
             if child is not None:
                 self.console_icon_host.remove(child)
-            icon = console_mark(console, px("details_console_icon", self.shell.scale()))
-            self.console_icon_host.append(icon)
+            self.console_icon_host.append(console_mark(*key))
 
     def is_favorite(self):
         return self.favorite_button.has_css_class("bp-on")
@@ -1337,6 +1347,11 @@ class GameDetail(Gtk.Box):
     def _refresh_hints(self, *_args):
         self.win.navigation.refresh_hints(force=True)
 
+    def _on_focus_moved(self, *_args):
+        focus = self.win.get_focus()
+        if self.rom is not None and focus is not None and focus.is_ancestor(self):
+            self._refresh_hints()
+
     def hints(self, g, t):
         """A Continue, B Close, X Favorite, Y Options (issue 1535).
 
@@ -1376,6 +1391,11 @@ class GameDetailsPage(BigPage):
         self.card = CardFrame(self.detail)
         self.card.set_vexpand(True)
         self.card.set_hexpand(True)
+        # A click or a tap on the dimmed page around the card closes it, as
+        # B does: the way out for a mouse or a touchscreen.
+        outside = Gtk.GestureClick()
+        outside.connect("released", self._on_click)
+        self.card.add_controller(outside)
         self.body.append(self.card)
         # The frame goes over the backdrop; the overlay is measured by the frame.
         self.set_child(None)
@@ -1395,6 +1415,14 @@ class GameDetailsPage(BigPage):
     @property
     def rom(self):
         return self.detail.rom
+
+    def _on_click(self, _gesture, _n_press, x, y):
+        """Close the card when the click landed outside it."""
+        ok, bounds = self.detail.compute_bounds(self.card)
+        if ok and bounds.contains_point(_point(x, y)):
+            return False
+        self.shell.pop()
+        return True
 
     def set_backdrop(self, paintable):
         """The still under the card; None leaves the page's plain background."""

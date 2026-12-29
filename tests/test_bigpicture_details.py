@@ -920,6 +920,56 @@ class TheCard(_DetailsCase):
         self.assertTrue(self.page.step_section(1))
         self.assertIs(backdrop.get_paintable(), image)
 
+    def test_reopened_under_a_chooser_it_keeps_its_still(self):
+        """Review: a still is taken only when the card is not already in the stack."""
+        self.show()
+        self.shell.open_library("SFC")
+        self.pump()
+        self.wait_for_layout(self.visible_page())
+        self.open()
+        image = self.page.backdrop.get_paintable()
+        with mock.patch.object(details_module, "snapshot_of") as snap:
+            self.shell.open_details(self.rom("SFC", 1))
+        snap.assert_not_called()
+        self.assertIs(self.page.backdrop.get_paintable(), image)
+
+    def test_a_click_outside_the_card_closes_it(self):
+        page = self.open()
+        self.page.card.size_allocate(_rect(1000, 800), -1)
+        with mock.patch.object(self.shell, "pop") as pop:
+            self.assertFalse(self.page._on_click(None, 1, 500, 400))
+            pop.assert_not_called()
+            self.assertTrue(self.page._on_click(None, 1, 5, 5))
+        pop.assert_called_once_with()
+        self.assertIs(page.get_parent(), self.page.card)
+
+    def test_the_hints_follow_every_move_inside_the_card(self):
+        self.show()
+        page = self.open()
+        self.pump()
+        with mock.patch.object(self.win.navigation, "refresh_hints") as refresh:
+            page.core_row.grab_focus()
+            self.pump()
+        refresh.assert_any_call(force=True)
+        # Elsewhere, or with no game, the card leaves the hints alone.
+        with mock.patch.object(self.win.navigation, "refresh_hints") as refresh:
+            with mock.patch.object(self.win, "get_focus", return_value=Gtk.Button()):
+                page._on_focus_moved()
+            with mock.patch.object(self.win, "get_focus", return_value=None):
+                page._on_focus_moved()
+            page.rom = None
+            page._on_focus_moved()
+        refresh.assert_not_called()
+
+    def test_the_console_icon_follows_the_scale(self):
+        page = self.open()
+        icon = page.console_icon_host.get_first_child()
+        with mock.patch.object(self.shell, "scale", return_value=2.0):
+            page.load(self.game)
+        bigger = page.console_icon_host.get_first_child()
+        self.assertIsNot(bigger, icon)
+        self.assertEqual(bigger.get_size_request()[0], 64)
+
     def test_a_page_not_drawn_yet_leaves_the_plain_background(self):
         self.page = self.shell.details_page()
         self.page.set_backdrop(Gtk.Picture().get_paintable())
