@@ -86,6 +86,19 @@ Comment: The emulator OpenEmux drives, executed unmodified. These are the
  vendors/manifest.json.
  Source: https://github.com/libretro/RetroArch
 
+Files: app/bin/retroarch
+Copyright: 2010-2025 The RetroArch team and contributors
+ 2026 Guilherme Feitoza de Sousa Lima
+License: GPL-3+
+Comment: In the Flatpak only: RetroArch 1.22.2 with OpenEmux patches, built
+ by flatpak-builder from the public fork's tag v1.22.2-openemux.1 (commit
+ 9f1b09d6aeb477589af5074f417e0b51c80f7241), with its changes listed in the
+ fork's CHANGES-openemux.md (issue 1558). The binary is installed as
+ /app/bin/retroarch and linked at the vendored path under /app (the .deb and
+ .rpm do not carry it). Its licence text ships as
+ share/licenses/io.github.guilhermefeitosa66.OpenEmux/RetroArch-COPYING.
+ Source: https://github.com/guilhermefeitosa66/openemux-retroarch
+
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal

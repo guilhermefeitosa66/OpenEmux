@@ -29,10 +29,9 @@ fonts. No Nintendo file is in it. The same folder holds the GameCube IPL the
 launch copies there (``gc_ipl``) and whatever the user adds, so a newer
 Dolphin pack is copied over the old one instead of replacing the folder.
 
-The OpenEmux Flatpak downloads the packs too: the RetroArch Flatpak it runs
-brings its cores but not these files, and the sandbox may write its system
-folder (``~/.var/app/org.libretro.RetroArch/config/retroarch/system``, in the
-manifest). With no pack downloaded, a launch places nothing. No GTK.
+The OpenEmux Flatpak downloads the packs too, into its bundled RetroArch's
+own system folder in the sandbox (issue 1558). With no pack downloaded, a
+launch places nothing. No GTK.
 """
 
 import hashlib

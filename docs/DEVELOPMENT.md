@@ -621,10 +621,16 @@ the ostree repo under `flatpak-repo/` that the separate
 repository publishes for `flatpak update`-able installs. The first run
 downloads the GNOME runtime + SDK inside the container (a few GB).
 
-Inside the sandbox OpenEmux launches the **host's RetroArch Flatpak**
-(`org.libretro.RetroArch`) via `flatpak-spawn`; users install it once with
-`flatpak install flathub org.libretro.RetroArch`, and its own Online Updater
-manages the cores.
+The Flatpak **bundles its own RetroArch** (issue 1558): the manifest's
+`retroarch` module builds RetroArch 1.22.2 with OpenEmux patches from the fork
+[`guilhermefeitosa66/openemux-retroarch`](https://github.com/guilhermefeitosa66/openemux-retroarch)
+at a pinned tag and commit, so the build also fetches that repository and
+compiles it (about a minute on eight cores, a few on a CI runner, and the
+same on the aarch64 leg). Games run in it inside the sandbox, and OpenEmux
+downloads the cores into the sandbox's own `config/retroarch/cores`, as on
+every other format. Nothing needs Flathub's `org.libretro.RetroArch` any more;
+on its first start the new build copies a user's `system/`, `saves/`,
+`states/` and `config/` from it once, without changing it.
 
 ```bash
 make flatpak
@@ -897,7 +903,11 @@ system. The launcher then resolves in this order:
 5. `flatpak run org.libretro.RetroArch`, if that Flatpak is installed;
 6. an error naming all of the above.
 
-Building an ARM RetroArch is possible and is not done here: the thing that
+The Flatpak is the exception: it builds RetroArch from source for each
+architecture it is built on, aarch64 included (issue 1558).
+
+Building an ARM RetroArch for the other packages is possible and is not done
+here: the thing that
 would have to be proven is that it *works* -- GL/EGL, audio and gamepad on a
 real ARM desktop -- and until somebody can prove that on hardware, shipping one
 would be shipping a binary nobody has run. The chain above is the position
