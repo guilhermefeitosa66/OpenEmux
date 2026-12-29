@@ -595,7 +595,6 @@ class TheLibraryPageLayoutTests(_PreferencesCase):
             _group_titles(self.prefs._pages["library"]),
             [
                 "prefs.group.roms_folder",
-                "prefs.group.console_folders",
                 "prefs.group.games",
                 "prefs.group.console_order",
                 "prefs.group.artwork",
@@ -2269,6 +2268,56 @@ class TheVideoPageTests(_PreferencesCase):
         self.config.set_shader_for_console("SFC", "crt")
         self.prefs._restore_shader_defaults()
         self.assertEqual(self.toasts(), ["toast.shaders.defaults_restored"])
+
+
+@needs_display
+class TheConsoleFoldersSubpageTests(_PreferencesCase):
+    """Issue 1544: the console folders list sits on a subpage of Library."""
+
+    def setUp(self):
+        super().setUp()
+        self.pushed = []
+        patcher = mock.patch.object(self.prefs, "push_subpage", self.pushed.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_row_ends_the_roms_folder_group_and_opens_the_subpage(self):
+        row = self.prefs._console_folders_row
+        group = row.get_ancestor(Adw.PreferencesGroup)
+        self.assertEqual(group.get_title(), "prefs.group.roms_folder")
+        self.assertEqual(row.get_title(), "prefs.group.console_folders")
+        self.assertTrue(row.get_activatable())
+        subpage = self.prefs._console_folders_subpage
+        self.assertEqual(subpage.get_title(), "prefs.group.console_folders")
+        self.assertIs(
+            self.prefs._console_folders.group.get_ancestor(Adw.NavigationPage), subpage
+        )
+        self.assertEqual(_group_titles(subpage), [""])
+        row.emit("activated")
+        self.assertEqual(self.pushed, [subpage])
+        with mock.patch.object(subpage, "get_parent", return_value=object()):
+            row.emit("activated")
+        self.assertEqual(self.pushed, [subpage])
+
+    def test_the_subtitle_follows_the_folders(self):
+        row = self.prefs._console_folders_row
+        self.assertEqual(row.get_subtitle(), "prefs.console_folders.summary")
+        with mock.patch.object(
+            self.prefs._console_folders, "summary", return_value="changed"
+        ):
+            self.prefs._console_folders.rebuild()
+        self.assertEqual(row.get_subtitle(), "changed")
+
+    def test_closing_the_dialog_stops_following_the_folders(self):
+        listeners = self.win.folder_actions.listeners
+        self.assertIn(self.prefs._console_folders.queue_rebuild, listeners)
+        self.prefs._on_closed()
+        self.assertNotIn(self.prefs._console_folders.queue_rebuild, listeners)
+
+    def test_closing_before_the_library_page_was_built(self):
+        prefs = OpenEmuxPreferences(self.win, page="system")
+        self.assertIsNone(prefs._console_folders)
+        prefs._on_closed()
 
 
 @needs_display

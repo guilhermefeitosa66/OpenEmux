@@ -2206,6 +2206,9 @@ TRANSLATIONS = {
     # Console folders (issue 1147).
     'prefs.group.console_folders': 'Konsolenordner',
     'prefs.console_folders.description': 'Wo die Spiele jeder Konsole im ROM-Ordner liegen. Ordner mit den Namen anderer Frontends werden von selbst erkannt.',
+    'prefs.console_folders.summary': 'Wo die Spiele jeder Konsole liegen',
+    'prefs.console_folders.summary_unassigned.one': '1 Ordner ohne Konsole',
+    'prefs.console_folders.summary_unassigned.many': '{count} Ordner ohne Konsole',
     'folders.detected': 'An den Dateien erkannt',
     'folders.menu': 'Ordneraktionen',
     'folders.rename': 'Ordner umbenennen …',
