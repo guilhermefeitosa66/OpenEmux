@@ -709,6 +709,10 @@ class RomItem(Gtk.Box):
             group = ctx.column_groups.get(TITLE_GROUP)
             if group is not None:
                 group.add_widget(self.title_cell)
+            if ctx.table_columns:
+                # A hairline on the edge of every column a column follows
+                # (issue 1543), where the header's resize handle is.
+                self.title_cell.add_css_class("table-divider")
             self.append(self.title_cell)
         else:
             self.append(text_box)
@@ -718,7 +722,8 @@ class RomItem(Gtk.Box):
         self.column_labels = []
         # Each sits in a cell as wide as its column (issue 1039): the
         # default width in characters, or the one the user dragged it to.
-        for field in ctx.table_columns:
+        last = len(ctx.table_columns) - 1
+        for index, field in enumerate(ctx.table_columns):
             label = Gtk.Label()
             label.set_xalign(0.0)
             label.set_valign(Gtk.Align.CENTER)
@@ -735,6 +740,8 @@ class RomItem(Gtk.Box):
             group = ctx.column_groups.get(field)
             if group is not None:
                 group.add_widget(cell)
+            if index < last and self.title_cell is not None:
+                cell.add_css_class("table-divider")
             self.append(cell)
             self.column_labels.append((field, label))
 

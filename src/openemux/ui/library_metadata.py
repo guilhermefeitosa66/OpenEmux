@@ -314,6 +314,10 @@ class LibraryMetadata:
             if size_groups and field in size_groups:
                 size_groups[field].add_widget(cell)
             box.append(cell)
+        if columns:
+            # No divider after the last column (issue 1543): its edge is still
+            # dragged, so the handle stays and only lights up on hover.
+            cell.handle.add_css_class("table-last-handle")
         return box
 
     def _header_cell(self, button, column, min_chars, natural_chars, shrink=False, expand=False):

@@ -23,6 +23,26 @@
     background-color: @row_alt_bg_color;
 }
 
+/* The Table's column dividers (issue 1543): a hairline in the theme's text
+   color, so every theme, built-in or custom, light or dark, gets its own
+   without a value of its own. Stronger in high contrast (the window's
+   .high-contrast, which follows Adw.StyleManager). */
+@define-color table_divider_color alpha(@view_fg_color, 0.10);
+
+.rom-row .table-divider {
+    box-shadow: inset -1px 0 @table_divider_color;
+}
+
+.high-contrast .rom-row .table-divider {
+    box-shadow: inset -1px 0 alpha(@view_fg_color, 0.45);
+}
+
+/* The cell's text stops where the header's button does, before its 6px
+   resize handle; the cell itself keeps its width. */
+.rom-row .table-divider > * {
+    margin-right: 6px;
+}
+
 .rom-card-hover {
     background-color: alpha(@accent_bg_color, 0.12);
     transform: translateY(-3px);
@@ -679,13 +699,28 @@ button.controller-target.current.lit {
    children doubled the gaps. */
 .table-header-row {
   padding: 6px;
+  box-shadow: inset 0 -1px @table_divider_color;
 }
 
-/* The edge of a Table header cell, dragged to resize its column. */
+.high-contrast .table-header-row {
+  box-shadow: inset 0 -1px alpha(@view_fg_color, 0.45);
+}
+
+/* The edge of a Table header cell, dragged to resize its column; its border
+   is the column's divider (issue 1543), the rows' .table-divider below it.
+   The last column has none, but its edge still lights up when hovered. */
 .table-resize-handle {
   min-width: 6px;
   margin: 4px 0;
-  border-right: 1px solid alpha(currentColor, 0.15);
+  border-right: 1px solid @table_divider_color;
+}
+
+.high-contrast .table-resize-handle {
+  border-right-color: alpha(@view_fg_color, 0.45);
+}
+
+.table-resize-handle.table-last-handle {
+  border-right-color: transparent;
 }
 
 .table-resize-handle:hover {
