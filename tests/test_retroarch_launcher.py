@@ -2182,6 +2182,75 @@ class TheRuntimeOverrideCornersTests(_ResolutionCase):
         self.assertIn("input_libretro_device_p2", text)
 
 
+    def _controller_type(self, value, port2=False):
+        devices = {"gamepad_p1": {"type": "gamepad", "bindings": {}}}
+        if port2:
+            devices["gamepad_p2"] = {"type": "gamepad", "bindings": {}, "enabled": True}
+        self.config.input_profile = {
+            "active_device": "gamepad_p1",
+            "controller_type": value,
+            "devices": devices,
+        }
+
+    def _override(self, console, core):
+        path = self.launcher._write_runtime_override(console, core_filename=core)
+        return Path(path).read_text(encoding="utf-8")
+
+    def test_a_playstation_dualshock_goes_where_retroarch_reads_it(self):
+        # RetroArch reads a port's device from a remap file only: from the
+        # appended config alone the game started on the digital pad (issue 1526).
+        self._controller_type(517, port2=True)
+        text = self._override("PS", "mednafen_psx_libretro.so")
+        folder = self.config.get_runtime_dir() / "remaps"
+        self.assertIn(f'input_remapping_directory = "{folder}"', text)
+        self.assertIn('auto_remaps_enable = "true"', text)
+        self.assertIn('input_remap_sort_by_controller_enable = "false"', text)
+        self.assertEqual(
+            (folder / "Beetle PSX" / "Beetle PSX.rmp").read_text(encoding="utf-8"),
+            'input_libretro_device_p1 = "517"\ninput_libretro_device_p2 = "517"\n',
+        )
+
+    def test_the_mega_drive_and_snes_types_go_there_too(self):
+        folder = self.config.get_runtime_dir() / "remaps"
+        self._controller_type(513)
+        self._override("MD", "genesis_plus_gx_libretro.so")
+        self.assertEqual(
+            (folder / "Genesis Plus GX" / "Genesis Plus GX.rmp").read_text(encoding="utf-8"),
+            'input_libretro_device_p1 = "513"\n',
+        )
+        self._controller_type(257)
+        self._override("SFC", "snes9x_libretro.so")
+        self.assertEqual(
+            (folder / "Snes9x" / "Snes9x.rmp").read_text(encoding="utf-8"),
+            'input_libretro_device_p1 = "257"\n',
+        )
+        # Only this launch's core has a file to read.
+        self.assertFalse((folder / "Genesis Plus GX").exists())
+
+    def test_no_controller_type_writes_no_remap_file(self):
+        self._controller_type(None)
+        text = self._override("PS", "mednafen_psx_libretro.so")
+        self.assertNotIn("input_remapping_directory", text)
+        self.assertIn('auto_remaps_enable = "false"', text)
+        self.assertFalse((self.config.get_runtime_dir() / "remaps").exists())
+
+    def test_a_core_whose_ids_are_not_known_keeps_its_default(self):
+        self._controller_type(517)
+        with self.assertLogs("openemux.core.retroarch_launcher", level="INFO") as logs:
+            text = self._override("PS", "swanstation_libretro.so")
+        self.assertNotIn("input_remapping_directory", text)
+        self.assertFalse((self.config.get_runtime_dir() / "remaps").exists())
+        self.assertTrue(
+            any("controller type 517 not sent to swanstation_libretro.so" in line for line in logs.output)
+        )
+
+    def test_a_launch_without_a_core_or_on_the_wii_is_left_to_its_own(self):
+        self._controller_type(517)
+        self.assertEqual(self.launcher._port_device_overrides("PS", None), {})
+        self.config.input_profile["controller_type"] = 769
+        self.assertEqual(self.launcher._port_device_overrides("WII", "dolphin_libretro.so"), {})
+
+
 class WritingTheCoreOptionsTests(_ResolutionCase):
     def test_a_file_that_cannot_be_written_is_reported_not_raised(self):
         store = CoreOptionsStore(self.base / "core_options.json")

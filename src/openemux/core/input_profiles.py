@@ -11,6 +11,7 @@ from openemux.core.input_actions import (
     normalize_bindings,
 )
 from openemux.core import wii_controllers
+from openemux.core.platform import core_stem
 from openemux.core.systems import resolve_system_id
 
 PROFILE_VERSION = 7
@@ -92,6 +93,51 @@ CONSOLE_CONTROLLER_TYPES = {
     # core's own upright remote.
     "WII": wii_controllers.DEVICES,
 }
+
+#: The cores a console's controller types reach, by core stem (issue 1526).
+#:
+#: RetroArch reads a port's device from a remap file only (``port_remap``),
+#: filed under the core's ``library_name`` -- the name
+#: ``retro_get_system_info`` gives, which the ``.info`` ``corename`` does not
+#: always match (dolphin's is "Dolphin", its folder ``dolphin-emu``). And the
+#: ids are each core's own: SwanStation publishes 261 as its DualShock and 517
+#: as an analog joystick, Mesen-S 257 as its plain pad, bsnes no multitap and
+#: PicoDrive no controller list at all. So a device is handed only to a core
+#: listed here, with the ids it published when it was loaded and asked
+#: (``retro_get_system_info`` and ``RETRO_ENVIRONMENT_SET_CONTROLLER_INFO``);
+#: any other core keeps its own default, as it would with no choice. A core
+#: added here is probed the same way first.
+CONTROLLER_TYPE_CORES = {
+    "PS": {
+        "mednafen_psx": ("Beetle PSX", frozenset({1, 517, 261, 258, 260})),
+        "mednafen_psx_hw": ("Beetle PSX HW", frozenset({1, 517, 261, 258, 260})),
+        "pcsx_rearmed": ("PCSX-ReARMed", frozenset({1, 517, 261, 258, 260})),
+    },
+    "MD": {
+        "genesis_plus_gx": ("Genesis Plus GX", frozenset({1, 257, 513})),
+    },
+    "SFC": {
+        "snes9x": ("Snes9x", frozenset({1, 2, 257})),
+        "bsnes": ("bsnes", frozenset({1, 2})),
+    },
+}
+
+
+def controller_type_core(console, core_filename, device):
+    """The ``library_name`` of the core that takes ``device`` for ``console``.
+
+    ``None`` when the core is not one :data:`CONTROLLER_TYPE_CORES` lists for
+    the console, or does not publish that device: the launch then leaves the
+    port on the core's own default rather than hand it an id that may mean
+    another controller to it.
+    """
+    cores = CONTROLLER_TYPE_CORES.get(resolve_system_id(console), {})
+    stem = core_stem(Path(str(core_filename or "")).name)
+    entry = cores.get(stem[: -len("_libretro")] if stem.endswith("_libretro") else stem)
+    if entry is None or device not in entry[1]:
+        return None
+    return entry[0]
+
 
 #: Consoles whose "no choice" is not the core's default but a pick of the
 #: app's own, per game; the pickers name it "Automatic".

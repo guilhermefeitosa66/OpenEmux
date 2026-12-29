@@ -16,6 +16,7 @@ from openemux.core.input_profiles import (
     InputProfileManager,
     apply_v7_turbo_mode,
     clear_unreachable_gamepad_buttons,
+    controller_type_core,
     controller_types_for,
     normalize_controller_type,
     default_analog_dpad_mode,
@@ -328,6 +329,56 @@ class ControllerTypeTests(unittest.TestCase):
             manager = InputProfileManager(tmp_dir)
             manager.set_controller_type("N64", 517)
             self.assertIsNone(manager.get_controller_type("N64"))
+
+
+class ControllerTypeCoreTests(unittest.TestCase):
+    """Issue 1526: which core a controller type is handed to, and its name.
+
+    The ids are each core's own, so only the cores they were read from get
+    one, under the ``library_name`` RetroArch files their remap file under.
+    """
+
+    def test_every_console_with_a_choice_but_the_wii_names_its_cores(self):
+        from openemux.core.input_profiles import CONSOLE_CONTROLLER_TYPES, CONTROLLER_TYPE_CORES
+
+        self.assertEqual(set(CONTROLLER_TYPE_CORES), set(CONSOLE_CONTROLLER_TYPES) - {"WII"})
+        for console, cores in CONTROLLER_TYPE_CORES.items():
+            offered = {ident for ident, _label in controller_types_for(console)}
+            for _name, ids in cores.values():
+                # A core never takes an id the picker does not offer.
+                self.assertLessEqual(ids, offered, console)
+
+    def test_the_default_cores_get_their_library_name(self):
+        self.assertEqual(controller_type_core("PS", "mednafen_psx_libretro.so", 517), "Beetle PSX")
+        self.assertEqual(controller_type_core("PS", "mednafen_psx_hw_libretro.so", 517), "Beetle PSX HW")
+        self.assertEqual(controller_type_core("PS", "pcsx_rearmed_libretro.so", 517), "PCSX-ReARMed")
+        self.assertEqual(controller_type_core("MD", "genesis_plus_gx_libretro.so", 513), "Genesis Plus GX")
+        self.assertEqual(controller_type_core("SFC", "snes9x_libretro.so", 257), "Snes9x")
+        self.assertEqual(controller_type_core("SFC", "bsnes_libretro.so", 2), "bsnes")
+
+    def test_a_windows_or_mac_core_or_a_full_path_is_the_same_core(self):
+        self.assertEqual(controller_type_core("PS", "mednafen_psx_libretro.dll", 517), "Beetle PSX")
+        self.assertEqual(controller_type_core("PS", "mednafen_psx_libretro.dylib", 517), "Beetle PSX")
+        self.assertEqual(
+            controller_type_core("PS", Path("/cores/pcsx_rearmed_libretro.so"), 261), "PCSX-ReARMed"
+        )
+        self.assertEqual(controller_type_core("PS", "pcsx_rearmed", 261), "PCSX-ReARMed")
+
+    def test_a_core_whose_ids_were_not_read_gets_none(self):
+        # SwanStation's 517 is an analog joystick, not the DualShock.
+        self.assertIsNone(controller_type_core("PS", "swanstation_libretro.so", 517))
+        # PicoDrive publishes no controller list at all.
+        self.assertIsNone(controller_type_core("MD", "picodrive_libretro.so", 513))
+
+    def test_an_id_the_core_does_not_publish_gets_none(self):
+        # bsnes has no multitap.
+        self.assertIsNone(controller_type_core("SFC", "bsnes_libretro.so", 257))
+
+    def test_no_core_or_a_console_without_choices_gets_none(self):
+        self.assertIsNone(controller_type_core("PS", None, 517))
+        self.assertIsNone(controller_type_core("PS", "", 517))
+        self.assertIsNone(controller_type_core("GBA", "mgba_libretro.so", 1))
+        self.assertIsNone(controller_type_core("WII", "dolphin_libretro.so", 769))
 
 
 class V4KeyboardDefaultsMigrationTests(unittest.TestCase):

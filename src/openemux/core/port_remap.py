@@ -1,4 +1,4 @@
-"""The controller a launch puts in each port, where RetroArch reads it (issue 1513).
+"""The controller a launch puts in each port, where RetroArch reads it (issues 1513, 1526).
 
 RetroArch reads ``input_libretro_device_pN`` from a remap file only. Since
 remap files took the port devices over, the same line in ``retroarch.cfg``,
@@ -7,6 +7,9 @@ keeps RetroArch's default: the RetroPad. For dolphin's Wii that is the Wii
 Remote held upright, whose D-pad reads Up as Left in a game played on its side
 (the maintainer's QA of issue 1513, with the keyboard and with a pad; issue
 1511 was the same on Android, fixed there in the engine).
+
+The same goes for every console's "Controller type": a PlayStation set to
+DualShock started as a digital pad (issue 1526).
 
 So a launch that sets a port's device writes a core remap file holding only
 those lines, in a folder of OpenEmux's own that is rebuilt at every such
