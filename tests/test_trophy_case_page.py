@@ -303,7 +303,6 @@ class BigPictureTests(BigPictureCase):
         self.assertEqual(self.win.current_console, TROPHIES_ID)
         page = self.visible_page()
         self.assertEqual(page.title_label.get_label(), self.said("sidebar.trophies"))
-        self.assertEqual(page.eyebrow_label.get_label(), self.said("big_picture.shelf.library").upper())
 
 
 if __name__ == "__main__":

@@ -1421,6 +1421,23 @@ def bp_games_chips(ctx):
     ctx.win.navigation.refresh_hints(force=True)
 
 
+@scene("big-picture/games-notices", state="task and cores chips", **BP, settle=1.0)
+def bp_games_notices(ctx):
+    """The tasks as chips in the games page's header row (issue 1527)."""
+    from openemux.core.core_offers import CoreOfferState
+
+    shell = _bp_games(ctx, "cartridge")
+    task = ctx.win.tasks.begin("covers", "Syncing covers", total=278)
+    ctx.win.tasks.update(task, current=4)
+    ctx.cleanups.append(lambda: ctx.win.tasks.finish(task))
+    outdated = ["mgba_libretro.so", "gpsp_libretro.so"]
+    _cores_offer(ctx, CoreOfferState(outdated=outdated, outdated_by_console={"GBA": outdated}))
+    shell.sync_status()
+    ctx.pump(0.3)
+    shell.library.banners.cores.grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
 @scene("big-picture/games-selection", state="selection", **BP, settle=3.5)
 def bp_games_selection(ctx):
     _bp_games(ctx, "cover")

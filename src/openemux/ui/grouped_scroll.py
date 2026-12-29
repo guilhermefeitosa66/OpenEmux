@@ -126,6 +126,13 @@ class GroupedScroll(Gtk.Widget, Gtk.Scrollable):
         """Every group's grid, top to bottom."""
         return [grid for _header, grid in self._sections]
 
+    def header_height(self, grid):
+        """How tall the heading over ``grid`` is drawn; 0 for a grid not here."""
+        for header, section_grid in self._sections:
+            if section_grid is grid:
+                return header.measure(Gtk.Orientation.VERTICAL, -1)[1] if header.get_visible() else 0
+        return 0
+
     def _children(self):
         for header, grid in self._sections:
             yield header

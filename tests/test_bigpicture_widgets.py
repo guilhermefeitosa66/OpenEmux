@@ -286,6 +286,31 @@ class TheAndroidPiecesTests(unittest.TestCase):
         self.assertEqual(calls, [1])
         Banner().emit("clicked")
 
+    def test_a_compact_banner_is_a_chip_with_its_text_as_the_tooltip(self):
+        # Issue 1527: the games page's header row shows the banners as chips.
+        banner = Banner(compact=True)
+        self.assertTrue(banner.has_css_class("bp-banner-chip"))
+        self.assertFalse(banner.detail_label.get_hexpand())
+        self.assertEqual(banner.title_label.get_max_width_chars(), Banner.COMPACT_CHARS)
+        labels = []
+        child = banner.get_child().get_first_child().get_first_child()
+        while child is not None:
+            labels.append(child)
+            child = child.get_next_sibling()
+        self.assertNotIn("›", [w.get_label() for w in labels if isinstance(w, Gtk.Label)])
+        banner.show("Fetching labels", "19 of 133", 0.5)
+        self.assertEqual(banner.get_tooltip_text(), "Fetching labels · 19 of 133")
+        self.assertTrue(banner.progress.get_visible())
+        banner.show("Cores · Update all", tooltip="Newer builds of 3 cores are available")
+        self.assertEqual(banner.get_tooltip_text(), "Newer builds of 3 cores are available")
+        banner.show("")
+        self.assertIsNone(banner.get_tooltip_text())
+        # The full banner keeps its chevron and no tooltip.
+        full = Banner()
+        full.show("Fetching labels", "19 of 133")
+        self.assertIsNone(full.get_tooltip_text())
+        self.assertFalse(full.has_css_class("bp-banner-chip"))
+
     def test_the_small_helpers(self):
         state = widgets.empty_state("view-reveal-symbolic", "Nothing here")
         self.assertEqual(state.label.get_label(), "Nothing here")

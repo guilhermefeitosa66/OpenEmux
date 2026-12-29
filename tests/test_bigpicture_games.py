@@ -31,23 +31,52 @@ class TheGamesPage(BigPictureCase):
 
     def test_the_heading_the_chips_and_the_view(self):
         games = self.open("SFC")
-        self.assertEqual(games.eyebrow_label.get_label(), "SNES")
         self.assertEqual(games.title_label.get_label(), self.win.sidebar.label_for("SFC"))
         self.assertEqual(games.count_label.get_label(), self.said("header.subtitle.games", count=2))
         self.assertNotIn(RECENT_ID, games.console_chips)
         self.assertEqual(games.console_chips[ALL_CONSOLES_ID].get_label(), self.said("big_picture.games.all"))
         self.assertEqual(games.console_chips["SFC"].get_label(), "SNES")
         self.assertTrue(games.console_chips["SFC"].has_css_class("bp-current"))
-        self.assertEqual(games.view_label.get_label(), self.said("big_picture.view.cartridge"))
         self.assertTrue(games.segments.buttons["cartridge"].has_css_class("bp-current"))
         games.select_scope(ALL_CONSOLES_ID)
         self.pump()
-        self.assertEqual(games.eyebrow_label.get_label(), self.said("big_picture.games.eyebrow.all").upper())
         self.assertEqual(games.title_label.get_label(), self.said("big_picture.shelf.all_games"))
         games.select_scope("FC")
         self.pump()
         self.assertEqual(games.count_label.get_label(), self.said("header.subtitle.one_game"))
         self.assertTrue(games.select_scope("FC"))  # already there
+
+    def test_one_header_row_then_the_chips_beside_the_view_switch(self):
+        # Issue 1527: no empty band over the games. The header is one row --
+        # back, title, count, the filters, the tasks, search, the toggle --
+        # and the console chips share theirs with the view switch.
+        games = self.open("SFC")
+        header = games.header
+        for widget in (games.back_button, games.title_label, games.count_label, games.search_label,
+                       games.facets_scroller, games.banners, games.search_button, games.filter_button):
+            self.assertIs(widget.get_parent(), header)
+        self.assertTrue(header.has_css_class("bp-games-header"))
+        self.assertTrue(games.title_label.has_css_class("bp-title"))
+        self.assertFalse(hasattr(games, "eyebrow_label"))
+        self.assertFalse(hasattr(games, "view_label"))
+        self.assertIs(games.chips_scroller.get_parent(), games.segments.get_parent())
+        self.assertTrue(games.banners.compact)
+        self.assertEqual(games.banners.get_orientation(), Gtk.Orientation.HORIZONTAL)
+        # The filters sit right under the header's top, the chips under them.
+        ok, header_bounds = header.compute_bounds(games.body)
+        ok2, chips_bounds = games.chips_scroller.compute_bounds(games.body)
+        self.assertTrue(ok and ok2)
+        self.assertGreaterEqual(chips_bounds.get_y(), header_bounds.get_y() + header_bounds.get_height())
+
+    def test_up_from_the_chips_reaches_the_header_row(self):
+        games = self.open("SFC")
+        chip = games.console_chips["SFC"]
+        self.assertTrue(chip.grab_focus())
+        self.pump()
+        self.win.child_focus(Gtk.DirectionType.UP)
+        focus = self.win.get_focus()
+        self.assertIsNotNone(focus)
+        self.assertTrue(focus.is_ancestor(games.header))
 
     def test_every_chip_shows_an_icon_beside_its_name(self):
         from openemux.ui.bigpicture.widgets import PixelIcon
@@ -83,11 +112,11 @@ class TheGamesPage(BigPictureCase):
         self.pump()
         games = self.open(FAVORITES_ID)
         self.assertEqual(games.console_chips[FAVORITES_ID].icon.get_icon_name(), "starred-symbolic")
-        self.assertEqual(games.eyebrow_label.get_label(), self.said("big_picture.games.eyebrow.favorites").upper())
+        self.assertEqual(games.title_label.get_label(), self.win.sidebar.label_for(FAVORITES_ID))
         playlist = next(scope for scope in games.chip_scopes() if scope.startswith("col:"))
         games.select_scope(playlist)
         self.pump()
-        self.assertEqual(games.eyebrow_label.get_label(), self.said("big_picture.shelf.playlist").upper())
+        self.assertEqual(games.title_label.get_label(), "Couch")
         self.assertEqual(games.console_chips[playlist].get_label(), "Couch")
         self.assertEqual(games.console_chips[playlist].icon.get_icon_name(), "user-bookmarks-symbolic")
 
@@ -154,8 +183,11 @@ class TheGamesPage(BigPictureCase):
         self.assertTrue(self.pump_until(lambda: grid.count() == 2))
         games.filter_button.emit("clicked")
         self.assertFalse(games.facets_scroller.get_visible())
+        # The buttons keep their place at the right (issue 1527).
+        self.assertTrue(games.header_spacer.get_visible())
         games.toggle_filters()
         self.assertTrue(games.facets_scroller.get_visible())
+        self.assertFalse(games.header_spacer.get_visible())
         # Leaving the mode drops the chips.
         games.toggle_facet(library_facets.NEVER_PLAYED)
         self.leave()
@@ -193,7 +225,7 @@ class TheGamesPage(BigPictureCase):
         self.pump()
         self.assertEqual(self.config.get_big_picture_settings()["view_mode"], "list")
         self.assertEqual(self.win.display_settings_for("SFC")["view_mode"], "list")
-        self.assertEqual(games.view_label.get_label(), self.said("big_picture.view.list"))
+        self.assertTrue(games.segments.buttons["list"].has_css_class("bp-current"))
         self.assertEqual(self.config.get_display_settings("SFC")["view_mode"], desktop_view)
         games.set_view("cover")
         self.assertEqual(games._art_kind({"console": "SFC"}), "covers")
@@ -566,8 +598,7 @@ class TheRecentTab(BigPictureCase):
         self.assertIs(self.visible_page(), self.shell.library)
         games = self.shell.library
         self.assertEqual(games.count_label.get_label(), self.said("header.subtitle.one_game"))
-        # The library's own pages say so over their name; this one said "__RECENT__".
-        self.assertEqual(games.eyebrow_label.get_label(), self.said("big_picture.shelf.library").upper())
+        # The library's own pages carry their name; this one said "__RECENT__".
         self.assertEqual(games.title_label.get_label(), self.said("sidebar.recent"))
 
     def test_the_picture_is_the_latest_state_or_the_art(self):

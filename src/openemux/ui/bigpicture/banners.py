@@ -13,6 +13,10 @@ A third banner is the cores offer (issue 1394): the Shelf says what the
 desktop's banner says over the library (the cores of every console with games
 and none, or "Update all"), the games page what it says for its scope, and A
 runs the same action as the desktop's button.
+
+The games page shows them ``compact`` (issue 1527): side by side, as chips in
+its header row, the cores offer as "Cores · Update all" with the desktop's
+sentence as the tooltip. The Shelf keeps the full-width banners.
 """
 
 import gi
@@ -27,19 +31,22 @@ from openemux.ui.bigpicture.widgets import Banner
 class TaskBanners(Gtk.Box):
     """The banners a library page shows; ``sync()`` re-reads the window."""
 
-    def __init__(self, shell, library=False):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    def __init__(self, shell, library=False, compact=False):
+        orientation = Gtk.Orientation.HORIZONTAL if compact else Gtk.Orientation.VERTICAL
+        super().__init__(orientation=orientation, spacing=12)
         self.shell = shell
         self.win = shell.win
         #: The Shelf speaks for the whole library; the games page for its scope.
         self.library = library
-        self.task = Banner("emblem-synchronizing-symbolic", on_activate=shell.run_task_action)
+        #: Chips in a header row rather than banners across the page.
+        self.compact = compact
+        self.task = Banner("emblem-synchronizing-symbolic", on_activate=shell.run_task_action, compact=compact)
         self.task.set_visible(False)
         self.append(self.task)
-        self.update = Banner("software-update-available-symbolic", on_activate=self._on_update)
+        self.update = Banner("software-update-available-symbolic", on_activate=self._on_update, compact=compact)
         self.update.set_visible(False)
         self.append(self.update)
-        self.cores = Banner("folder-download-symbolic", on_activate=self._on_cores)
+        self.cores = Banner("folder-download-symbolic", on_activate=self._on_cores, compact=compact)
         self.cores.set_visible(False)
         self.cores_offer = None
         self.append(self.cores)
@@ -77,7 +84,11 @@ class TaskBanners(Gtk.Box):
             return
         icon = "folder-download-symbolic" if offer.kind == OFFER_DOWNLOAD else "software-update-available-symbolic"
         self.cores.icon.set_from_icon_name(icon)
-        self.cores.show(offers.title(offer), offers.action_label(offer))
+        if self.compact:
+            chip = self.win.t("big_picture.banner.cores_chip", action=offers.action_label(offer))
+            self.cores.show(chip, tooltip=offers.title(offer))
+        else:
+            self.cores.show(offers.title(offer), offers.action_label(offer))
         self.cores.set_visible(True)
 
     def _on_cores(self):

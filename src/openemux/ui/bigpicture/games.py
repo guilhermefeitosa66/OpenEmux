@@ -1,15 +1,16 @@
-"""The games of a console, across the whole width (issues 957, 975).
+"""The games of a console, across the whole width (issues 957, 975, 1527).
 
-Top to bottom: "‹ Shelf" with the search and filter buttons;
-the scope's eyebrow (ALL CONSOLES, FAVORITES, the console's short code),
-its big title and how many games it has; the task banners; the console
-chips (All · Favorites · the playlists · every console), which LB and RB
-walk; the filter chips (Favorites · N, Has save state · N, Missing artwork
-· N, Never played · N); the view's name with the Cartridges / Covers /
-List switch; and the games themselves -- the window's own page for the
-scope, borrowed while the mode is on, so its grids, its per-console
-sections in "All" and its empty states are the desktop's -- at 200% at
-least, and grown so the columns fill the width (issue 1000).
+Two rows over the games, so they start high on the screen (issue 1527). The
+header row: "‹ Shelf", the scope's title and how many games it has, the
+filter chips (Favorites · N, Has save state · N, Missing artwork · N, Never
+played · N) in the room left over, the task banners as chips, then the
+search and filter buttons. The second row: the console chips (All ·
+Favorites · the playlists · every console), which LB and RB walk, with the
+Cartridges / Covers / List switch at their right. Then the games themselves
+-- the window's own page for the scope, borrowed while the mode is on, so
+its grids, its per-console sections in "All" and its empty states are the
+desktop's -- at 200%, grown so the columns fill the width (issue 1000) but
+never so tall that two rows do not fit.
 
 A game's details are a page of their own (``details.GameDetailsPage``),
 which A opens; B comes back here, to the same game, the scroll kept.
@@ -83,47 +84,35 @@ class GamesPage(BigPage):
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         left.set_hexpand(True)
 
+        # One row over the games (issue 1527): back, the title and its count,
+        # the filter chips in the room that used to be an empty band, the
+        # tasks as chips, search and the filter toggle.
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        top.add_css_class("bp-games-header")
+        self.header = top
         self.back_button = Gtk.Button(label=t("big_picture.games.back"))
         self.back_button.add_css_class("bp-back-link")
+        self.back_button.set_valign(Gtk.Align.CENTER)
         self.back_button.connect("clicked", lambda _b: self.shell.pop())
         top.append(self.back_button)
-        spacer = Gtk.Box()
-        spacer.set_hexpand(True)
-        top.append(spacer)
-        self.search_button = icon_button("system-search-symbolic", t("hints.search"), self.shell.open_search)
-        top.append(self.search_button)
-        self.filter_button = icon_button("view-more-horizontal-symbolic", t("big_picture.games.filters"),
-                                         self.toggle_filters)
-        top.append(self.filter_button)
-        left.append(top)
-
-        heading = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        titles.set_hexpand(True)
-        self.eyebrow_label = Gtk.Label(xalign=0.0)
-        self.eyebrow_label.add_css_class("bp-eyebrow")
-        titles.append(self.eyebrow_label)
         self.title_label = Gtk.Label(xalign=0.0)
-        self.title_label.add_css_class("bp-page-title")
+        self.title_label.add_css_class("bp-title")
         self.title_label.set_ellipsize(Pango.EllipsizeMode.END)
-        titles.append(self.title_label)
-        heading.append(titles)
-        self.count_label = Gtk.Label(xalign=1.0)
+        self.title_label.set_valign(Gtk.Align.CENTER)
+        top.append(self.title_label)
+        self.count_label = Gtk.Label(xalign=0.0)
         self.count_label.add_css_class("bp-page-subtitle")
-        self.count_label.set_valign(Gtk.Align.END)
-        heading.append(self.count_label)
-        left.append(heading)
-
-        self.banners = TaskBanners(shell)
-        left.append(self.banners)
-
-        self.chips_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.chips_scroller = bp_scroller(self.chips_box, horizontal=True)
-        left.append(self.chips_scroller)
+        self.count_label.set_valign(Gtk.Align.CENTER)
+        top.append(self.count_label)
+        self.search_label = Gtk.Label(xalign=0.0)
+        self.search_label.add_css_class("bp-pane-meta")
+        self.search_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.search_label.set_valign(Gtk.Align.CENTER)
+        self.search_label.set_visible(False)
+        top.append(self.search_label)
 
         # In a scroller of its own, like the console chips: four chips with
-        # their counts can be wider than the page on a 1280 px screen, and a
+        # their counts can be wider than the room the title leaves, and a
         # row that cannot shrink pushes the whole window wider than itself.
         self.facets_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         for facet in library_facets.FACETS:
@@ -132,23 +121,40 @@ class GamesPage(BigPage):
             self.facets_box.append(chip)
             self.facet_chips[facet] = chip
         self.facets_scroller = bp_scroller(self.facets_box, horizontal=True)
-        left.append(self.facets_scroller)
+        self.facets_scroller.set_valign(Gtk.Align.CENTER)
+        self.facets_scroller.set_hexpand(True)
+        self.facets_scroller.set_propagate_natural_width(True)
+        top.append(self.facets_scroller)
+        # Takes the filters' room while ⋯ hides them: the buttons stay right.
+        self.header_spacer = Gtk.Box()
+        self.header_spacer.set_hexpand(True)
+        self.header_spacer.set_visible(False)
+        top.append(self.header_spacer)
 
-        self.search_label = Gtk.Label(xalign=0.0)
-        self.search_label.add_css_class("bp-pane-meta")
-        self.search_label.set_visible(False)
-        left.append(self.search_label)
+        self.banners = TaskBanners(shell, compact=True)
+        self.banners.set_valign(Gtk.Align.CENTER)
+        top.append(self.banners)
+        self.search_button = icon_button("system-search-symbolic", t("hints.search"), self.shell.open_search)
+        self.search_button.set_valign(Gtk.Align.CENTER)
+        top.append(self.search_button)
+        self.filter_button = icon_button("view-more-horizontal-symbolic", t("big_picture.games.filters"),
+                                         self.toggle_filters)
+        self.filter_button.set_valign(Gtk.Align.CENTER)
+        top.append(self.filter_button)
+        left.append(top)
 
-        view_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        self.view_label = Gtk.Label(xalign=0.0)
-        self.view_label.add_css_class("bp-section-title")
-        self.view_label.set_hexpand(True)
-        view_row.append(self.view_label)
+        # The console chips and, at their right, the view switch.
+        chips_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        self.chips_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.chips_scroller = bp_scroller(self.chips_box, horizontal=True)
+        self.chips_scroller.set_hexpand(True)
+        self.chips_scroller.set_valign(Gtk.Align.CENTER)
+        chips_row.append(self.chips_scroller)
         self.segments = Segments(
             [(view_id, icon, t(key)) for view_id, icon, key in VIEWS], self.set_view
         )
-        view_row.append(self.segments)
-        left.append(view_row)
+        chips_row.append(self.segments)
+        left.append(chips_row)
 
         self.content_host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.content_host.set_vexpand(True)
@@ -250,16 +256,9 @@ class GamesPage(BigPage):
         scope = win.current_console
         kind = scope_kind(scope)
         if kind == "all":
-            eyebrow, title = t("big_picture.games.eyebrow.all"), t("big_picture.shelf.all_games")
-        elif kind == "favorites":
-            eyebrow, title = t("big_picture.games.eyebrow.favorites"), win.sidebar.label_for(scope)
-        elif kind in ("recent", "hidden", "trophies"):
-            eyebrow, title = t("big_picture.shelf.library"), win.sidebar.label_for(scope)
-        elif kind == "collection":
-            eyebrow, title = t("big_picture.shelf.playlist"), win.sidebar.label_for(scope)
+            title = t("big_picture.shelf.all_games")
         else:
-            eyebrow, title = short_name(scope), win.sidebar.label_for(scope)
-        self.eyebrow_label.set_label(eyebrow.upper())
+            title = win.sidebar.label_for(scope)
         self.title_label.set_label(title)
         count = self.shell.game_count(scope)
         self.count_label.set_label(
@@ -394,7 +393,9 @@ class GamesPage(BigPage):
 
     def toggle_filters(self):
         """The filter button: the chips row in and out (the filters stay on)."""
-        self.facets_scroller.set_visible(not self.facets_scroller.get_visible())
+        shown = not self.facets_scroller.get_visible()
+        self.facets_scroller.set_visible(shown)
+        self.header_spacer.set_visible(not shown)
 
     # -- search --------------------------------------------------------------------------
     def sync_search(self):
@@ -408,9 +409,7 @@ class GamesPage(BigPage):
         return self.win.config_manager.get_big_picture_settings()["view_mode"]
 
     def sync_view(self):
-        mode = self.view_mode()
-        self.segments.set_current(mode)
-        self.view_label.set_label(self.win.t(VIEW_KEYS[mode]))
+        self.segments.set_current(self.view_mode())
 
     def set_view(self, mode):
         """The switch: Big Picture's own view, the desktop's left as it was."""

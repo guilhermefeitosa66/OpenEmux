@@ -23417,11 +23417,13 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** RT-1181 done.
 - **Steps:**
   1. Press A on the "NES" card; `make devbox-shot OUT=$SCRATCH/bp-games.png`.
-- **Expected:** On the left: "‹ Shelf" with a search and a filter button; "NES" as the eyebrow,
-  "Nintendo (NES)" in big letters and "N games"; the console chips (All · Favorites · NES · GB ...),
-  each with its icon left of the name (RT-1200), with NES white; the filter chips "Favorites · N", "Has save state · N", "Missing artwork · N",
-  "Never played · N"; "Cartridges" with a three-way switch; the cartridges at the desktop's 200%
-  size (RT-1217), as many to a row as the width holds. There is no detail pane: the games reach
+- **Expected:** One header row (issue 1527): "‹ Shelf", "Nintendo (NES)" and "N games", the filter
+  chips "Favorites · N", "Has save state · N", "Missing artwork · N", "Never played · N", then at
+  the right a search and a filter button; no eyebrow over the title. Under it, one row: the console
+  chips (All · Favorites · NES · GB ...), each with its icon left of the name (RT-1200), with NES
+  white, and at their right the three-way view switch; no "Cartridges" heading. Then the
+  cartridges, as many to a row as the width holds and as large as two full rows on screen allow
+  (RT-3018). There is no detail pane: the games reach
   the right edge of the screen (issue 975). Hints: Enter Details · Ctrl+D Favorite ·
   Alt+Enter Options · Tab Console · Menu Select · Esc Shelf.
 - **Check:** the screenshot shows the above; `tests/test_bigpicture_games.py` (`TheGamesPage`,
@@ -23446,8 +23448,9 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
   1. With the focus on the first game, press Up until the filter chips; press A on
      "Favorites · 1"; press it again.
   2. Press the filter button (the "⋯" at the top) twice.
-- **Expected:** 1: the first Up from the top row of games lands on the view switch, the next ones
-  on the filter chips, the console chips and the top row; the chip turns purple and only the
+- **Expected:** 1: the first Up from the top row of games lands on the view switch; Left walks to
+  the console chips, and Up from a console chip reaches the header row (the filter chips, the
+  search and filter buttons); the chip turns purple and only the
   favorite is listed; again, every game comes back. 2: the chips row hides and comes back; a chip
   that was on stays on.
 - **Check:** `tests/test_bigpicture_games.py` (`test_the_filter_chips_count_and_filter`),
@@ -23460,7 +23463,8 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Steps:**
   1. In Big Picture, on that console, press A on the list button of the switch; then on covers.
   2. Leave Big Picture.
-- **Expected:** 1: the heading reads "List", then "Covers", and the games follow. 2: the desktop
+- **Expected:** 1: the switch's list button, then its covers button, is the current one, and the
+  games follow. 2: the desktop
   shows that console exactly as before (its own view untouched).
 - **Check:** `tests/test_bigpicture_games.py` (`test_the_view_switch_is_big_pictures_own`).
 
@@ -23470,7 +23474,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** RT-1183 done.
 - **Steps:**
   1. Press LB until "All" is current; `make devbox-shot OUT=$SCRATCH/bp-all.png`.
-- **Expected:** "ALL CONSOLES" over "All games"; the games under one header per console (icon,
+- **Expected:** "All games" in the header row; the games under one header per console (icon,
   name, "N games").
 - **Check:** the screenshot shows the headers.
 
@@ -23829,7 +23833,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
   3. Open "Super Nintendo" (Enter). Press Down until the last game,
      `make devbox-shot OUT=$SCRATCH/bp-edge-grid.png`. Press Up until a console chip is focused,
      then Left until "All" and Right until the last chip, a `make devbox-shot` at each end.
-  4. Switch the view to the grid and to the list (the switch right of "Cartridges") and repeat the
+  4. Switch the view to the grid and to the list (the switch right of the console chips) and repeat the
      Down-to-the-end shot of step 3 in each.
   5. `make devbox-res RES=1920x1080` and repeat steps 1–4.
 - **Expected:** the focused card's purple plate (the mat around a console card or a game's art) and
@@ -24182,8 +24186,8 @@ import replaced. Save states are not part of it. The runner has no Android devic
   4. Switch to "List".
 - **Expected:** 1–2: in every screenshot the last column of games ends as far from the right edge
   of the window as the first one starts from the left (give or take the gap between two cards);
-  there is no empty strip on the right. The cards are at least as large as they were before this
-  change (an SFC cartridge at 1920x1080 is about 400 px wide or more). 3: every console section
+  there is no empty strip on the right; where the height holds the cards back (two full rows on
+  screen, RT-3018), what is left is spread evenly over the gaps. 3: every console section
   fills its row the same way; a section with fewer games than fit on a row keeps the same card size
   as that console's own page and starts at the left. 4: the rows span the width, as before.
 - **Check:** suite file `tests/test_grid_fit.py` (`FillingTheRowTests`, `AllGamesTests`); the
@@ -33773,3 +33777,61 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   battery saves carry over." 2: the game's core becomes Beetle PSX HW,
   for this game only. 3: its "Resolution", "Texture filter", "Smoother 3D" and "Widescreen" rows.
 - **Check:** human only; `GraphicsSettingsTest` (`thePlayStationOnItsSoftwareCoreIsOfferedTheHardwareOne`).
+
+## Big Picture — Compact games header (issue 1527)
+
+### RT-3031 — The games start high, with two full rows on screen
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, locale English, Big Picture on.
+- **Steps:**
+  1. `make devbox-res RES=1920x1080`; from the Shelf open "All games" in "Cartridges";
+     `make devbox-shot OUT=$SCRATCH/bp-1527-all.png`.
+  2. Open "Game Boy Advance" (RB until its chip is current) in "Cartridges", then "Covers", then
+     "List", a `make devbox-shot` each.
+  3. `make devbox-res RES=2560x1440` and repeat steps 1–2.
+  4. `make devbox-res RES=1280x720` and repeat step 2 for "Cartridges".
+- **Expected:** 1–3: the header is a single row ("‹ Shelf", the title, "N games", the filter
+  chips, the search and filter buttons) with no empty band under it; the console chips and the view
+  switch share the next row; the first row of games starts in the top third of the screen (about a
+  fifth). In "Cartridges" and "Covers" two full rows of games show above the hint bar, nothing of
+  the second row cut. "List" shows more rows than before, under the same header. 4: the header
+  does not overflow: the filter chips scroll within their row, the buttons stay at the right.
+- **Check:** the screenshots show the above; `tests/test_grid_fit.py` (`TwoRowsOnScreenTests`),
+  `tests/test_bigpicture_games.py` (`test_one_header_row_then_the_chips_beside_the_view_switch`).
+
+### RT-3032 — Tasks and the cores offer are chips in the header row
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-3031's setup at 1920x1080; cores to update for Game Boy Advance (or none
+  installed for a console with games).
+- **Steps:**
+  1. Open "Game Boy Advance". Read the header row.
+  2. Start "Sync artwork" from the desktop's menu (or any long task) and come back; read the header.
+  3. From the first game press Up, then Up again until the cores chip is focused; press A.
+  4. Go back to the Shelf.
+- **Expected:** 1: left of the search button, a chip "Cores · Update" (or "Cores · Download"),
+  its tooltip the desktop banner's sentence; no full-width banner over the chips. 2: a chip with
+  the task's name, "· N of M" and a thin progress line under the text. 3: the chip takes the
+  focus fill; A starts the same update or download the desktop banner's button does. 4: the Shelf
+  still shows the full-width banners.
+- **Check:** `tests/test_core_offers_ui.py` (`TheBigPictureBanner`), `tests/test_bigpicture_widgets.py`
+  (`test_a_compact_banner_is_a_chip_with_its_text_as_the_tooltip`); the lookbook's
+  `big-picture/games-notices` image.
+
+### RT-3033 — The pad reaches every control of the compact header
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-3031's setup, "Super Nintendo" open, the focus on the first game.
+- **Steps:**
+  1. Press Up; press Left until a console chip is focused; press Up.
+  2. Press Right along the header row to the search and filter buttons; press A on the filter
+     button, then again.
+  3. Press RB, then LB.
+- **Expected:** 1: Up from the games lands on the view switch, Left reaches the console chips, Up
+  from a chip lands in the header row. 2: the filter chips, the notice chips (if any), search and
+  the filter button take the focus in turn; the filter button hides the filter chips (the buttons
+  stay at the right) and shows them again. 3: the console chip changes and the games follow.
+- **Check:** `tests/test_bigpicture_games.py` (`test_up_from_the_chips_reaches_the_header_row`,
+  `test_the_filter_chips_count_and_filter`), `tests/test_bigpicture_shell.py`
+  (`test_up_from_the_top_row_reaches_the_view_switch`).

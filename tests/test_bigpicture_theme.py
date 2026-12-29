@@ -23,12 +23,14 @@ from openemux.ui.bigpicture import theme
 #: and the pause tiles sharing one icon size) and for the two netplay page
 #: rules of issue 1258 (``.bp-netplay-field``, ``.bp-netplay-notice``) and
 #: the Play pair's radius of issue 1274 (``.bp-play-line .bp-plain-button``)
-#: and the bar in a row of issue 1458 (``.bp-row progressbar``), and nothing else.
+#: and the bar in a row of issue 1458 (``.bp-row progressbar``) and the
+#: banner chip and header row of issue 1527 (``.bp-banner-chip``,
+#: ``.bp-games-header``), and nothing else.
 FROZEN = {
-    0.6: "4a9b8b5661c010baceb0d9d80b9e1397d98c0640e0de0de47639cc8bba9e7c3f",
-    1.0: "5eb966ea518697b562802a1eb85632b2159ae1be7569b8756a396b4389bc1b41",
-    1.333: "82750fb03ac1c077b36e2f739a42add2141f21f3312eaddfa96bb8f00ece0b51",
-    2.2: "8e0afdb07cab70dd4060bb1a667553e5dc0509b50cd378e6a5ea6368ce61bb34",
+    0.6: "dbd0f4b7098ef6420ed35fc4010da73257285755f6752589dfe3a9414bc958fd",
+    1.0: "0f15b03ce1187f2211d9be4415ad58c52c523036d0f0f5945b890aeb821c7e52",
+    1.333: "73fdb3070e33e1b48d55a6998424baf5158242e27c61cec81910294c48cf8be8",
+    2.2: "7b1f2bd2cf6d28bc81425c6ba8ab4634a3f1e7f6f6eca0bb7a408207a8a66495",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST
