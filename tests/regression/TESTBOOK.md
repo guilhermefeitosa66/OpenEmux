@@ -3123,9 +3123,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Toggle fullscreen with the bar's fullscreen button, then back.
 - **Expected:** A flat, full-width bar is glued to the bottom edge at every size and in fullscreen
   (16:9 and 16:10 alike); its buttons keep their shape and stay together — none drift away from the
-  bar. The game image ends where the bar begins: nothing of the game is under it (issue #469).
-  A Nintendo DS game is the exception: its bar is drawn over the game, so a click still touches
-  the screen under the pointer (RT-2617, issue 1306).
+  bar. The game image ends where the bar begins: nothing of the game is under it (issue #469),
+  with "Semi-transparent control bar" off or on (issue 1546, RT-3058).
+  A Nintendo DS or 3DS game is the exception: its bar is drawn over the game, so a click still
+  touches the screen under the pointer (RT-2617, RT-3059, issue 1306).
 - **Check:** human only. The geometry rules themselves: `tests/test_overlay_bar.py`.
 
 ### RT-328 — Every button on the bar does what it says, and toggles show their state
@@ -3334,7 +3335,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `~/.openemux/runtime/overlay/openemux-bar.cfg`. Suite files `tests/test_overlay_bar.py`
   (`StageAssetsTests`) and `tests/test_retroarch_launcher.py`.
 
-### RT-338 — The semi-transparent bar is drawn over the full-size game
+### RT-338 — The semi-transparent bar is see-through and the game stays above it
 - **Area:** Launch
 - **Mode:** MANUAL
 - **Preconditions:** "Settings" → "Video" → "In-Game Bar" → "Semi-transparent control bar" turned
@@ -3344,14 +3345,16 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Hide the bar with its eye-slash button, then show it again with the faded eye in the
      bottom-right corner.
   3. Turn the switch off again and launch one of the games.
-- **Expected:** With the switch on, the game fills the whole height of the window and the bar is
-  drawn over its bottom edge, see-through: the game shows through the strip and the buttons, which
-  still respond (issue #477). Hiding and showing the bar does not resize the game. The faded "show"
-  button is as visible as with the switch off. The console's shader is still applied. With the
-  switch off, the opaque bar in its own strip is back (RT-327).
+- **Expected:** With the switch on, the bar is drawn see-through over a dark strip and its buttons
+  still respond (issue #477), but the game ends where the bar begins, exactly as with the opaque
+  bar: nothing of the game is under it (issue 1546). Hiding the bar gives the game the full height
+  and showing it moves the game back above the bar (as RT-329). The faded "show" button is as
+  visible as with the switch off. The console's shader is still applied. With the switch off, the
+  opaque bar in its own strip is back (RT-327).
 - **Check:** human only; `grep -E "input_overlay( |_opacity)" ~/.openemux/runtime/runtime_*.cfg |
   tail -2` names `openemux-bar-translucent.cfg` and `0.600000` with the switch on. Suite files
-  `tests/test_overlay_bar.py` (`TranslucentBarTests`), `tests/test_retroarch_launcher.py`,
+  `tests/test_overlay_bar.py` (`TranslucentBarTests`,
+  `test_the_strip_is_kept_for_either_bar_style`), `tests/test_retroarch_launcher.py`,
   `tests/test_preferences.py`.
 - **Restore:** turn "Semi-transparent control bar" off.
 
@@ -3447,11 +3450,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:**
   1. Launch an MD game; then turn "Semi-transparent control bar" on and launch it again.
 - **Expected:** With the shader, the CRT effect is drawn inside the frame's hole only and the frame
-  hugs the game. With the semi-transparent bar, the game fills the whole height, the frame covers
-  the full window beside it, slightly dimmer (the bar's overlay opacity applies to it too), and the
-  bar's buttons all still respond.
+  hugs the game. With the semi-transparent bar, the game still ends where the bar begins and the
+  frame hugs it the same way, slightly dimmer (the bar's overlay opacity applies to it too); hiding
+  the bar, the game and the frame grow to the full height (issue 1546). The bar's buttons all still
+  respond.
 - **Check:** human only; with the switch on the launch log has `bezel: console=MD mode=simple
-  image=simple.png margin=False`. Suite files `tests/test_overlay_bar.py` (`BezelOverlayTests`),
+  image=simple.png margin=True`. Suite files `tests/test_overlay_bar.py` (`BezelOverlayTests`),
   `tests/test_retroarch_launcher.py`.
 - **Restore:** turn "Semi-transparent control bar" off; set MD's bezel and shader back.
 
@@ -34382,3 +34386,49 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   in the devbox; suite files `tests/test_window.py`
   (`test_the_window_follows_the_desktops_high_contrast`) and `tests/test_rom_card_widget.py`
   (`TheTableDividerRuleTests`).
+
+## Desktop — The control bar never covers the game (issue 1546)
+
+### RT-3058 — Bar shown or hidden, opaque or semi-transparent: the game is never under the bar
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** A SNES game in the library; "Settings" → "Video" → "Shaders": SNES on "None".
+- **Steps:**
+  1. "Settings" → "Video" → "In-Game Bar": "Semi-transparent control bar" off. Launch the SNES game.
+  2. Click the bar's eye-slash button, then the faded eye in the bottom-right corner; do it three
+     times.
+  3. Toggle fullscreen with the bar's button and back; resize the window wider (≈21:9) and
+     narrower (≈4:3).
+  4. Quit; turn "Semi-transparent control bar" on and repeat steps 1-3.
+  5. Set SNES to a CRT or multi-pass shader (for example `zfast-crt` or `crt-royale`) and repeat
+     steps 1-4.
+- **Expected:** In every run, while the bar is shown the game picture ends where the bar begins and
+  nothing of it is under the bar; with the switch on, the bar is see-through over a dark strip.
+  Hidden, the game takes the full height of the window; shown again, it moves back above the bar,
+  live, every time. Fullscreen and every window shape keep the same rule. With the CRT shader, its
+  effect is intact in both states and in both bar styles.
+- **Check:** human only; with the switch on, `grep -c margin
+  "$HOME/.openemux/runtime/in_game_bar/Controls shown.glslp"` is at least 1 and the same grep on
+  `Controls hidden.glslp` is 0. Suite files `tests/test_overlay_bar.py`
+  (`test_the_strip_is_kept_for_either_bar_style`, `PrepareShadersTests`) and
+  `tests/test_retroarch_launcher.py`.
+- **Restore:** turn "Semi-transparent control bar" off; set SNES's shader back to "None".
+
+### RT-3059 — DS and 3DS keep the full picture and exact touch with either bar style
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** A DS and a 3DS game in the library.
+- **Steps:**
+  1. With "Semi-transparent control bar" off, launch the DS game and click near the top and the
+     bottom of the touchscreen.
+  2. Hide the bar with the eye-slash button and click the same spots; show it again.
+  3. Turn "Semi-transparent control bar" on and repeat steps 1-2; then repeat everything on 3DS.
+- **Expected:** The picture keeps its full size in every case and each click touches the screen
+  under the pointer, the top of the touchscreen included. While shown, the bar (opaque or
+  see-through) sits over the bottom edge of the bottom screen; hidden, nothing covers it. This is
+  the behaviour kept on purpose until issue 1556 reserves the bar's room in RetroArch itself.
+- **Check:** human only; `diff "$HOME/.openemux/runtime/in_game_bar/Controls shown.glslp"
+  "$HOME/.openemux/runtime/in_game_bar/Controls hidden.glslp"` prints nothing for a DS or 3DS
+  launch. Suite files `tests/test_overlay_bar.py` (`NintendoDsTouchscreenTests`) and
+  `tests/test_retroarch_launcher.py` (`test_the_bezel_only_shrinks_where_the_margin_pass_runs`).
+- **Restore:** turn "Semi-transparent control bar" off.

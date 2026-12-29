@@ -1009,7 +1009,7 @@ TRANSLATIONS = {
     "input.action.fast_forward_toggle": "Alternar avanço rápido",
     "settings.shaders.show_all": "Exibir todos os shaders",
     "settings.game_bar.translucent.title": "Barra de controle semitransparente",
-    "settings.game_bar.translucent.subtitle": "Desenha a barra translúcida por cima do jogo em vez de abaixo dele. Vale a partir do próximo jogo que você abrir",
+    "settings.game_bar.translucent.subtitle": "Desenha a barra translúcida. O jogo continua acima dela. Vale a partir do próximo jogo que você abrir",
     "settings.launch_mode.fullscreen.title": "Iniciar jogos em tela cheia",
     "settings.launch_mode.fullscreen.subtitle": "Os jogos abrem ocupando a tela inteira. O atalho de tela cheia continua voltando para janela. Vale a partir do próximo jogo que você abrir",
     "settings.launch_mode.resume.title": "Continuar de onde parei",

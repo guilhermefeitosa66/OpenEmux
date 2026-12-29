@@ -458,7 +458,7 @@ class RetroArchLauncher:
         return bool(get_ui and get_ui().get(key, False))
 
     def _translucent_bar(self):
-        """Whether the in-game bar is drawn see-through, over the game (#477)."""
+        """Whether the in-game bar is drawn see-through (#477), above the game."""
         return self._ui_flag("translucent_game_bar")
 
     def _start_fullscreen(self):
@@ -529,8 +529,9 @@ class RetroArchLauncher:
         """The bar with the console's bezel under it, or ``None`` (issue #507).
 
         The bezel shrinks with the game only where the margin pass runs: a
-        shader pipeline to run it in (``shader_dir``), an opaque bar, and a
-        console that keeps the strip (``overlay_bar.keeps_strip``).
+        shader pipeline to run it in (``shader_dir``) and a console that
+        keeps the strip (``overlay_bar.keeps_strip``), with the opaque and the
+        semi-transparent bar alike (issue 1546).
         """
         get_settings = getattr(self.config_manager, "get_bezel_settings", None)
         if get_settings is None:
@@ -544,8 +545,7 @@ class RetroArchLauncher:
         if image is None:
             return None
         translucent = self._translucent_bar()
-        margin_active = (shader_dir is not None and not translucent
-                         and overlay_bar.keeps_strip(console))
+        margin_active = shader_dir is not None and overlay_bar.keeps_strip(console)
         logger.info(
             "bezel: console=%s mode=%s image=%s margin=%s",
             console,
@@ -1709,7 +1709,6 @@ class RetroArchLauncher:
             video_driver,
             self.config_manager.get_runtime_dir(),
             overlay_dir,
-            translucent=self._translucent_bar(),
             # A touchscreen needs the picture where the pointer maps to it.
             keep_strip=overlay_bar.keeps_strip(system_id),
         )

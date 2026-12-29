@@ -1009,7 +1009,7 @@ TRANSLATIONS = {
     "input.action.fast_forward_toggle": "Fast-forward toggle",
     "settings.shaders.show_all": "Show all shaders",
     "settings.game_bar.translucent.title": "Semi-transparent control bar",
-    "settings.game_bar.translucent.subtitle": "Draw the bar see-through over the game instead of below it. Applies to the next game you start",
+    "settings.game_bar.translucent.subtitle": "Draw the bar see-through. The game stays above it. Applies to the next game you start",
     "settings.launch_mode.fullscreen.title": "Start games in fullscreen",
     "settings.launch_mode.fullscreen.subtitle": "Games open filling the screen. The fullscreen hotkey still switches back to a window. Applies to the next game you start",
     "settings.launch_mode.resume.title": "Resume where I left off",

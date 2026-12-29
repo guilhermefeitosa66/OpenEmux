@@ -1007,7 +1007,7 @@ TRANSLATIONS = {
     "input.action.fast_forward_toggle": "切换快进",
     "settings.shaders.show_all": "显示全部着色器",
     "settings.game_bar.translucent.title": "半透明控制栏",
-    "settings.game_bar.translucent.subtitle": "将控制栏以半透明方式叠加在游戏画面上，而不是放在画面下方。下次启动游戏时生效",
+    "settings.game_bar.translucent.subtitle": "以半透明方式显示控制栏，游戏画面仍位于控制栏上方。下次启动游戏时生效",
     "settings.launch_mode.fullscreen.title": "以全屏模式启动游戏",
     "settings.launch_mode.fullscreen.subtitle": "游戏启动时将铺满整个屏幕。全屏快捷键仍可切换回窗口模式。下次启动游戏时生效",
     "settings.launch_mode.resume.title": "从上次离开的地方继续",

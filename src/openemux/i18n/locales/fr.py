@@ -1007,7 +1007,7 @@ TRANSLATIONS = {
     "input.action.fast_forward_toggle": "Basculer l’avance rapide",
     "settings.shaders.show_all": "Afficher tous les shaders",
     "settings.game_bar.translucent.title": "Barre de contrôle semi-transparente",
-    "settings.game_bar.translucent.subtitle": "Affiche la barre en transparence par-dessus le jeu au lieu d'en dessous. S'applique au prochain jeu lancé",
+    "settings.game_bar.translucent.subtitle": "Affiche la barre en transparence. Le jeu reste au-dessus. S'applique au prochain jeu lancé",
     "settings.launch_mode.fullscreen.title": "Lancer les jeux en plein écran",
     "settings.launch_mode.fullscreen.subtitle": "Les jeux s'ouvrent en occupant tout l'écran. Le raccourci plein écran permet toujours de revenir à une fenêtre. S'applique au prochain jeu lancé",
     "settings.launch_mode.resume.title": "Reprendre où j’en étais",

@@ -842,9 +842,16 @@ class RetroArchLauncherTests(unittest.TestCase):
                 launcher._bezel_overlay("MD", base, None)
                 self.assertFalse(write.call_args.kwargs["margin_active"])
                 cfg.get_ui_settings = lambda: {"translucent_game_bar": True}
+                # Issue 1546: the semi-transparent bar keeps the game above
+                # it too, so its bezel shrinks with the game as well...
                 launcher._bezel_overlay("MD", base, base / "pair")
-                self.assertFalse(write.call_args.kwargs["margin_active"])
+                self.assertTrue(write.call_args.kwargs["margin_active"])
                 self.assertTrue(write.call_args.kwargs["translucent"])
+                # ...except where no margin pass runs: DS and 3DS (issue 1306).
+                with patch.object(retroarch_launcher.bezels, "resolve_image", return_value=base / "b.png"):
+                    for console in ("NDS", "N3DS"):
+                        launcher._bezel_overlay(console, base, base / "pair")
+                        self.assertFalse(write.call_args.kwargs["margin_active"])
 
     def test_override_seeds_the_state_slot_when_asked(self):
         with TemporaryDirectory() as tmp_dir:

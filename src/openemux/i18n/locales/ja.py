@@ -1007,7 +1007,7 @@ TRANSLATIONS = {
     "input.action.fast_forward_toggle": "早送りの切り替え",
     "settings.shaders.show_all": "すべてのシェーダーを表示",
     "settings.game_bar.translucent.title": "半透明のコントロールバー",
-    "settings.game_bar.translucent.subtitle": "バーをゲームの下ではなく、ゲームの上に半透明で表示します。次に起動したゲームから反映されます",
+    "settings.game_bar.translucent.subtitle": "バーを半透明で表示します。ゲームはバーの上に表示されたままです。次に起動したゲームから反映されます",
     "settings.launch_mode.fullscreen.title": "ゲームを全画面で起動",
     "settings.launch_mode.fullscreen.subtitle": "ゲームは画面全体に表示されて起動します。全画面ショートカットでウィンドウ表示に戻すこともできます。次に起動したゲームから反映されます",
     "settings.launch_mode.resume.title": "前回の続きから再開",

@@ -163,8 +163,9 @@ def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active
     descriptors move up by one. Where the bar is shown on its opaque strip
     (``margin_active``, pages named ``b...``), the margin pass has shrunk the
     game and the bezel shrinks with it; on the hidden pages, and on every
-    page when the bar is translucent or no margin pass runs, it frames the
-    full-size game. ``next_target`` values are page names, untouched.
+    page when no margin pass runs, it frames the full-size game. The
+    semi-transparent bar shrinks the same way: it is drawn above the game
+    too (issue 1546), only see-through. ``next_target`` values are page names, untouched.
 
     The image is copied beside the bar first, for the same reason the bar's
     files are (``stage_assets``). ``None``, with a warning, when anything
@@ -173,7 +174,7 @@ def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active
     folder = Path(overlay_dir)
     source = folder / (TRANSLUCENT_CFG if translucent else OVERLAY_CFG).name
     full = bezels.bezel_desc_geometry()
-    shrunk = bezels.bezel_desc_geometry(MARGIN if margin_active and not translucent else 0.0)
+    shrunk = bezels.bezel_desc_geometry(MARGIN if margin_active else 0.0)
     try:
         image = folder / BEZEL_IMAGE_NAME
         data = Path(bezel_png).read_bytes()
@@ -262,8 +263,9 @@ def runtime_overrides(overlay_dir=OVERLAY_DIR, translucent=False, overlay_cfg=No
     """The ``--appendconfig`` lines that turn the bar on for one launch.
 
     ``overlay_dir`` is where the bar's files are, as ``stage_assets`` left them.
-    ``translucent`` draws it see-through, over the game (issue #477); the
-    shaders then keep no strip for it (``prepare_shaders``). ``overlay_cfg``
+    ``translucent`` draws it see-through (issue #477), still above the game:
+    the shaders keep its strip clear as for the opaque bar (issue 1546), so
+    it is seen over the black strip or the bezel. ``overlay_cfg``
     is the bar with a bezel under it, from ``write_bezel_overlay``, loaded in
     place of the plain bar (issue #507).
     """
@@ -372,7 +374,7 @@ def _absolute_passes(source):
 
 
 def prepare_shaders(user_preset, video_driver, runtime_dir, overlay_dir=OVERLAY_DIR,
-                    translucent=False, keep_strip=True):
+                    keep_strip=True):
     """The preset to load and the shader directory to point RetroArch at.
 
     Returns ``(preset, shader_dir)``. ``shader_dir`` holds exactly the two
@@ -383,11 +385,11 @@ def prepare_shaders(user_preset, video_driver, runtime_dir, overlay_dir=OVERLAY_
     simply sits over the bottom of the game. The margin pass is read from
     ``overlay_dir``, as ``stage_assets`` left it.
 
-    A ``translucent`` bar is drawn over the game on purpose, so both presets
-    are the margin-free one: the hide and show buttons still step through
-    the folder, and land on the same full-size image either way. So does
-    ``keep_strip=False``, for a console whose opaque bar sits over the game
-    (``keeps_strip``).
+    The pair is the same for the opaque and the semi-transparent bar: shown,
+    either keeps the game above it (issue 1546). Only ``keep_strip=False``,
+    for a console whose bar sits over the game (``keeps_strip``), makes both
+    presets the margin-free one: the hide and show buttons still step
+    through the folder, and land on the same full-size image either way.
     """
     backend = _backend_for(video_driver)
     if backend is None:
@@ -427,7 +429,7 @@ def prepare_shaders(user_preset, video_driver, runtime_dir, overlay_dir=OVERLAY_
         # RetroArch would draw with no shader at all.
         hidden = [*plain, 'parameters = "MARGIN"', 'MARGIN = "0.0"']
         shown = plain
-    if translucent or not keep_strip:
+    if not keep_strip:
         shown = hidden
 
     folder = Path(runtime_dir) / "in_game_bar"
