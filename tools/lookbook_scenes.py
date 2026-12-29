@@ -1018,6 +1018,16 @@ def _versioned_cores(ctx):
 
 scene("desktop/prefs-library", settle=0.5)(_prefs("library"))
 scene("desktop/prefs-input", settle=0.5)(_prefs("input", "SFC"))
+
+
+@scene("desktop/prefs-console-folders", settle=1.0)
+def prefs_console_folders(ctx):
+    """Library's Console Folders subpage: a row per console, its icon first (issue 1544)."""
+    ctx.show("SFC", view_mode="cover")
+    prefs = ctx.win._open_preferences(page="library")
+    ctx.dialog_cleanup()
+    ctx.pump(0.3)
+    prefs._console_folders_row.emit("activated")
 # Each core named with its version, "melonDS v1.1" (issue 1405).
 scene("desktop/prefs-cores", settle=0.5)(_prefs("cores", before=_versioned_cores))
 

@@ -29909,17 +29909,40 @@ fixes it.
 - **Check:** human only (logic: `tests/test_library_layout.py` `TheConfigManagerTests`,
   `tests/test_console_folders.py` `TheGroupTests`).
 
-### RT-1572 — "Console Folders" lists each console with its folder names
+### RT-1572 — "Console Folders" lists each console with its icon and folder names
 - **Area:** Console folders
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox library (its folders are named by id).
 - **Steps:**
   1. Start the app (`make devbox-app`) and open "Settings" → "Library".
-  2. Scroll to "Console Folders" and capture it (`make devbox-shot OUT=$SCRATCH/RT-1572.png WIN=1`).
-- **Expected:** One row per console that has a folder, titled with the console's name and with the
-  folder name (`SFC`, `GBA`...) as subtitle, each with a "Folder actions" menu button; at the end a
-  "Remove Empty Folders…" row.
-- **Check:** the screenshot shows the group as described.
+  2. Activate the "Console Folders" row (the subpage opens, issue 1544) and capture it
+     (`make devbox-shot OUT=$SCRATCH/RT-1572.png WIN=1`).
+- **Expected:** A "Console Folders" subpage with a back arrow: the description, then one row per
+  console that has a folder, led by the console's icon (the same one as in the sidebar), titled with
+  the console's name and with the folder name (`SFC`, `GBA`...) as subtitle, each with a "Folder
+  actions" menu button; at the end a "Remove Empty Folders…" row.
+- **Check:** the screenshot shows the subpage as described.
+
+### RT-3051 — Console Folders opens from one row of Library, and says when a folder has no console
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a ROMs folder with a folder `Discs` holding a `.cue` file (no console matches it).
+- **Steps:**
+  1. Open "Settings" → "Library".
+  2. Activate "Console Folders"; press the back arrow.
+  3. Activate "Console Folders" again; expand "Unassigned Folders" and choose "PlayStation" for
+     `Discs`; press the back arrow.
+  4. Type "folder" in the search of "Settings"; pick "Console Folders" and press Enter.
+  5. With the keyboard only: Tab through the subpage's rows and menu buttons; press Escape.
+- **Expected:** 1: the "ROMs Folder" group ends with a "Console Folders" row with an arrow, reading
+  "Where each console's games are · 1 folder has no console"; no console list on the page, "Games"
+  comes next (issue 1544). 2: the subpage opens with every console row and its icon; back returns to
+  Library. 3: back on Library the row reads "Where each console's games are". 4: the search lists the
+  row; Enter opens the subpage (a console's name does not find its folder row: the dialog's search
+  does not reach subpages, the same as Bezels and Shaders, RT-1365). 5: focus reaches every row and
+  "Folder actions" button; Escape returns to Library.
+- **Check:** suite file `tests/test_preferences.py` (`TheConsoleFoldersSubpageTests`) and
+  `tests/test_console_folders.py` (`TheGroupTests`); the search and keyboard steps are human only.
 
 ### RT-1573 — Renaming a console folder moves it and everything follows
 - **Area:** Console folders

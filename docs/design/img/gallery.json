@@ -2985,6 +2985,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/prefs-console-folders.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-console-folders",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-console-folders.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-console-folders",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/prefs-cores.light.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-cores",

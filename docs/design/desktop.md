@@ -426,7 +426,7 @@ Big Picture: a list on the details page, a group on the console's Settings page 
 **Built from:** `OpenEmuxPreferences(Adw.PreferencesDialog)`, `src/openemux/ui/preferences.py` line 147. Pages (`PAGES`, line 106), built lazily on first show and then in the background one per idle turn so search finds their rows (issue 1047):
 | Page | Icon | Groups (en) |
 |---|---|---|
-| Library | `folder-symbolic` | ROMs Folder, Games (layout rows), Console Order, Artwork Providers, Game info, Share Nearby, Maintenance |
+| Library | `folder-symbolic` | ROMs Folder, Games (layout rows), Console Order, Artwork Providers, Game info, Share Nearby, Maintenance (subpage: Console Folders, from the ROMs Folder group's last row) |
 | BIOS | `media-floppy-symbolic` | per-console BIOS files and import |
 | Input | `input-gaming-symbolic` | Controller, Controller drawing, Game Controls, System Hotkeys, Stick and Feedback, Turbo |
 | Video | `applications-graphics-symbolic` | Game Window, In-Game Bar, Per Console (subpages: Shaders per Console, Bezels) |
@@ -435,11 +435,12 @@ Big Picture: a list on the details page, a group on the console's Settings page 
 | Accounts | `system-users-symbolic` | ScreenScraper Account, RetroAchievements, SteamGridDB |
 | AI Agents | `utilities-terminal-symbolic` | setup commands in `.card .agent-setup-text` labels |
 `PLACES` (line 122) maps named destinations (artwork, game_info, screenscraper, achievements, hardcore) to a page and a row that takes focus.
-**Row types used** (counts across `src/openemux/ui/`, Big Picture excluded): `Adw.ActionRow` 85, `Adw.ComboRow` 30, `Adw.SwitchRow` 26, `Adw.EntryRow` 13, `Adw.ExpanderRow` 8, `Adw.PasswordEntryRow` 5, `Adw.SpinRow` (Input, Big Picture text size, smart playlists), two `Adw.PreferencesRow` (the theme cards, the [rows with a bar](#row-with-a-bar)), and `Gtk.Scale` inside rows for "Picture strength", wallpaper transparency and the theme editor. Subpages are pushed with `_build_subpage` (line 2267).
+**Row types used** (counts across `src/openemux/ui/`, Big Picture excluded): `Adw.ActionRow` 85, `Adw.ComboRow` 30, `Adw.SwitchRow` 26, `Adw.EntryRow` 13, `Adw.ExpanderRow` 8, `Adw.PasswordEntryRow` 5, `Adw.SpinRow` (Input, Big Picture text size, smart playlists), two `Adw.PreferencesRow` (the theme cards, the [rows with a bar](#row-with-a-bar)), and `Gtk.Scale` inside rows for "Picture strength", wallpaper transparency and the theme editor. Subpages are pushed with `_build_subpage` and reached from a `_subpage_row` (a prefix icon, the title, a summary as subtitle and `go-next-symbolic`); a long per-console list goes on one (Video's Bezels and Shaders, issue 1046; Library's Console Folders, issue 1544). A row that names a console leads with its `console_icon` (16 px).
 **Input page specifics:** the controller drawing (`ControllerDrawing`, `.controller-drawing-card` with no padding, targets `button.controller-target` that ring in the accent with a dark and a light line so they read on any console body, `.current` and `.lit` while capturing, `style.css` 285-350); the row being remapped gets `.input-mapping-current` (accent 0.18, radius 8 px).
 **States:** search (built-in); a page shell visible before its build; a group's description under its title.
 
 ![Preferences, Library page](img/desktop/prefs-library.webp)
+![Preferences, Library's Console Folders subpage: each console row led by its icon](img/desktop/prefs-console-folders.webp)
 ![Preferences, Input page with the controller drawing](img/desktop/prefs-input.webp)
 ![Preferences, Cores page: each core named with its version](img/desktop/prefs-cores.webp)
 ![Preferences, Input page scrolled to the Nintendo 3DS drawing](img/desktop/prefs-input-3ds.webp)
