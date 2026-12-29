@@ -23486,7 +23486,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Steps:**
   1. Press A on a game; `make devbox-shot OUT=$SCRATCH/bp-details.png`.
   2. Press X; press B.
-- **Expected:** 1: a card over a dimmed image of the games (issue 1535, RT-3034): on the left
+- **Expected:** 1: a card over a dimmed image of the games (issue 1535, RT-3036): on the left
   the art large with "Search artwork…" under it; on the right, the console's icon and name in
   capitals, the title with a pencil, "Console · Core · never played", a purple "Play" (focused)
   with the round star and "⋯" beside it, "Save states" with "None yet. Save from the in-game
@@ -33876,7 +33876,7 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 
 ## Big Picture — Game details as a card (issue 1535)
 
-### RT-3034 — The details card stands over a dimmed still of the games, in the console's colour
+### RT-3036 — The details card stands over a dimmed still of the games, in the console's colour
 - **Area:** Big Picture
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox at 1920×1080, the synthetic library, Big Picture on a console's games.
@@ -33894,7 +33894,7 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   `test_the_card_names_its_console_and_wears_its_colour`,
   `test_the_card_takes_its_share_of_the_page`).
 
-### RT-3035 — Continue, Restart, the star and "⋯" in one row
+### RT-3037 — Continue, Restart, the star and "⋯" in one row
 - **Area:** Big Picture
 - **Mode:** AUTO-UI
 - **Preconditions:** the card open on a game with an automatic save state (played once with
@@ -33915,7 +33915,7 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   `test_play_continue_and_restart_follow_the_automatic_state`, `test_the_star_x_and_y`,
   `test_the_hints_follow_the_focus`).
 
-### RT-3036 — Every row of the old page is in the card's scrolling column
+### RT-3038 — Every row of the old page is in the card's scrolling column
 - **Area:** Big Picture
 - **Mode:** AUTO-UI
 - **Preconditions:** the card open on a Super Nintendo game with two save states; the devbox at
@@ -33933,7 +33933,7 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   `tests/test_bigpicture_details.py` (`test_the_art_and_the_facts_sit_side_by_side`,
   `test_every_save_state_is_a_tile`, `TheSettingsRows`).
 
-### RT-3037 — B closes the card on the game it showed last; LB/RB walk the games inside it
+### RT-3039 — B closes the card on the game it showed last; LB/RB walk the games inside it
 - **Area:** Big Picture
 - **Mode:** AUTO-UI
 - **Preconditions:** Big Picture on a console with at least three games.
