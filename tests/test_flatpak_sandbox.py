@@ -1,16 +1,16 @@
 """No sandbox permission is added to the Flatpak without somebody noticing (#257).
 
-`--talk-name=org.freedesktop.Flatpak` allows ``flatpak-spawn --host`` with
-arbitrary commands -- unrestricted code execution outside the sandbox -- and
-combined with ``--filesystem=home`` the sandbox provides essentially no
-confinement. Both are architecturally required by the current launch design:
-OpenEmux drives an emulator that lives in its own Flatpak, on the host.
+`--talk-name=org.freedesktop.Flatpak` used to be here: it allows
+``flatpak-spawn --host`` with arbitrary commands -- unrestricted code
+execution outside the sandbox -- and it was there because games ran in
+Flathub's RetroArch on the host. The Flatpak bundles its own RetroArch and runs
+it inside the sandbox now (issue 1558), so that permission is gone and must
+not come back.
 
-The defect was never that they are there. It was that they were unremarked
-lines in a manifest, on an app heading for Flathub, whose linter asks for a
-justification in the submission. This file is the thing that keeps them
-remarked: the permission set is written down here, so adding one fails until
-the manifest explains it and this list is updated deliberately.
+The defect this file was written for was never that a wide permission is
+there. It was that it was an unremarked line in a manifest. This file keeps
+them remarked: the permission set is written down here, so adding one fails
+until the manifest explains it and this list is updated deliberately.
 """
 
 import unittest
@@ -27,23 +27,18 @@ MANIFEST = REPO_ROOT / f"packaging/flatpak/{APP_ID}.yaml"
 #: manifest, not a line that slips through review.
 EXPECTED_FINISH_ARGS = [
     "--socket=wayland",
-    "--socket=fallback-x11",
+    "--socket=x11",
     "--share=ipc",
+    "--socket=pulseaudio",
     "--device=all",
     "--share=network",
     "--filesystem=home",
     "--filesystem=~/.var/app/org.libretro.RetroArch:ro",
-    "--filesystem=~/.var/app/org.libretro.RetroArch/config/retroarch/system:create",
     "--filesystem=~/.var/app/com.valvesoftware.Steam/.local/share/Steam",
-    "--talk-name=org.freedesktop.Flatpak",
 ]
 
-#: The two Flathub calls out, and what the manifest has to say about each.
+#: The widest one left, and what the manifest has to say about it.
 WIDEST_PERMISSIONS = {
-    "--talk-name=org.freedesktop.Flatpak": (
-        "flatpak-spawn",
-        "retroarch_launcher.py",
-    ),
     "--filesystem=home": (
         "Gtk.FileDialog",
         "issue #235",
@@ -65,7 +60,8 @@ class ThePermissionSetIsWrittenDownTests(unittest.TestCase):
         # The ones that would make the rest of this file pointless.
         for permission in ("--filesystem=host", "--socket=session-bus",
                            "--socket=system-bus", "--share=all",
-                           "--talk-name=org.freedesktop.systemd1"):
+                           "--talk-name=org.freedesktop.systemd1",
+                           "--talk-name=org.freedesktop.Flatpak"):
             with self.subTest(permission=permission):
                 self.assertNotIn(permission, _manifest()["finish-args"])
 
@@ -110,7 +106,7 @@ class EveryWidePermissionCarriesItsRationaleTests(unittest.TestCase):
     def setUp(self):
         self.text = MANIFEST.read_text(encoding="utf-8")
 
-    def test_the_manifest_explains_the_two_widest(self):
+    def test_the_manifest_explains_the_widest(self):
         for permission, expected_terms in WIDEST_PERMISSIONS.items():
             for term in expected_terms:
                 with self.subTest(permission=permission, term=term):
@@ -120,8 +116,15 @@ class EveryWidePermissionCarriesItsRationaleTests(unittest.TestCase):
                         f"the rationale for {permission} no longer mentions {term}",
                     )
 
-    def test_it_says_plainly_what_the_combination_means(self):
-        self.assertIn("no confinement", self.text)
+    def test_it_says_why_retroarch_needs_an_x_display(self):
+        for term in ("fallback-x11", "X client", "issues #267, #469, #1398"):
+            with self.subTest(term=term):
+                self.assertIn(term, self.text)
+
+    def test_the_old_retroarch_folder_is_only_ever_read(self):
+        grants = [a for a in _manifest()["finish-args"] if "org.libretro.RetroArch" in a]
+        self.assertEqual(grants, ["--filesystem=~/.var/app/org.libretro.RetroArch:ro"])
+        self.assertIn("flatpak_migration.py", self.text)
 
     def test_the_packaging_readme_says_the_same(self):
         readme = (REPO_ROOT / "packaging/README.md").read_text(encoding="utf-8")
@@ -132,12 +135,15 @@ class EveryWidePermissionCarriesItsRationaleTests(unittest.TestCase):
 class TheStatedPrerequisiteForNarrowingIsStillTrueTests(unittest.TestCase):
     """The rationale claims things about the code; they have to hold."""
 
-    def test_the_permission_is_used_where_the_manifest_says_it_is(self):
-        launcher = (
-            REPO_ROOT / "src/openemux/core/retroarch_launcher.py"
-        ).read_text(encoding="utf-8")
-        self.assertIn("flatpak-spawn", launcher)
-        self.assertIn("org.libretro.RetroArch", launcher)
+    def test_nothing_in_the_app_reaches_the_host_any_more(self):
+        # Without the talk name flatpak-spawn --host fails; nothing may need it.
+        sources = sorted((REPO_ROOT / "src/openemux").rglob("*.py"))
+        offenders = [
+            source.relative_to(REPO_ROOT).as_posix()
+            for source in sources
+            if '"flatpak-spawn", "--host"' in source.read_text(encoding="utf-8")
+        ]
+        self.assertEqual(offenders, [])
 
     def test_no_file_chooser_bypasses_the_portal_any_more(self):
         # Three Gtk.FileChooserDialog uses -- the in-process widget, which does
@@ -175,6 +181,38 @@ class TheStatedPrerequisiteForNarrowingIsStillTrueTests(unittest.TestCase):
         self.assertEqual(directory.name, ".openemux")
         config = (REPO_ROOT / "src/openemux/core/config.py").read_text(encoding="utf-8")
         self.assertIn("DEFAULT_CONFIG_DIR", config, "the manifest names this symbol")
+
+
+class TheBundledRetroArchTests(unittest.TestCase):
+    """RetroArch 1.22.2 with OpenEmux patches, built from the fork (issue 1558)."""
+
+    def setUp(self):
+        self.module = next(m for m in _manifest()["modules"] if isinstance(m, dict) and m["name"] == "retroarch")
+
+    def test_it_is_built_from_the_forks_pinned_tag(self):
+        (source,) = self.module["sources"]
+        self.assertEqual(source["type"], "git")
+        self.assertEqual(source["url"], "https://github.com/guilhermefeitosa66/openemux-retroarch.git")
+        self.assertEqual(source["tag"], "v1.22.2-openemux.1")
+        self.assertRegex(source["commit"], r"^[0-9a-f]{40}$")
+
+    def test_it_comes_before_the_app(self):
+        names = [m["name"] if isinstance(m, dict) else m for m in _manifest()["modules"]]
+        self.assertLess(names.index("retroarch"), names.index("openemux"))
+
+    def test_it_sits_at_the_vendored_path_and_carries_its_licence(self):
+        from openemux.core.platform import VENDORED_RETROARCH
+
+        steps = " ".join(self.module["post-install"])
+        expected = VENDORED_RETROARCH.replace("x86_64", "${FLATPAK_ARCH}").replace("aarch64", "${FLATPAK_ARCH}")
+        self.assertIn("${FLATPAK_DEST}/" + expected, steps)
+        self.assertIn("RetroArch-COPYING", steps)
+
+    def test_it_exports_no_second_app(self):
+        for path in ("/share/applications/com.libretro.RetroArch.desktop",
+                     "/share/metainfo/com.libretro.RetroArch.metainfo.xml"):
+            with self.subTest(path=path):
+                self.assertIn(path, self.module["cleanup"])
 
 
 if __name__ == "__main__":

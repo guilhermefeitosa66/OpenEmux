@@ -1358,10 +1358,10 @@ class TheSystemSection(SettingsCase):
             system.rows["update_cores"].subtitle_label.get_label(), self.said("settings.system.cores.verify.running")
         )
         self.win._core_repair_running = False
-        with mock.patch.object(settings_module, "is_running_in_flatpak", return_value=True):
-            system.build()
-        self.assertFalse(system.rows["verify_cores"].get_visible())
-        self.assertFalse(system.rows["update_cores"].get_visible())
+        system.build()
+        # On every package, the Flatpak included (issue 1558).
+        self.assertTrue(system.rows["verify_cores"].get_visible())
+        self.assertTrue(system.rows["update_cores"].get_visible())
 
 
 @needs_display

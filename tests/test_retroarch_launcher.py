@@ -1407,72 +1407,25 @@ class StoppingAGameTests(unittest.TestCase):
             base, _DummyConfig(base, base / "retroarch", base / f"mgba_libretro{CORE_SUFFIX}")
         )
 
-    def test_the_flatpak_prefix_ties_the_sandbox_to_the_process_we_hold(self):
-        # Without --die-with-parent our SIGTERM stops at the host's
-        # `flatpak run`: bwrap lives on in its own systemd scope and the game
-        # keeps playing inside a sandbox nothing can signal.
-        with TemporaryDirectory() as tmp_dir:
-            launcher = self._launcher(tmp_dir)
-            with patch(
-                "openemux.core.retroarch_launcher.is_running_in_flatpak",
-                return_value=True,
-            ), patch(
-                "openemux.core.retroarch_launcher.shutil.which",
-                return_value="/usr/bin/flatpak-spawn",
-            ), patch(
-                "openemux.core.retroarch_launcher.x11_display_available",
-                return_value=False,
-            ):
-                prefix, error = launcher._launch_prefix()
-        self.assertIsNone(error)
-        self.assertEqual(
-            prefix,
-            [
-                "flatpak-spawn",
-                "--host",
-                "flatpak",
-                "run",
-                "--die-with-parent",
-                "org.libretro.RetroArch",
-            ],
-        )
-
-    def _flatpak_prefix(self, x11):
+    def test_the_flatpaks_bundled_retroarch_runs_directly(self):
+        # The Flatpak links its own build at the vendored path under /app
+        # (issue 1558): the prefix is that binary, never flatpak-spawn.
         with TemporaryDirectory() as tmp_dir:
             base = Path(tmp_dir)
-            cfg = _DummyConfig(base, base / "retroarch", base / f"mgba_libretro{CORE_SUFFIX}")
-            launcher = RetroArchLauncher(base, cfg)
-            with patch(
-                "openemux.core.retroarch_launcher.is_running_in_flatpak",
-                return_value=True,
-            ), patch(
-                "openemux.core.retroarch_launcher.shutil.which",
-                return_value="/usr/bin/flatpak-spawn",
-            ), patch(
-                "openemux.core.retroarch_launcher.x11_display_available",
-                return_value=x11,
-            ):
-                return launcher._launch_prefix()
-
-    def test_the_flatpak_prefix_denies_the_wayland_socket_where_x_exists(self):
-        # What we do to WAYLAND_DISPLAY in *our* environment never reaches the
-        # sandbox -- `flatpak run` gets the host's. Denying the socket does,
-        # and it is what makes --socket=fallback-x11 hand out X11, so the
-        # game runs as the X client the bar expects (issues #267, #469).
-        prefix, error = self._flatpak_prefix(x11=True)
-        self.assertIsNone(error)
-        self.assertIn("--nosocket=wayland", prefix)
-        # Never after the app id, or flatpak hands it to RetroArch as an
-        # argument instead of reading it as a sandbox option.
-        self.assertLess(
-            prefix.index("--nosocket=wayland"), prefix.index("org.libretro.RetroArch")
-        )
-
-    def test_without_an_x_display_the_flatpak_keeps_its_wayland_socket(self):
-        # Denying it there would leave RetroArch with no display at all.
-        prefix, error = self._flatpak_prefix(x11=False)
-        self.assertIsNone(error)
-        self.assertNotIn("--nosocket=wayland", prefix)
+            real = base / "bin" / "retroarch"
+            real.parent.mkdir(parents=True)
+            real.write_text("#!/bin/sh\n", encoding="utf-8")
+            vendored = base / VENDORED_RETROARCH
+            vendored.parent.mkdir(parents=True)
+            vendored.symlink_to(real)
+            launcher = RetroArchLauncher(
+                base, _DummyConfig(base, VENDORED_RETROARCH, base / f"mgba_libretro{CORE_SUFFIX}")
+            )
+            prefix, error = launcher._launch_prefix()
+            self.assertIsNone(error)
+            self.assertEqual(prefix, [str(vendored)])
+            # ...and it counts as the vendored RetroArch: our fonts and icons.
+            self.assertTrue(launcher._launches_vendored_retroarch(prefix))
 
     def test_terminate_signals_the_process(self):
         with TemporaryDirectory() as tmp_dir:
@@ -1488,45 +1441,23 @@ class StoppingAGameTests(unittest.TestCase):
             proc.terminate.side_effect = OSError("no such process")
             self.assertFalse(launcher.terminate_process(proc))
 
-    def test_kill_outside_a_flatpak_is_just_the_signal(self):
+    def test_kill_is_just_the_signal(self):
+        # RetroArch is our own child everywhere, the Flatpak included.
         with TemporaryDirectory() as tmp_dir:
             launcher = self._launcher(tmp_dir)
             proc = Mock()
-            with patch(
-                "openemux.core.retroarch_launcher.is_running_in_flatpak",
-                return_value=False,
-            ), patch("openemux.core.retroarch_launcher.subprocess.run") as run_mock:
+            with patch("openemux.core.retroarch_launcher.subprocess.run") as run_mock:
                 self.assertTrue(launcher.kill_process(proc))
             proc.kill.assert_called_once_with()
             run_mock.assert_not_called()
 
-    def test_kill_inside_a_flatpak_stops_the_instance_on_the_host(self):
-        # SIGKILL is the one signal flatpak-spawn cannot forward, so killing
-        # the relay alone would orphan RetroArch for good.
+    def test_kill_survives_a_process_that_is_already_gone(self):
         with TemporaryDirectory() as tmp_dir:
             launcher = self._launcher(tmp_dir)
             proc = Mock()
-            with patch(
-                "openemux.core.retroarch_launcher.is_running_in_flatpak",
-                return_value=True,
-            ), patch(
-                "openemux.core.retroarch_launcher.shutil.which",
-                return_value="/usr/bin/flatpak-spawn",
-            ), patch(
-                "openemux.core.retroarch_launcher.subprocess.run"
-            ) as run_mock:
-                self.assertTrue(launcher.kill_process(proc))
-            self.assertEqual(
-                run_mock.call_args[0][0],
-                [
-                    "flatpak-spawn",
-                    "--host",
-                    "flatpak",
-                    "kill",
-                    "org.libretro.RetroArch",
-                ],
-            )
-            proc.kill.assert_called_once_with()
+            proc.kill.side_effect = OSError("no such process")
+            with self.assertLogs("openemux.core.retroarch_launcher", level="WARNING"):
+                self.assertFalse(launcher.kill_process(proc))
 
 
 class CoreOptionsOverrideTests(unittest.TestCase):
@@ -1691,25 +1622,6 @@ class FindingRetroArchTests(_ResolutionCase):
                 self.launcher._resolve_retroarch_binary(), str(appimage)
             )
 
-    def test_an_appimage_is_never_assumed_inside_a_flatpak(self):
-        # There the binary is the host's, reached through flatpak-spawn.
-        with patch(
-            "openemux.core.retroarch_launcher.is_running_in_flatpak",
-            return_value=True,
-        ):
-            self.assertFalse(self.launcher.launches_an_appimage())
-
-    def test_a_flatpak_with_no_spawn_helper_cannot_reach_the_host(self):
-        with patch(
-            "openemux.core.retroarch_launcher.is_running_in_flatpak",
-            return_value=True,
-        ), patch(
-            "openemux.core.retroarch_launcher.shutil.which", return_value=None
-        ):
-            prefix, error = self.launcher._launch_prefix()
-        self.assertIsNone(prefix)
-        self.assertIn("flatpak-spawn", error)
-
 
 class FindingACoreTests(_ResolutionCase):
     def test_a_hint_that_is_an_absolute_path_is_used_as_it_is(self):
@@ -1813,31 +1725,6 @@ class TheHostFlatpakFallbackTests(_ResolutionCase):
             side_effect=OSError("no flatpak"),
         ):
             self.assertIsNone(self._prefix())
-
-
-class StoppingTheHostFlatpakTests(unittest.TestCase):
-    def test_without_the_spawn_helper_there_is_nothing_to_stop_it_with(self):
-        with patch(
-            "openemux.core.retroarch_launcher.shutil.which", return_value=None
-        ):
-            self.assertFalse(RetroArchLauncher._host_kill_retroarch())
-
-    def test_the_host_is_asked_to_kill_the_flatpak(self):
-        with patch(
-            "openemux.core.retroarch_launcher.shutil.which", return_value="/bin/x"
-        ), patch("openemux.core.retroarch_launcher.subprocess.run") as run:
-            self.assertTrue(RetroArchLauncher._host_kill_retroarch())
-        self.assertIn("kill", run.call_args[0][0])
-
-    def test_a_host_that_will_not_answer_is_reported_not_raised(self):
-        with patch(
-            "openemux.core.retroarch_launcher.shutil.which", return_value="/bin/x"
-        ), patch(
-            "openemux.core.retroarch_launcher.subprocess.run",
-            side_effect=OSError("no host"),
-        ):
-            with self.assertLogs("openemux.core.retroarch_launcher", level="WARNING"):
-                self.assertFalse(RetroArchLauncher._host_kill_retroarch())
 
 
 class TheInheritedCoreOptionsTests(_ResolutionCase):
@@ -2488,9 +2375,7 @@ class TheInputBaselineTests(unittest.TestCase):
             with patch.dict(
                 "openemux.core.retroarch_launcher.os.environ",
                 {"XDG_CONFIG_HOME": str(base / "xdg")},
-            ), patch("openemux.core.retroarch_launcher.IS_WINDOWS", False), patch(
-                "openemux.core.retroarch_launcher.is_running_in_flatpak", return_value=False
-            ), patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen_mock:
+            ), patch("openemux.core.retroarch_launcher.IS_WINDOWS", False), patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen_mock:
                 popen_mock.return_value = Mock()
                 with self.assertLogs("openemux.core.retroarch_launcher", level="INFO") as logs:
                     proc, error = launcher.launch_process("/tmp/game.gba", "GBA")

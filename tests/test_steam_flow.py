@@ -243,6 +243,29 @@ class SteamRunningTests(_FlowCase):
 
 
 @needs_display
+class FromOurFlatpakTests(_FlowCase):
+    """The sandbox can neither see Steam nor close it (issue 1558): the user is asked."""
+
+    def setUp(self):
+        super().setUp()
+        self.flow.in_flatpak = True
+        self.addCleanup(setattr, self.flow, "in_flatpak", False)
+
+    def test_the_user_closes_steam_and_nothing_restarts_it(self):
+        with self.caught_dialog() as dialogs:
+            self.flow.add_roms([self.rom()])
+        (dialog,) = dialogs
+        self.assertEqual(dialog.get_heading(), self.said("steam.sandbox.heading"))
+        self.assertEqual(dialog.get_body(), self.said("steam.sandbox.body"))
+        dialog.emit("response", "cancel")
+        self.assertFalse((self.config_dir / "shortcuts.vdf").exists())
+        dialog.emit("response", "closed")
+        self.assertEqual(len(self.entries()), 1)
+        self.shutdown.assert_not_called()
+        self.start.assert_not_called()
+
+
+@needs_display
 @steam_linux_only
 class FlatpakSteamTests(_FlowCase):
     def setUp(self):
@@ -266,6 +289,14 @@ class FlatpakSteamTests(_FlowCase):
             clipboard.assert_not_called()
             dialog.emit("response", "copy")
         clipboard.return_value.set.assert_called_once_with(steam.flatpak_steam_override())
+
+    def test_from_our_flatpak_the_question_names_the_step_too(self):
+        self.flow.in_flatpak = True
+        self.addCleanup(setattr, self.flow, "in_flatpak", False)
+        with self.caught_dialog() as dialogs:
+            self.flow.add_roms([self.rom()])
+        self.assertIn(self.said("steam.flatpak.body"), dialogs[0].get_body())
+        self.assertIn("--talk-name=org.freedesktop.Flatpak", dialogs[0].get_extra_child().label.get_label())
 
     def test_the_close_steam_question_names_the_step_too(self):
         self.running = True

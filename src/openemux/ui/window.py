@@ -3354,7 +3354,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         key = self.FLATPAK_MIGRATION_TOASTS.get(status)
         if key is None or (status == "copied" and not count):
             return
-        toast = Adw.Toast(title=GLib.markup_escape_text(self.t(key, count=count)))
+        toast = Adw.Toast(title=self.t(key, count=count))
         toast.set_timeout(8)
         self.add_toast(toast)
 

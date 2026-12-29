@@ -324,12 +324,12 @@ class RetroArchLauncher:
     def _flatpak_fallback_prefix(self):
         """``flatpak run org.libretro.RetroArch``, when that is all there is.
 
-        Distinct from the Flatpak branch in ``_launch_prefix``: that one is
-        OpenEmux running *inside* a sandbox and reaching the host through
-        flatpak-spawn. This is OpenEmux running natively with no RetroArch of
-        its own, on a machine where the only one installed is a Flatpak --
-        which on aarch64, where libretro publishes no binary and
-        ``org.libretro.RetroArch`` is on Flathub, is a likely shape.
+        OpenEmux running natively (a source run, an ARM package) with no
+        RetroArch of its own, on a machine where the only one installed is a
+        Flatpak -- never the OpenEmux Flatpak, which bundles its own and has
+        no ``flatpak`` command inside (issue 1558). That is the shape
+        likely on aarch64, where libretro publishes no binary and
+        ``org.libretro.RetroArch`` is on Flathub.
         """
         if not shutil.which("flatpak"):
             return None

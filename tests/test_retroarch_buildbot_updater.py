@@ -551,11 +551,23 @@ class WhereCoresAreDownloadedToTests(unittest.TestCase):
             settings.pop("core_dir")
             return settings
 
-    def _updater(self, tmp_dir, home, bundled=None):
+    def _updater(self, tmp_dir, home, bundled=None, flatpak=None):
         with patch.object(
             retroarch_buildbot_updater, "platform_bundled_core_dir", return_value=bundled
+        ), patch.object(
+            retroarch_buildbot_updater, "flatpak_retroarch_dir", return_value=flatpak
         ), patch.object(Path, "home", classmethod(lambda _cls: home)):
             return RetroArchBuildbotUpdater(self._NoCoreDir(tmp_dir))
+
+    def test_the_flatpak_downloads_into_its_own_retroarchs_folder(self):
+        # Never the Flathub RetroArch's, whose cores are another runtime's
+        # (issue 1558), even when that folder is there.
+        with TemporaryDirectory() as tmp_dir:
+            home = Path(tmp_dir) / "home"
+            (home / ".config" / "retroarch" / "cores").mkdir(parents=True)
+            own = Path(tmp_dir) / "sandbox" / "config" / "retroarch"
+            updater = self._updater(tmp_dir, home, flatpak=own)
+        self.assertEqual(updater.core_dir, own / "cores")
 
     def test_the_windows_bundle_keeps_its_cores_beside_the_executable(self):
         with TemporaryDirectory() as tmp_dir:

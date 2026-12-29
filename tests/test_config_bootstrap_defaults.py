@@ -36,6 +36,34 @@ class ConfigBootstrapDefaultsTests(unittest.TestCase):
             manager.request_bootstrap_retry()
             self.assertTrue(manager.bootstrap_needs_run())
 
+    def test_the_flatpak_migration_state_round_trips(self):
+        # Issue 1558: what the copy from Flathub's RetroArch did, said once.
+        with TemporaryDirectory() as tmp_dir:
+            cfg_path = Path(tmp_dir) / "config.yaml"
+            manager = ConfigManager(config_file=cfg_path)
+            self.assertIsNone(manager.get_flatpak_migration())
+            manager.mark_flatpak_migration_announced()  # nothing stored: no-op
+            self.assertIsNone(manager.get_flatpak_migration())
+            manager.set_flatpak_migration({"status": "copied", "copied": {"system": 2}, "kept": 0, "error": ""})
+            stored = manager.get_flatpak_migration()
+            self.assertEqual(stored["status"], "copied")
+            self.assertFalse(stored["announced"])
+            self.assertTrue(stored["at"].endswith("Z"))
+            manager.mark_flatpak_migration_announced()
+            reread = ConfigManager(config_file=cfg_path).get_flatpak_migration()
+        self.assertTrue(reread["announced"])
+        self.assertEqual(reread["copied"], {"system": 2})
+
+    def test_the_updater_can_be_turned_on_again(self):
+        # The old Flatpak default wrote it off (issue 1558).
+        with TemporaryDirectory() as tmp_dir:
+            cfg_path = Path(tmp_dir) / "config.yaml"
+            manager = ConfigManager(config_file=cfg_path)
+            manager.config["runtime"]["retroarch"]["updater"]["enabled"] = False
+            manager.save_config()
+            manager.enable_retroarch_updater()
+            self.assertTrue(ConfigManager(config_file=cfg_path).get_retroarch_updater_settings()["enabled"])
+
     def test_locale_setter_normalizes_invalid_values(self):
         with TemporaryDirectory() as tmp_dir:
             cfg_path = Path(tmp_dir) / "config.yaml"

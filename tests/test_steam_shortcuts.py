@@ -209,20 +209,11 @@ class RunningTests(unittest.TestCase):
     def test_an_unreadable_proc_is_no_steam(self):
         self.assertFalse(steam.steam_running(proc=self.proc / "missing"))
 
-    def test_from_the_flatpak_the_host_answers(self):
-        runner = mock.Mock(return_value=mock.Mock(returncode=0))
-        self.assertTrue(steam.steam_running(in_flatpak=True, runner=runner))
-        self.assertEqual(runner.call_args[0][0][:2], ["flatpak-spawn", "--host"])
-        runner.return_value = mock.Mock(returncode=1)
-        self.assertFalse(steam.steam_running(in_flatpak=True, runner=runner))
-        runner.side_effect = OSError("no")
-        self.assertFalse(steam.steam_running(in_flatpak=True, runner=runner))
-
     def test_the_steam_command_per_install(self):
         self.assertEqual(steam.steam_command(SteamInstall("/s"), ["-shutdown"]), ["steam", "-shutdown"])
         self.assertEqual(
-            steam.steam_command(SteamInstall("/s", True), (), in_flatpak=True),
-            ["flatpak-spawn", "--host", "flatpak", "run", steam.FLATPAK_STEAM_ID],
+            steam.steam_command(SteamInstall("/s", True), ()),
+            ["flatpak", "run", steam.FLATPAK_STEAM_ID],
         )
 
     def test_shutdown_waits_for_steam_to_go(self):
@@ -247,7 +238,7 @@ class RunningTests(unittest.TestCase):
     def test_shutdown_asks_the_real_check_by_default(self):
         with mock.patch.object(steam, "steam_running", return_value=False) as running:
             self.assertTrue(steam.shutdown_steam(SteamInstall("/s"), runner=mock.Mock()))
-        running.assert_called_once_with(False)
+        running.assert_called_once_with()
 
     def test_steam_starts_again_detached(self):
         popen = mock.Mock()
