@@ -516,6 +516,34 @@ def table_view(ctx):
     ctx.show("SFC", view_mode="list")
 
 
+@scene("desktop/table-achievements", state="achievements")
+def table_achievements(ctx):
+    # Issue 1545: the trophy and the bar in the Table's Achievements column,
+    # one game of each state the card has (in progress, none unlocked,
+    # mastered, no set), from a made-up progress, never an account.
+    from openemux.core.achievements_cache import Progress
+
+    win = ctx.win
+    roms = win.playlist_manager.load_playlist("SFC")
+    sets = [(15, 40), (0, 24), (32, 32), None, (7, 50), (41, 60)]
+    progress = {
+        rom["path"]: Progress(index + 1, total, awarded, 0)
+        for index, (rom, counts) in enumerate(zip(roms, sets))
+        if counts is not None
+        for awarded, total in [counts]
+    }
+    achievements = win.achievements
+    ctx.patch_object(achievements, "_enabled", new=True)
+    ctx.patch_object(achievements.cache, "progress_for", side_effect=lambda path: progress.get(str(path)))
+    config = win.config_manager
+    before = config.get_table_columns()
+    ctx.actions.tool_set_table_columns({"columns": ["achievements"]})
+    ctx.cleanups.append(lambda: ctx.actions.tool_set_table_columns({"columns": before}))
+    ctx.show("SFC", view_mode="list")
+    win.pages.invalidate_contents()
+    win._reload_current_page()
+
+
 @scene("desktop/table-dividers", state="selection")
 def table_dividers(ctx):
     # Issue 1543: the column dividers over striped and selected rows, with

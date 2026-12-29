@@ -164,7 +164,8 @@ TABLE_COLUMN_CHARS = {
     "hack_author": 14,
     "hack_version": 8,
     "base_rom_version": 8,
-    ACHIEVEMENTS_COLUMN: 14,
+    # The trophy before the text (issue 1545): "32/32 · Mastered" fits.
+    ACHIEVEMENTS_COLUMN: 18,
     DUMP_COLUMN: 14,
 }
 

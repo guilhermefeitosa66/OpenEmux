@@ -26541,9 +26541,33 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   1. View mode menu ▸ "Columns" ▸ "Achievements".
   2. Click the column's header, twice.
 - **Expected:** 1: the column shows `15/40 · 37%`, `0/24`, `32/32 · Mastered`, or nothing for a game
-  without a set, matching the pills. 2: rows sort by progress, then the other way; games without a set
-  stay last.
-- **Check:** `tests/test_achievements_ui.py` (`test_the_table_column`), `tests/test_library_view.py` (`test_the_column_both_ways`).
+  without a set, matching the pills. Each cell starts with the trophy icon and, from the first unlock
+  on, has a slim progress bar under the text as full as the progress (issue 1545): `0/24` has the
+  trophy and no bar; a mastered game has the trophy in the accent color and a full bar; a game without
+  a set has an empty cell, no trophy and no empty bar. 2: rows sort by progress, then the other way;
+  games without a set stay last.
+- **Check:** `tests/test_achievements_ui.py` (`test_the_table_column`,
+  `test_the_table_cell_has_the_trophy_and_the_bar`, `test_a_game_without_a_set_leaves_the_cell_empty`),
+  `tests/test_library_view.py` (`test_the_column_both_ways`); gallery scene `desktop/table-achievements`.
+
+### RT-3053 — The Table's achievements cell stays legible narrow, in every theme, and is read aloud
+- **Area:** RetroAchievements library — Table view
+- **Mode:** MANUAL
+- **Preconditions:** RT-1320, with games in progress, at 0, mastered and without a set.
+- **Steps:**
+  1. Drag the edge of the "Achievements" header narrow, as far as it goes; then double-click it.
+  2. Switch the theme through "Dark", "Light" and a dark and a light built-in theme (for example
+     "Nord" and "Solarized Light"); hover a row and select one.
+  3. With Orca on, move to a row and read its "Achievements" cell.
+- **Expected:** 1: the text ellipsizes from its end (the percent or "Mastered" goes first), the trophy
+  and the bar stay, nothing overlaps the next column; the double-click puts the default width back,
+  where `32/32 · Mastered` fits whole. 2: the bar's fill is the theme's accent and its trough a faint
+  tint of the text color, visible on striped, hovered and selected rows; the mastered trophy takes
+  the accent. 3: Orca says "15 of 40 achievements" (the numbers of that game); an empty cell says
+  nothing.
+- **Check:** `tools/lookbook_gallery.py --only desktop/table-achievements --themes <every built-in>`
+  in the devbox; suite files `tests/test_achievements_ui.py`
+  (`test_a_narrow_column_keeps_the_trophy_and_the_bar`, `test_the_table_cell_says_the_progress`).
 
 ### RT-1321 — Big Picture shows achievements
 - **Area:** RetroAchievements library
