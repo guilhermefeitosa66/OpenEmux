@@ -33630,6 +33630,41 @@ Android only (issue 1519).
   dual-core mode deadlocks while saving a state) and the game's `.state` and `.state.auto` files
   appear under `~/.openemux/states/WII/` (`GC/` for the GameCube; inside a `dolphin-emu/` folder when
   RetroArch sorts states by core); suite file `tests/test_wii.py` (`TheSaveStateTests`).
+
+## Desktop — The controller type reaches the core (issue 1526)
+
+RetroArch reads a port's device (`input_libretro_device_pN`) from a remap file only, never from the
+config a launch appends. So a launch whose console has a "Controller type" chosen writes it into
+`~/.openemux/runtime/remaps/<core's name>/<core's name>.rmp` and points RetroArch's remap folder
+there for that launch, as the Wii does since issue 1513. Only the cores whose device ids were read
+from the core get it (Beetle PSX, Beetle PSX HW and PCSX-ReARMed for the PlayStation, Genesis Plus
+GX for the Mega Drive, Snes9x and bsnes for the Super Nintendo); another core keeps its own default
+and the launch log says `controller type <id> not sent to <core>`.
+
+### RT-3053 — A PlayStation game set to DualShock starts with the analog pad
+- **Area:** Input — Controller type
+- **Mode:** MANUAL
+- **Preconditions:** A PlayStation game of the player's own that uses the analog sticks, on the
+  console's default core (Beetle PSX); a Mega Drive game that uses the six-button pad.
+- **Steps:**
+  1. Open "Settings" → "Input", pick "Sony PlayStation" and set "Controller type" to "DualShock".
+  2. Start the PlayStation game; open RetroArch's Quick Menu (F1) → "Controls" → "Port 1 Controls".
+  3. Close the Quick Menu and move the left stick in game.
+  4. Set the Mega Drive's "Controller type" to "MD Joypad 6 Button", start the Mega Drive game and
+     press X, Y and Z.
+  5. Set the PlayStation back to "Core default" and start the PlayStation game again; open the
+     Quick Menu → "Controls" → "Port 1 Controls".
+- **Expected:** 2: "Device Type" reads "DualShock". 3: the stick moves the character. 4: X, Y and Z
+  do the game's six-button actions. 5: "Device Type" reads the core's own default (the standard
+  PlayStation controller). A remap file of the player's own under `~/.config/retroarch` is
+  unchanged throughout.
+- **Check:** human only for the game; during step 2,
+  `cat ~/.openemux/runtime/remaps/"Beetle PSX"/"Beetle PSX.rmp"` prints
+  `input_libretro_device_p1 = "517"`; suite files `tests/test_retroarch_launcher.py`
+  (`test_a_playstation_dualshock_goes_where_retroarch_reads_it`,
+  `test_a_core_whose_ids_are_not_known_keeps_its_default`) and `tests/test_input_profiles.py`
+  (`ControllerTypeCoreTests`).
+
 ## Desktop — Graphics settings for the 3D consoles (issue 1530)
 
 The 3D consoles (GameCube, Wii, 3DS, PS2, PSP, Dreamcast, N64, PlayStation, DS, Saturn on Kronos)

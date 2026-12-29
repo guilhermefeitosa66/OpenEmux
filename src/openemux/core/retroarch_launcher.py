@@ -24,6 +24,7 @@ from openemux.core.input_actions import (
 from openemux.core.input_profiles import (
     EXTRA_PORT_DEVICE_IDS,
     PLAYER1_DEVICE_IDS,
+    controller_type_core,
     device_type_for,
     normalize_analog_dpad_mode,
     normalize_controller_type,
@@ -594,6 +595,7 @@ class RetroArchLauncher:
         overrides = input_baseline.baseline_overrides()
         overrides.update(self._input_overrides(console))
         overrides.update(self._wii_controller_overrides(console, rom_path, overrides))
+        overrides.update(self._port_device_overrides(console, core_filename))
         overrides.update(self._joypad_driver_overrides())
         overrides.update(self._desktop_ui_overrides())
         overrides.update(DEFAULT_NOTIFICATION_OVERRIDES)
@@ -788,6 +790,8 @@ class RetroArchLauncher:
         # Left out entirely when unset, so the core keeps its own default --
         # PlayStation boots as a digital pad, and an analog game needs
         # DualShock chosen here just as it does in RetroArch.
+        # RetroArch reads these from a remap file only, which
+        # _port_device_overrides writes (issue 1526).
         controller_type = normalize_controller_type(
             profile.get("controller_type"), console
         )
@@ -855,6 +859,37 @@ class RetroArchLauncher:
             )
         )
         return result
+
+    def _port_device_overrides(self, console, core_filename):
+        """The remap file that carries the console's controller type (issue 1526).
+
+        ``_input_overrides`` writes the chosen device into the appended config,
+        where RetroArch never reads it: a port's device comes from a remap file
+        only (``port_remap``). So a launch with a controller type writes one,
+        for port 1 and every enabled extra port, under the core's own name. A
+        core whose ids were not read (``CONTROLLER_TYPE_CORES``) is not handed
+        one: the same number can be another controller to it. No choice writes
+        nothing, and the Wii has its own (``_wii_controller_overrides``).
+        """
+        if resolve_system_id(console) == "WII" or not core_filename:
+            return {}
+        profile = self.config_manager.get_input_profile(console)
+        device = normalize_controller_type(profile.get("controller_type"), console)
+        if device is None:
+            return {}
+        library_name = controller_type_core(console, core_filename, device)
+        if library_name is None:
+            logger.info(
+                "launch: controller type %s not sent to %s: its device ids are not known",
+                device, Path(str(core_filename)).name,
+            )
+            return {}
+        lines = {"input_libretro_device_p1": f'"{device}"'}
+        devices = profile.get("devices", {}) or {}
+        for device_id in EXTRA_PORT_DEVICE_IDS:
+            if (devices.get(device_id) or {}).get("enabled"):
+                lines[f"input_libretro_device_p{player_for_device(device_id)}"] = f'"{device}"'
+        return port_remap.write(self.config_manager.get_runtime_dir(), library_name, lines)
 
     def _asset_overrides(self, launch_prefix=None):
         """Point RetroArch at the fonts and icons OpenEmux downloaded.
