@@ -20,6 +20,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = REPO_ROOT / "vendors" / "manifest.json"
 SCRIPT_PATH = REPO_ROOT / "scripts" / "vendor_retroarch.py"
 
+#: The suffix of a RetroArch OpenEmux builds from its fork (issue 1556).
+OPENEMUX_MARKER = "-openemux."
+FORK = "https://github.com/guilhermefeitosa66/openemux-retroarch"
+
 #: Fields without which an artifact cannot be fetched, checked, or explained to
 #: whoever has to bump it next.
 REQUIRED_FIELDS = (
@@ -111,6 +115,47 @@ class LinuxArtifactTests(unittest.TestCase):
                 self.assertFalse(entry["dest"].endswith(".AppImage"))
 
 
+class WindowsArtifactTests(unittest.TestCase):
+    """Windows ships RetroArch with OpenEmux patches (issue 1559)."""
+
+    def setUp(self):
+        self.entry = _artifacts()["win64"]
+
+    def test_it_is_openemuxs_build_from_the_fork(self):
+        version = self.entry["version"]
+        self.assertRegex(version, r"^\d+\.\d+\.\d+-openemux\.\d+$")
+        tag = f"v{version}"
+        # The release asset of the fork's tag: upstream's RetroArch.7z tree
+        # with retroarch.exe swapped, so it unpacks like the buildbot archive.
+        self.assertEqual(self.entry["kind"], "archive-7z")
+        self.assertEqual(
+            self.entry["url"],
+            f"{FORK}/releases/download/{tag}/RetroArch-Win64-openemux.7z",
+        )
+        self.assertEqual(self.entry["license"], "GPL-3.0-or-later")
+
+    def test_it_names_its_corresponding_source(self):
+        # GPLv3 section 6: the tag's tree plus the workflow that built it.
+        tag = f"v{self.entry['version']}"
+        self.assertEqual(self.entry["source"], f"{FORK}/tree/{tag}")
+        # Pinned to the commit that built the asset, never a branch: a branch
+        # head moves on, and the link in every installer already shipped
+        # would stop describing the binary in it.
+        self.assertRegex(self.entry["build_recipe"], rf"^{FORK}/blob/[0-9a-f]{{40}}/")
+        self.assertTrue(
+            self.entry["build_recipe"].endswith("/.github/workflows/openemux-windows.yml")
+        )
+        self.assertIn("with OpenEmux patches", self.entry["description"])
+
+    def test_the_entrypoint_is_the_exe_the_launcher_runs_on_windows(self):
+        vendored = f"{self.entry['dest']}/{self.entry['entrypoint']}"
+        source = (REPO_ROOT / "src" / "openemux" / "core" / "platform.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertEqual(vendored, "vendors/RetroArch-Win64/retroarch.exe")
+        self.assertIn('"vendors/RetroArch-Win64/retroarch.exe"', source)
+
+
 class MacosArtifactTests(unittest.TestCase):
     """The RetroArch both macOS .dmg files carry (issue 1110)."""
 
@@ -126,8 +171,15 @@ class MacosArtifactTests(unittest.TestCase):
         self.assertEqual(self.entry["license"], "GPL-3.0-or-later")
 
     def test_it_is_the_same_version_as_the_other_platforms(self):
-        versions = {entry["version"] for entry in _artifacts().values()}
-        self.assertEqual(versions, {self.entry["version"]})
+        # The same upstream RetroArch everywhere. A platform already on
+        # OpenEmux's build of it carries the marker suffix
+        # (1.22.2-openemux.1, issue 1556); the upstream version before it is
+        # what has to agree.
+        versions = {
+            entry["version"].split(OPENEMUX_MARKER)[0]
+            for entry in _artifacts().values()
+        }
+        self.assertEqual(versions, {self.entry["version"].split(OPENEMUX_MARKER)[0]})
 
     def test_the_entrypoint_is_the_binary_the_launcher_execs_on_macos(self):
         # Read from the source rather than imported: platform.py picks the path
