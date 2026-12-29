@@ -210,7 +210,11 @@ class SteamFlow:
             self._say(t("steam.toast.not_found"), timeout=6)
             return
         job = {"add": list(add), "remove": list(remove), "app": app, "verb": verb, "count": count}
-        if steam.steam_running(self.in_flatpak):
+        if self.in_flatpak:
+            # The sandbox can neither see Steam nor close it (issue 1558).
+            self._ask_to_close_by_hand(target, job)
+            return
+        if steam.steam_running():
             self._ask_to_close(target, job)
             return
         self._start(target, job, restart=False)
@@ -236,6 +240,33 @@ class SteamFlow:
         dialog.connect("response", _on_response)
         dialog.present(self.win)
 
+    def _ask_to_close_by_hand(self, target, job):
+        """From the Flatpak: ask the user to close Steam, then write.
+
+        Steam rewrites its shortcuts when it exits, so a change made while it
+        runs is lost. The Flatpak cannot tell whether it runs, nor close and
+        start it again, so the user is asked to, and Steam is not restarted.
+        """
+        t = self.win.t
+        body = t("steam.sandbox.body")
+        if target.install.flatpak:
+            body += "\n\n" + t("steam.flatpak.body")
+        dialog = Adw.AlertDialog(heading=t("steam.sandbox.heading"), body=body)
+        if target.install.flatpak:
+            dialog.set_extra_child(command_box(steam.flatpak_steam_override()))
+        dialog.add_response("cancel", t("dialog.cancel"))
+        dialog.add_response("closed", t("steam.sandbox.confirm"))
+        dialog.set_response_appearance("closed", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("closed")
+        dialog.set_close_response("cancel")
+
+        def _on_response(_dialog, response):
+            if response == "closed":
+                self._start(target, job, restart=False)
+
+        dialog.connect("response", _on_response)
+        dialog.present(self.win)
+
     def _start(self, target, job, restart):
         self.busy = True
         task = self.win.tasks.begin("steam", self.win.t("steam.banner.writing"))
@@ -252,7 +283,7 @@ class SteamFlow:
 
     def run_job(self, target, job, restart=False):
         """The worker's part: close Steam, gather the art, write, start Steam."""
-        if restart and not steam.shutdown_steam(target.install, self.in_flatpak):
+        if restart and not steam.shutdown_steam(target.install):
             return {"error": self.win.t("steam.toast.close_failed")}
         if self.store.account() != target.account.id:
             # The owned list belongs to one account: the first write pins it,
@@ -266,7 +297,7 @@ class SteamFlow:
             self.store.set_owned(owned)
         finally:
             if restart:
-                steam.start_steam(target.install, self.in_flatpak)
+                steam.start_steam(target.install)
         return {"report": report, **art_notes}
 
     # -- what to write ------------------------------------------------------------

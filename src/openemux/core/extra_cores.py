@@ -16,8 +16,8 @@ This module is the app's side of that:
   into the core directory; and which, at start-up, brings an installed core
   up to date when the manifest names a different build.
 
-Inside Flatpak nothing is downloaded, as for every other core: RetroArch's
-Flatpak manages its own cores, and OpenEmux does not write binaries into it.
+The Flatpak downloads them too, into its bundled RetroArch's own cores
+folder in the sandbox (issue 1558).
 """
 
 import hashlib
@@ -30,7 +30,7 @@ from pathlib import Path
 
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.check_schedule import OPTIONAL_CORES, RateLimited, retry_after_seconds
-from openemux.core.paths import is_running_in_flatpak, store_path
+from openemux.core.paths import store_path
 from openemux.core.platform import BUILDBOT_OS, CORE_SUFFIX, MACHINE, core_stem
 from openemux.core.state_recovery import quarantine_state_file
 
@@ -163,7 +163,7 @@ class ExtraCoreInstaller:
 
     def available(self):
         """Whether this install may download cores at all."""
-        return self.enabled and not is_running_in_flatpak()
+        return self.enabled
 
     def fetch_manifest(self):
         """The latest release's manifest; raises :class:`ManifestError`.

@@ -31,7 +31,7 @@ from openemux.core.input_profiles import (
     normalize_turbo_settings,
     player_for_device,
 )
-from openemux.core.paths import PATH_ERRORS, is_running_in_flatpak
+from openemux.core.paths import PATH_ERRORS
 from openemux.core.platform import (
     IS_MACOS,
     IS_WINDOWS,
@@ -222,41 +222,11 @@ class RetroArchLauncher:
     def _launch_prefix(self, force_extract=False):
         """Return (argv_prefix, error).
 
-        Inside a Flatpak, delegate to the RetroArch Flatpak on the host via
-        flatpak-spawn (both apps see the same absolute paths under the real
-        home, which RetroArch reads via its own ``--filesystem=host``).
-        Otherwise resolve a native/vendored RetroArch binary.
+        Resolve a native/vendored RetroArch binary. Inside the OpenEmux
+        Flatpak that is the RetroArch it bundles, at the vendored path under
+        ``/app``, run as a child of the app in the same sandbox (issue 1558):
+        nothing goes through ``flatpak-spawn`` any more.
         """
-        if is_running_in_flatpak():
-            if not shutil.which("flatpak-spawn"):
-                return None, "flatpak-spawn is unavailable; cannot reach RetroArch on the host."
-            prefix = [
-                "flatpak-spawn",
-                "--host",
-                "flatpak",
-                "run",
-                # Without --die-with-parent the process handle we keep is
-                # useless as a stop button: flatpak-spawn does forward our
-                # SIGTERM to the host, but it stops at `flatpak run` -- bwrap
-                # lives in its own systemd scope and RetroArch plays on inside
-                # a sandbox nothing can reach. That is how closing the game
-                # window left a game running with no window, audible and only
-                # killable from a process manager. With the flag the sandbox
-                # dies with the process we signalled.
-                "--die-with-parent",
-            ]
-            if x11_display_available():
-                # What we do to WAYLAND_DISPLAY in *our* environment does not
-                # reach the sandbox -- flatpak-spawn runs `flatpak run` with
-                # the host's. Denying the socket does: libwayland's fallback
-                # to "wayland-0" finds nothing in there either (#1398). It is
-                # also what makes the RetroArch
-                # Flatpak's --socket=fallback-x11 actually hand out X11, so
-                # the game runs as the X client the bar expects (#267, #469).
-                prefix.append("--nosocket=wayland")
-            prefix.append(RETROARCH_FLATPAK_ID)
-            return prefix, None
-
         retroarch_path = self._resolve_retroarch_binary()
         if not retroarch_path:
             # Last resort before giving up: a RetroArch Flatpak on this same
@@ -281,8 +251,6 @@ class RetroArchLauncher:
         (issue #248). False for everything OpenEmux ships since issue #328;
         true when the user pointed the setting at an AppImage of their own.
         """
-        if is_running_in_flatpak():
-            return False
         return is_appimage(self._resolve_retroarch_binary() or "")
 
     @staticmethod
@@ -1873,40 +1841,12 @@ class RetroArchLauncher:
     def kill_process(self, proc):
         """Last resort, for a game that ignored both QUIT and SIGTERM.
 
-        Inside a Flatpak the handle we hold is the ``flatpak-spawn`` relay,
-        and SIGKILL is the one signal it cannot forward -- killing the relay
-        there would only orphan RetroArch for good. The sandbox is stopped on
-        the host instead, and the relay is killed afterwards so nothing is
-        left waiting on it.
+        The handle is RetroArch itself on every package, the Flatpak
+        included since it runs RetroArch in its own sandbox (issue 1558).
         """
-        killed = False
-        if is_running_in_flatpak():
-            killed = self._host_kill_retroarch()
         try:
             proc.kill()
             return True
         except Exception as exc:  # noqa: BLE001 - a dead process must not raise
             logger.warning("failed to kill RetroArch: %s", exc)
-            return killed
-
-    @staticmethod
-    def _host_kill_retroarch():
-        """Stop the RetroArch Flatpak instance from inside our own sandbox."""
-        if not shutil.which("flatpak-spawn"):
-            return False
-        try:
-            subprocess.run(
-                ["flatpak-spawn", "--host", "flatpak", "kill", RETROARCH_FLATPAK_ID],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-                # A no-op under Flatpak, where this normally runs; correct if
-                # it is ever reached from the AppImage, where handing the
-                # host's flatpak the bundle's loader path breaks it.
-                env=host_env(os.environ),
-            )
-            logger.info("stopped the RetroArch Flatpak instance on the host")
-            return True
-        except Exception as exc:  # noqa: BLE001 - best effort, never raises
-            logger.warning("failed to stop the RetroArch Flatpak instance: %s", exc)
             return False

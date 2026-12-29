@@ -301,27 +301,15 @@ def flatpak_steam_override():
 
 # ----- Steam running ---------------------------------------------------------
 
-def _host_prefix(in_flatpak):
-    return ["flatpak-spawn", "--host"] if in_flatpak else []
-
-
-def steam_running(in_flatpak=False, proc=Path("/proc"), runner=subprocess.run):
+def steam_running(proc=Path("/proc")):
     """Whether a Steam client process is running on this machine.
 
     A process named ``steam`` -- the client, native or the Flatpak's, which
-    the host sees too. From inside OpenEmux's own Flatpak the sandbox sees
-    none of the host's processes, so the host's ``pgrep`` answers.
+    the host sees too. Not asked from inside OpenEmux's own Flatpak: the
+    sandbox sees none of the host's processes and, since issue 1558, may not
+    run anything on the host either, so the flow asks the user instead
+    (``ui.steam_flow``).
     """
-    if in_flatpak:
-        try:
-            result = runner(
-                ["flatpak-spawn", "--host", "pgrep", "-x", "steam"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            logger.info("steam: running check failed: %s", exc)
-            return False
-        return result.returncode == 0
     try:
         entries = list(Path(proc).iterdir())
     except OSError:
@@ -337,16 +325,16 @@ def steam_running(in_flatpak=False, proc=Path("/proc"), runner=subprocess.run):
     return False
 
 
-def steam_command(install, args=(), in_flatpak=False):
+def steam_command(install, args=()):
     """``argv`` that runs Steam's own client with ``args``."""
     if install.flatpak:
         base = ["flatpak", "run", FLATPAK_STEAM_ID]
     else:
         base = ["steam"]
-    return [*_host_prefix(in_flatpak), *base, *args]
+    return [*base, *args]
 
 
-def shutdown_steam(install, in_flatpak=False, runner=subprocess.run, is_running=None,
+def shutdown_steam(install, runner=subprocess.run, is_running=None,
                    sleep=time.sleep, wait_s=SHUTDOWN_WAIT_S):
     """Ask Steam to exit with ``steam -shutdown`` and wait for it. True once it is gone.
 
@@ -355,10 +343,10 @@ def shutdown_steam(install, in_flatpak=False, runner=subprocess.run, is_running=
     """
     if is_running is None:
         def is_running():
-            return steam_running(in_flatpak)
+            return steam_running()
     try:
         runner(
-            steam_command(install, ["-shutdown"], in_flatpak),
+            steam_command(install, ["-shutdown"]),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
@@ -375,11 +363,11 @@ def shutdown_steam(install, in_flatpak=False, runner=subprocess.run, is_running=
     return True
 
 
-def start_steam(install, in_flatpak=False, popen=subprocess.Popen):
+def start_steam(install, popen=subprocess.Popen):
     """Start Steam again, detached, its output nowhere near ours."""
     try:
         popen(
-            steam_command(install, (), in_flatpak),
+            steam_command(install, ()),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             close_fds=True, start_new_session=True,
         )

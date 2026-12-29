@@ -3,7 +3,13 @@ from dataclasses import dataclass
 
 from openemux import __version__
 from openemux.core.cores import core_search_dirs, pickable_core_filenames
-from openemux.core.paths import get_project_root, is_running_in_flatpak
+from openemux.core import flatpak_migration
+from openemux.core.paths import (
+    flatpak_retroarch_dir,
+    get_project_root,
+    get_real_home,
+    is_running_in_flatpak,
+)
 from openemux.core.platform import CORE_SUFFIX, IS_WINDOWS, VENDORED_RETROARCH
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.retroarch_buildbot_updater import (
@@ -35,12 +41,12 @@ def menu_assets_apply():
 
     Only where the game runs in the vendored Linux RetroArch, which has no
     ``assets/`` (issue 1108). Not on Windows, whose portable tree carries its
-    own beside ``retroarch.exe``; not inside Flatpak, where the RetroArch
-    Flatpak ships its own; not where no RetroArch is vendored (the ARM
+    own beside ``retroarch.exe``; not where no RetroArch is vendored (the ARM
     packages), since the distribution's RetroArch has its own and the
-    launcher would not point it at ours.
+    launcher would not point it at ours. The Flatpak is a vendored install
+    here: it bundles RetroArch at the vendored path (issue 1558).
     """
-    return not IS_WINDOWS and not is_running_in_flatpak() and vendored_retroarch_present()
+    return not IS_WINDOWS and vendored_retroarch_present()
 
 
 def menu_assets_owed(config_manager):
@@ -56,6 +62,22 @@ def menu_assets_owed(config_manager):
     if not config_manager.get_retroarch_updater_settings().get("enabled", True):
         return False
     return not has_menu_assets(menu_assets_dir(config_manager.get_runtime_dir()))
+
+
+#: The id of the Flatpak's one-time copy from Flathub's RetroArch (issue 1558).
+FLATPAK_MIGRATION_STEP = "flatpak_retroarch_migration"
+
+
+def flatpak_migration_owed(config_manager):
+    """Whether the Flatpak still has to copy the Flathub RetroArch's files.
+
+    Only inside the Flatpak, and until a run of the step ended in a final
+    status: a full disk or a write error leaves it owed for the next start.
+    """
+    if not is_running_in_flatpak():
+        return False
+    stored = config_manager.get_flatpak_migration()
+    return stored is None or stored.get("status") not in flatpak_migration.FINAL_STATUSES
 
 
 @dataclass
@@ -87,7 +109,9 @@ class FirstBootBootstrapper:
         self.updater = RetroArchBuildbotUpdater(self.config_manager)
 
     def needs_bootstrap(self):
-        return self.config_manager.bootstrap_needs_run()
+        # An existing Flatpak install's first start after issue 1558 opens the
+        # first-boot window once more, for the copy alone.
+        return self.config_manager.bootstrap_needs_run() or flatpak_migration_owed(self.config_manager)
 
     def run(self, on_event=None):
         steps = [
@@ -96,6 +120,12 @@ class FirstBootBootstrapper:
             BootstrapStep("input_profiles_seed", "bootstrap.step.input_profiles", self._step_input_profiles),
             BootstrapStep("playlists_seed", "bootstrap.step.playlists", self._step_playlists),
             BootstrapStep("retroarch_environment", "bootstrap.step.retroarch_env", self._step_retroarch_env),
+        ]
+        if is_running_in_flatpak():
+            steps.append(
+                BootstrapStep(FLATPAK_MIGRATION_STEP, "bootstrap.step.flatpak_migration", self._step_flatpak_migration)
+            )
+        steps += [
             # The id predates issue #442 and no longer means "all": it is kept
             # because it is persisted in every config's completed_steps.
             BootstrapStep("retroarch_download_all_cores", "bootstrap.step.retroarch_cores", self._step_retroarch_cores),
@@ -103,6 +133,9 @@ class FirstBootBootstrapper:
         total_steps = len(steps)
         state = self.config_manager.get_bootstrap_state()
         completed_steps = set(state.get("completed_steps", []))
+        if flatpak_migration_owed(self.config_manager):
+            # A run cut short by a full disk is listed as done: it is not.
+            completed_steps.discard(FLATPAK_MIGRATION_STEP)
 
         self.config_manager.start_bootstrap_run()
         if on_event:
@@ -205,6 +238,26 @@ class FirstBootBootstrapper:
     def _step_retroarch_env(self, on_event=None):
         return self.updater.ensure_environment()
 
+    def _step_flatpak_migration(self, on_event=None):
+        """Copy the Flathub RetroArch's files into the bundled one's (issue 1558).
+
+        Copies, never moves (``flatpak_migration``). The first run also turns
+        the core updater on: the Flatpak used to write it off, with no control
+        anywhere to change that, so the value was a default and nobody's
+        choice. An install whose first boot is long done has its cores owed
+        again, and they come down under the window's banner.
+        """
+        first = self.config_manager.get_flatpak_migration() is None
+        result = flatpak_migration.migrate(
+            flatpak_migration.legacy_dir(get_real_home()), flatpak_retroarch_dir()
+        )
+        self.config_manager.set_flatpak_migration(result.to_state())
+        if first:
+            self.config_manager.enable_retroarch_updater()
+            self.updater.settings = self.config_manager.get_retroarch_updater_settings()
+            self.config_manager.mark_deferred_assets_pending()
+        return result.to_state()
+
     def _step_retroarch_cores(self, on_event=None):
         """Owe every download to the background; the window opens at once.
 
@@ -217,10 +270,6 @@ class FirstBootBootstrapper:
         playable set first; a game whose core has not arrived yet fetches it
         on launch. Offline, the debt simply stays owed for the next start.
         """
-        if is_running_in_flatpak():
-            # Cores are managed by the RetroArch Flatpak's own updater; OpenEmux
-            # must not download binaries into its sandbox.
-            return {"skipped": "flatpak", "cores": {}, "shaders": {}, "warning": None}
         if self.updater.settings.get("enabled", True):
             self.config_manager.mark_deferred_assets_pending()
         return {"deferred": True, "cores": {}, "shaders": {}, "warning": None}
@@ -399,11 +448,10 @@ class FirstBootBootstrapper:
         """Fetch the cores ``console`` names, for a launch that found none (issue 909).
 
         ``"ready"`` when one came down, ``"cancelled"`` when the event was
-        set, ``"failed"`` otherwise; ``"ready"`` at once inside Flatpak or
-        with the updater off, where the launcher is the one to say what is
-        missing.
+        set, ``"failed"`` otherwise; ``"ready"`` at once with the updater
+        off, where the launcher is the one to say what is missing.
         """
-        if is_running_in_flatpak() or not self.updater.settings.get("enabled", True):
+        if not self.updater.settings.get("enabled", True):
             return "ready"
         candidates = get_downloadable_core_candidates(console)
         if not candidates:
@@ -436,7 +484,7 @@ class FirstBootBootstrapper:
             "disabled": False,
             "unlisted": [],
         }
-        if is_running_in_flatpak() or not self.updater.settings.get("enabled", True):
+        if not self.updater.settings.get("enabled", True):
             summary["disabled"] = True
             return summary
         if not summary["wanted"]:
@@ -479,10 +527,10 @@ class FirstBootBootstrapper:
 
         The only way such a core comes down (``systems.OPT_IN_CORES``).
         ``"ready"`` once it is on disk, ``"cancelled"`` or ``"failed"``
-        otherwise, and ``"unavailable"`` inside Flatpak or with the updater
-        off, where OpenEmux downloads no core at all.
+        otherwise, and ``"unavailable"`` with the updater off, where OpenEmux
+        downloads no core at all.
         """
-        if is_running_in_flatpak() or not self.updater.settings.get("enabled", True):
+        if not self.updater.settings.get("enabled", True):
             return "unavailable"
         summary = self.updater.download_all(
             on_progress=on_progress, only=[filename], cancel_event=cancel_event
@@ -508,8 +556,6 @@ class FirstBootBootstrapper:
         missing. ``ignore_unavailable`` leaves out the names this version
         already learned the buildbot does not build for this machine.
         """
-        if is_running_in_flatpak():
-            return []
         dirs = core_search_dirs(get_project_root())
         missing = [
             name
