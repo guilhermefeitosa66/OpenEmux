@@ -496,6 +496,103 @@ class NintendoDsTouchscreenTests(unittest.TestCase):
         self.assertEqual(text, (Path(folder) / f"{overlay_bar.HIDDEN_PRESET}.glslp").read_text())
 
 
+def _page_keys(path):
+    """{page name: {key suffix: value}} for every page of a bar cfg."""
+    names, keys = {}, {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        match = re.match(r'^overlay(\d+)_([a-z_]+) = "?([^"]*)"?$', line)
+        if match:
+            page, key, value = match.groups()
+            if key == "name":
+                names[page] = value
+            keys.setdefault(page, {})[key] = value
+    return {names[page]: values for page, values in keys.items()}
+
+
+def _bar_bottom(aspect, desc_y, half_h, overlay_aspect=4.0 / 3.0, y_separation=True):
+    """Where RetroArch 1.22.2 draws a descriptor's bottom edge, as a share of
+    the window's height, under ``input_overlay_auto_scale``.
+
+    ``input_overlay_parse_layout``: a window narrower than the overlay scales
+    it to the width (``y_scale``) and, with auto y separation, sets
+    ``y_separation``; ``input_overlay_scale`` then centres the box and moves
+    every descriptor below the middle down by that much.
+    """
+    y_scale, separation = 1.0, 0.0
+    if aspect <= overlay_aspect:
+        y_scale = aspect / overlay_aspect
+        if y_separation:
+            separation = ((1.0 / y_scale) - 1.0) * 0.5
+    mod_y = 0.5 + (0.0 - 0.5) * y_scale
+    shift = separation if desc_y > 0.5 + 0.0001 else -separation if desc_y < 0.5 - 0.0001 else 0.0
+    return mod_y + (desc_y + shift) * y_scale + half_h * y_scale
+
+
+class ViewportReserveTests(unittest.TestCase):
+    """Issue 1557: the pages tell our RetroArch how much to keep clear."""
+
+    CFGS = (overlay_bar.OVERLAY_CFG, overlay_bar.TRANSLUCENT_CFG)
+
+    def test_every_shown_page_reserves_the_strip_and_every_hidden_one_nothing(self):
+        for cfg in self.CFGS:
+            pages = _page_keys(cfg)
+            self.assertEqual(len(pages), 64)
+            for name, keys in pages.items():
+                with self.subTest(cfg=cfg.name, page=name):
+                    expected = overlay_bar.MARGIN if name.startswith("b") else 0.0
+                    self.assertAlmostEqual(float(keys["viewport_reserve_bottom"]), expected, places=6)
+
+    def test_the_key_fits_retroarchs_page_key_buffer(self):
+        # The fork's fix widened task_overlay.c's conf_key to 64 bytes; the
+        # longest page index the bar uses has to fit with its terminator.
+        longest = max(f"overlay{page}_viewport_reserve_bottom" for page in range(64))
+        self.assertLess(len(longest), 64)
+
+    def test_every_page_anchors_the_bar_to_the_bottom_edge(self):
+        for cfg in self.CFGS:
+            for name, keys in _page_keys(cfg).items():
+                with self.subTest(cfg=cfg.name, page=name):
+                    self.assertEqual(keys["auto_y_separation"], "true")
+
+    def test_a_narrow_window_keeps_the_bar_on_the_bottom_edge(self):
+        # The study's 900x820 window, and narrower: the bar used to float up
+        # over the picture. Landscape windows were already right.
+        text = overlay_bar.OVERLAY_CFG.read_text(encoding="utf-8")
+        strip = re.search(r'^overlay0_desc0 = "nul,[^,]+,([^,]+),rect,[^,]+,([^"]+)"', text, re.M)
+        center, half_h = float(strip.group(1)), float(strip.group(2))
+        for aspect in (900 / 820, 1.0, 9 / 16, 4 / 3, 16 / 9, 21 / 9):
+            with self.subTest(aspect=round(aspect, 3)):
+                self.assertAlmostEqual(_bar_bottom(aspect, center, half_h), 1.0, places=4)
+        # What it was without the separation, in the study's window.
+        self.assertLess(_bar_bottom(900 / 820, center, half_h, y_separation=False), 0.95)
+
+    def test_the_bezel_pages_keep_the_reserve(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        staged = overlay_bar.stage_assets(Path(tmp.name) / "runtime")
+        image = Path(tmp.name) / "frame.png"
+        image.write_bytes(b"\x89PNG fake bezel")
+        for translucent in (False, True):
+            with self.subTest(translucent=translucent):
+                source = staged / (overlay_bar.TRANSLUCENT_CFG if translucent else overlay_bar.OVERLAY_CFG).name
+                bezel = overlay_bar.write_bezel_overlay(staged, image, translucent=translucent)
+                for name, keys in _page_keys(bezel).items():
+                    original = _page_keys(source)[name]
+                    self.assertEqual(keys["viewport_reserve_bottom"], original["viewport_reserve_bottom"])
+                    self.assertEqual(keys["auto_y_separation"], "true")
+
+    def test_the_netplay_pages_keep_the_reserve(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        copy = Path(tmp.name) / "openemux-bar.cfg"
+        copy.write_text(overlay_bar.OVERLAY_CFG.read_text(encoding="utf-8"), encoding="utf-8")
+        for client in (False, True):
+            with self.subTest(client=client):
+                session = _page_keys(overlay_bar.write_netplay_overlay(copy, client=client))
+                for name, keys in _page_keys(overlay_bar.OVERLAY_CFG).items():
+                    self.assertEqual(session[name]["viewport_reserve_bottom"], keys["viewport_reserve_bottom"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

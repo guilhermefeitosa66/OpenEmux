@@ -35,6 +35,12 @@ Hiding the bar frees that strip for the game: the hide and show buttons also
 send ``shader_next``, and the launcher points RetroArch's shader directory
 at a folder holding exactly two presets, with and without the margin pass.
 
+On RetroArch with OpenEmux patches (issue 1557) no shader does that: every
+page carries ``overlayN_viewport_reserve_bottom``, the strip's share of the
+height on the ``b...`` pages and 0 on the ``h...`` ones, and RetroArch fits the
+picture above it -- the pointer and the DS/3DS touchscreen included. The page
+swap the hide button already does is what changes it.
+
 Output is committed (``src/openemux/data/overlay``): building it needs
 GdkPixbuf's SVG loader, which the app does not. Run it again after changing
 anything here:
@@ -52,7 +58,8 @@ from gi.repository import GdkPixbuf  # noqa: E402
 OUT = Path(__file__).resolve().parent.parent / "src" / "openemux" / "data" / "overlay"
 W, H = 960.0, 720.0
 #: The bottom margin kept for the bar, in reference pixels. Must agree with
-#: ``MARGIN`` in the margin shaders (STRIP / H).
+#: ``MARGIN`` in the margin shaders and ``overlay_bar.MARGIN`` (STRIP / H),
+#: which is also each shown page's ``viewport_reserve_bottom``.
 STRIP = 60.0
 CY = H - STRIP / 2
 SCALE = 2
@@ -261,7 +268,19 @@ def main():
         lines += [f'{o}_name = "{page_name(state, hidden)}"',
                   f"{o}_full_screen = true", f"{o}_normalized = true",
                   f"{o}_aspect_ratio = {W / H:.4f}",
-                  f"{o}_block_y_separation = true"]
+                  f"{o}_block_y_separation = true",
+                  # In a window narrower than 4:3, auto_scale fits the box to
+                  # the width and centres it, which lifts the bar off the
+                  # bottom edge and over the game. Y separation moves every
+                  # descriptor below the middle down by exactly the height
+                  # left over: the bar sits on the edge again (issue 1557).
+                  f"{o}_auto_y_separation = true",
+                  # RetroArch with OpenEmux patches keeps this share of the
+                  # window clear below the picture while the page is up, so
+                  # the pointer maps to the picture where it is drawn (issue
+                  # 1557). Stock RetroArch ignores the key and the launcher
+                  # keeps the margin pass there instead.
+                  f"{o}_viewport_reserve_bottom = {0.0 if hidden else STRIP / H:.6f}"]
         if hidden:
             # The lone "show" button rides the right half's separation out to
             # the window's right edge, wherever that is.
