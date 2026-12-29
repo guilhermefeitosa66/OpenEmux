@@ -588,6 +588,16 @@ class SideSheetTests(ThePauseMenu):
             menu.restart_row, menu.menu_row, menu.quit_row,
         ])
         self.assertTrue(menu.continue_row.has_css_class("bp-primary"))
+        # A verb acts at once, so it has no ›; "See all" and Graphics open a page and keep it.
+        def chevron(row):
+            return row.get_child().get_last_child()
+        self.assertFalse(chevron(menu.quit_row).get_visible())
+        self.assertTrue(chevron(menu.see_all_row).get_visible())
+        self.assertTrue(chevron(menu.graphics_row).get_visible())
+        # A row whose end is something else is left as it is.
+        switch_row = pause_module.Row("x", kind=pause_module.ROW_CHOICE)
+        switch_row.get_child().append(pause_module.Gtk.Label())
+        self.assertIs(pause_module.without_chevron(switch_row), switch_row)
         self.assertTrue(menu.quit_row.has_css_class("bp-danger"))
         # Every page scrolls on a short screen (1280x720), never sideways.
         for name in ("main", "states", "graphics"):

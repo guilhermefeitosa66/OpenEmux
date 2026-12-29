@@ -102,6 +102,14 @@ class SlotScale(Gtk.Scale):
         return True
 
 
+def without_chevron(row):
+    """A verb that acts at once: no › at its end (only a row that opens a page keeps one)."""
+    child = row.get_child().get_last_child()
+    if child is not None and child.has_css_class("bp-row-chevron"):
+        child.set_visible(False)
+    return row
+
+
 def _scrolled(child):
     """A page of the sheet: scrolls up and down when the screen is short."""
     scrolled = Gtk.ScrolledWindow()
@@ -257,6 +265,10 @@ class PauseMenuWindow(Adw.Window):
                             on_activate=self._on_retroarch_menu)
         self.quit_row = Row(t("big_picture.pause.quit"), icon_name="system-shutdown-symbolic",
                             on_activate=self._ask_quit, destructive=True)
+        for row in (self.continue_row, self.save_row, self.load_row, self.shot_row, self.fast_row,
+                    self.slow_row, self.audio_row, self.point_row, self.restart_row, self.menu_row,
+                    self.quit_row):
+            without_chevron(row)
         for child in (self.continue_row, self.save_row, self.load_row, slots, self.see_all_row,
                       self.shot_row, self.fast_row, self.slow_row, self.audio_row, self.point_row,
                       self.graphics_row, self.restart_row, self.menu_row, self.quit_row):
@@ -707,4 +719,4 @@ class PauseMenuWindow(Adw.Window):
             self.resume()
 
 
-__all__ = ["PauseMenuWindow", "SlotScale", "ACTIVATION_TIMEOUT_MS", "gesture_glyph", "square"]
+__all__ = ["PauseMenuWindow", "SlotScale", "ACTIVATION_TIMEOUT_MS", "gesture_glyph", "square", "without_chevron"]

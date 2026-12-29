@@ -102,7 +102,7 @@ Values at scale 1.0 (1080p), from `theme.py` `SIZES`. At 720p everything is ×0.
 | Rail | `rail_width` / `rail_icon` / `rail_pill` / `logo` | 96 / 26 / 60 / 48 | `.bp-rail`, `.bp-tab` |
 | Shelf card | `shelf_card_h` / `shelf_art` / `shelf_pad_x` / `shelf_gap` | 150 / 76 / 24 / 20 | `.bp-shelf-card` |
 | Tile | `tile_width` × `tile_height` | 240 × 160 (wide tile 200 × 96) | `.bp-tile`, `.bp-tile.bp-wide` |
-| Pause tile | `pause_tile_w` × `pause_tile_h` | 216 × 132, icon 34 | `.bp-pause-window .bp-tile` |
+| Pause sheet | `pause_sheet_w`, `pause_thumb`, `pause_title` | 600 wide, thumbnail 96, title 30 | `.bp-pause-sheet`, `.bp-pause-thumb`, `.bp-pause-title` |
 | Details | `details_side` / `cover_w` × `cover_h` | 520 / 480 × 600 | `.bp-details-side`, `.bp-details-cover` |
 | Save state | `state_thumb` | 160 wide, picture 120 tall | `.bp-state` |
 | Banner | `banner_h` | 66 | `.bp-banner` |
@@ -161,8 +161,8 @@ Theme integration (`shell.py` `_force_dark`, `theme_args`; `theme.py` `palette_f
 Issue 951's controller focus, last in the sheet so it wins at equal specificity (`theme.py`, the block after `/* Focus (issue 951) */`):
 
 - **Plain item** (row, tile, tab pill, chip, segment, OSK key, step, section, search, plain/pill/icon button, banner, state, back link): background and border become `focus_fill` (`#3B2A6B`), text `on_focus` (`#ffffff`), `outline: none; box-shadow: none`. Nothing is drawn around it.
-- **Item already selected** (current chip, `bp-on` chip, current segment, current row, current tab pill, `bp-on` pause tile): `focus_selected` (`#4E3A8C`).
-- **Accent item** (`.bp-accent-button`, `.bp-play`, `.bp-row.bp-primary`, `suggested-action` buttons and OSK keys, primary pause tile): `focus_accent` (`#5B21B6`).
+- **Item already selected** (current chip, `bp-on` chip, current segment, current row, current tab pill, `bp-on` pause row): `focus_selected` (`#4E3A8C`).
+- **Accent item** (`.bp-accent-button`, `.bp-play`, `.bp-row.bp-primary`, `suggested-action` buttons and OSK keys, the pause menu's Continue): `focus_accent` (`#5B21B6`).
 - **Rail tab:** the button stays transparent, only its pill takes `focus_fill`.
 - **Art items** (shelf card, grid card `.rom-card`): a plate of `focus_fill` drawn outside the item with `box-shadow: 0 0 0 9px` (`focus_mat`); the grid card also gets `focus_fill` behind it and radius 12.
 - **Switch on a focused row:** track `focus_track` (white 28 %), checked track `on_focus`, checked knob `accent`. A focused number row's value gets `focus_wash` (white 22 %).
@@ -208,9 +208,9 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 ![Details page rows with the Core row focused and its DEFAULT tag](img/big-picture/details-rows.webp)
 
 ### Tile
-**For:** a big square or wide button with a badge, a name and a count (pause menu actions, the BIOS card in Settings). **Use when / not when:** a small set of peer actions; not for long lists.
+**For:** a big square or wide button with a badge, a name and a count (the BIOS card in Settings, the System tiles). **Use when / not when:** a small set of peer actions; not for long lists.
 **Built from:** `Tile` (`Gtk.Button` `.bp-tile .flat`, optional `.bp-wide`, optional style class) with `make_badge()` (`.bp-badge`: texture, icon at `badge // 2` = 36 px (wide: `wide_badge - 4` = 36) or letters), `.bp-tile-name`, `.bp-tile-count`; `src/openemux/ui/bigpicture/widgets.py`. 240 × 160 (wide: 200 × 96, badge 40), radius 18, padding 16, `surface` + `border`. Names stay on one line and ellipsize; a wide tile grows to `TILE_NAME_CHARS` = 28 characters.
-**States:** default; focus (`focus_fill`); on `.bp-on` (`accent_soft`, name and icon `accent_on_soft`; focused `focus_selected`); danger `.bp-danger` (`danger` text); primary `.bp-primary` in the pause window (`accent`; focused `focus_accent`).
+**States:** default; focus (`focus_fill`); on `.bp-on` (`accent_soft`, name and icon `accent_on_soft`; focused `focus_selected`); danger `.bp-danger` (`danger` text).
 
 ### Chip
 **For:** a console chip (walks with LB/RB), a filter chip with its count, or a period on [Statistics](#statistics). **Use when / not when:** switching scope or toggling a filter on the games page, or what a page counts.
@@ -368,10 +368,16 @@ Replace or Merge (issue 1479) is a [chooser](#settings) page, "Restore Library",
 ![Launch splash, error state](img/big-picture/splash-error.webp)
 
 ### Pause menu
-**For:** the in-game menu over a paused RetroArch window. **Built from:** `PauseMenuWindow` (`pause_menu.py`), an undecorated `Adw.Window` `.big-picture .bp-pause-window` on `game_bg`, centered `.bp-pause-sheet` (`sheet`, radius 28, border, padding 32, requested width 1040): title (`.bp-pane-title`), HARDCORE tag (`.bp-tag-accent`), netplay tag, meta "Playing for 12 min · Snes9x", ✕ icon button; wide tiles Continue (`bp-primary`), Restart, Save, Load (two per row); the slot row (`SlotScale`, trough `raised`, highlight `accent`, white 36 px knob; "See all" pill); one row of eight tiles 216 × 132: Fast forward, Slow motion, Screenshot, Audio, Starting point, Graphics, RetroArch menu, Quit (`bp-danger`); a states page and a Graphics page (`stack` crossfade). Graphics (issue 1530; hidden in a game played together and for a core without settings): heading, lead "Saved for this game. A changes the value.", a `ROW_CHOICE` per setting (A steps to the next value, saved as the game's own; a live one reaches the game at once, the others say "After a restart"), then the `ROW_ACTION` "Restart and continue" once something changed (saves the moment, relaunches, loads it); B back to the tiles.
-**States:** default; tile on (`.bp-on`, e.g. fast forward); hardcore (fast/slow off); focus (`focus_fill`, Continue `focus_accent`). Fallback: if the window is not active within 2 s (`ACTIVATION_TIMEOUT_MS`), RetroArch's own menu opens.
-*No screenshot: the pause menu needs a game running under RetroArch, which the capture devbox does not have.*
-> **Gap BP-04.** The pause window has no hint bar: `PauseMenuWindow.hints()` returns Choose, Back, Slot, "Back to the game", but `window.set_hints()` sends them to the main window's `HintBar`, which the full-screen pause window covers. **Recommended:** a `HintBar` inside the pause window, fed by the same `hints()`.
+**For:** the in-game menu over a paused RetroArch window. **Built from:** `PauseMenuWindow` (`pause_menu.py`, issue 1536), an undecorated full-screen `Adw.Window` `.big-picture .bp-pause-window` on `game_bg`, a `Gtk.Overlay` of three layers:
+- **Behind:** `.bp-pause-backdrop`, a `Gtk.Picture` (`COVER`) of the game's newest save-state screenshot, else its cover or label (`recent.latest_picture`), decoded at 640 px and drawn blurred and dimmed by the stylesheet (`filter: blur() brightness(0.5)`). No picture: the plain `game_bg`. A live frame of the game stays out (`docs/BIG_PICTURE.md`).
+- **Top left:** `.bp-pause-note`, the gesture of Settings › Controllers as a `.bp-key` pill in the pad's own labels (Guide, PS or Home; Start⏳ for Hold Start; Start + Select; L3 + R3) inside "<gesture> opened the menu · the game is paused"; with the trigger Off, only "The game is paused".
+- **Right:** `.bp-pause-sheet`, full height, at least `pause_sheet_w` (600 at 1080p, a third of the screen, through the scale), `sheet` at 94 %, a `border` line on its left. Header: the thumbnail (`.bp-pause-thumb`, the picture's middle square, `pause_thumb` 96, radius 12; hidden without a picture), the title (`.bp-pause-title`, `pause_title` 30, weight 700), "Paused · Super Nintendo" with the HARDCORE tag (`.bp-tag-accent`) and the netplay tag, then "Playing for 12 min · Snes9x". Then a `stack` (crossfade) of three pages, each a vertical `Gtk.ScrolledWindow` so a 1280 × 720 screen scrolls: the rows, "See all" (every state, A loads one) and Graphics. Under it the line of what the last verb did ("Saved to slot 1") and the sheet's own `HintBar` (`.bp-pause-sheet .bp-hints`: no border, no background, no clock).
+
+The rows are the [Row](#row) of Settings (`.bp-pause-rows`, transparent until focused, radius 16), in this order: Continue (`bp-primary`, focused on open), Save and Load (subtitle "Slot 0 · empty" / "in use"), the slot slider (`SlotScale`, trough `raised`, highlight `accent`, white 36 px knob; Left/Right step it), See all, Screenshot, Fast forward, Slow motion, Audio, Starting point, Graphics, Restart (asks first), RetroArch menu, Quit (`bp-danger`, asks first). A verb that acts at once has no ›; See all and Graphics open a page and keep it. Graphics (issue 1530; hidden in a game played together and for a core without settings): heading, lead "Saved for this game. A changes the value.", a `ROW_CHOICE` per setting (A steps to the next value, saved as the game's own; a live one reaches the game at once, the others say "After a restart"), then the `ROW_ACTION` "Restart and continue" once something changed (saves the moment, relaunches, loads it); B back to the rows.
+
+**States:** default; row on (`.bp-on`: `accent_soft`, title and icon `accent_on_soft`; focused `focus_selected`), for Fast forward, Slow motion and Audio; hardcore (Fast forward, Slow motion and Starting point insensitive); no picture (no backdrop, no thumbnail); focus (`focus_fill`, Continue `focus_accent`). **Hints:** Select, Continue (B), Continue (Guide), plus Slot (LB/RB) while Save, Load or the slider has the focus; on See all and Graphics, B is Back. They come from `PauseMenuWindow.hints()` through the navigator, which `shell.set_hints()` forwards to the sheet while the menu is open, and are redrawn on every focus move. Fallback: if the window is not active within 2 s (`ACTIVATION_TIMEOUT_MS`), RetroArch's own menu opens.
+![The pause menu: the side sheet over the game's blurred picture](img/big-picture/pause.webp)
+![The pause menu with RetroAchievements hardcore on](img/big-picture/pause-hardcore.webp)
 
 ## Relation to the Android gamepad layout
 
@@ -399,7 +405,7 @@ Issue 957 made Big Picture follow the Android app's gamepad layout element by el
 | Rail | 80 dp, 88 dp on a wide tablet (`RailWidth`), custom icons (Cart, Clock, Download, Sliders), no exit entry | 96 px, freedesktop symbolic icons, logo on top, "Back to desktop" last |
 | Back affordances | On-screen back arrows are `touchOnly()` | Back links are focusable (Gap BP-07) |
 | PlayStation faces | Drawn vectors (`PadGlyph`) | Unicode text (Gap BP-10) |
-| Pause menu | Tile grid of 5 columns (4 upright) (`game/TileGrid.kt`), with skins, shader and screens tiles | 4 wide tiles + one row of 7; no skins, shader or screens tiles |
+| Pause menu | Tile grid of 5 columns (4 upright) (`game/TileGrid.kt`), with skins, shader and screens tiles | A side sheet of rows over the game's blurred picture; no skins, shader or screens rows |
 | Clock | Not in the hint bar | Right end of the hint bar (issue 977) |
 | Game details | `DetailScreen.kt` with tabs (`GameDetailTabs.kt`) | One page, two columns, no tabs |
 
@@ -409,11 +415,10 @@ Issue 957 made Big Picture follow the Android app's gamepad layout element by el
 
 > **Gap BP-01.** The focus block's comment says art items "sit on a plate of the tone and grow a little" (`theme.py`, focus section), but no rule scales anything; Android scales focused items (`Gamepad.kt` `gamepadFocus`, `scale`, 120 ms). **Recommended:** either add a `transform: scale()` on focused art items (GTK 4 CSS supports it) or fix the comment.
 
-> **Gap BP-02.** Many sizes are fixed pixels in Python and do not follow the scale: box spacings everywhere (`spacing=24` in `BigPage`, 28 in the hint bar, 10 in the OSK grid, 48 between the details columns), `GRID_SPACING` = 24 on the Shelf, the Settings left column `set_size_request(560, -1)`, the pause sheet 1040, the splash art 420 × 420, Recent thumbnails 128 × 96, the Import format icon 40, the spinner 32. At 720p or with Text size 150 % they keep their 1080p value while the text around them scales. **Recommended:** route them through `theme.px()` or move them into the generated stylesheet (`border-spacing`, `min-width`).
+> **Gap BP-02.** Many sizes are fixed pixels in Python and do not follow the scale: box spacings everywhere (`spacing=24` in `BigPage`, 28 in the hint bar, 10 in the OSK grid, 48 between the details columns), `GRID_SPACING` = 24 on the Shelf, the Settings left column `set_size_request(560, -1)`, the splash art 420 × 420, Recent thumbnails 128 × 96, the Import format icon 40, the spinner 32. At 720p or with Text size 150 % they keep their 1080p value while the text around them scales. **Recommended:** route them through `theme.px()` or move them into the generated stylesheet (`border-spacing`, `min-width`).
 
 > **Gap BP-03.** Duplicate or unused size sources (state tile, cover, splash art, `state_tile`), see [Game details](#game-details).
 
-> **Gap BP-04.** The pause menu shows no hint bar, see [Pause menu](#pause-menu).
 
 > **Gap BP-05.** White text on theme-colored Favorites and playlist cards, see [Shelf and shelf card](#shelf-and-shelf-card).
 
