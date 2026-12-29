@@ -243,6 +243,7 @@ class SteamRunningTests(_FlowCase):
 
 
 @needs_display
+@steam_linux_only
 class FromOurFlatpakTests(_FlowCase):
     """The sandbox can neither see Steam nor close it (issue 1558): the user is asked."""
 

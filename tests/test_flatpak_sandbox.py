@@ -201,10 +201,10 @@ class TheBundledRetroArchTests(unittest.TestCase):
         self.assertLess(names.index("retroarch"), names.index("openemux"))
 
     def test_it_sits_at_the_vendored_path_and_carries_its_licence(self):
-        from openemux.core.platform import VENDORED_RETROARCH
-
+        # platform.VENDORED_RETROARCH on Linux, spelled out: on the Windows
+        # and macOS runners that constant names their own bundle.
         steps = " ".join(self.module["post-install"])
-        expected = VENDORED_RETROARCH.replace("x86_64", "${FLATPAK_ARCH}").replace("aarch64", "${FLATPAK_ARCH}")
+        expected = "vendors/RetroArch-Linux-${FLATPAK_ARCH}/usr/bin/retroarch"
         self.assertIn("${FLATPAK_DEST}/" + expected, steps)
         self.assertIn("RetroArch-COPYING", steps)
 
