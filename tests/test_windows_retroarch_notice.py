@@ -35,7 +35,7 @@ PATCHED = {
     "license": "GPL-3.0-or-later",
     "source": "https://github.com/guilhermefeitosa66/openemux-retroarch/tree/v1.22.2-openemux.1",
     "build_recipe": "https://github.com/guilhermefeitosa66/openemux-retroarch/blob/"
-                    "openemux-1.22/.github/workflows/openemux-windows.yml",
+                    "d6d23c0ca319fd6c95fb82fffc9e1c2a9cd108d1/.github/workflows/openemux-windows.yml",
 }
 STOCK = {
     "version": "1.22.2",

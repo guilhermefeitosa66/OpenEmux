@@ -38,14 +38,16 @@
       "committed": false,
       "license": "GPL-3.0-or-later",
       "source": "https://github.com/guilhermefeitosa66/openemux-retroarch/tree/v1.22.2-openemux.1",
-      "build_recipe": "https://github.com/guilhermefeitosa66/openemux-retroarch/blob/openemux-1.22/.github/workflows/openemux-windows.yml",
+      "build_recipe": "https://github.com/guilhermefeitosa66/openemux-retroarch/blob/d6d23c0ca319fd6c95fb82fffc9e1c2a9cd108d1/.github/workflows/openemux-windows.yml",
       "_note": [
         "OpenEmux's own build (issue 1559): libretro's stable/1.22.2 RetroArch.7z",
         "for Windows x86_64, every file unchanged except retroarch.exe, which the",
         "fork's openemux-windows.yml cross-builds from the tag in libretro's own MXE",
         "image and checks against the buildbot exe (the same imported DLLs and",
         "--features) before repacking the tree. Corresponding source: the tag",
-        "(source) plus that workflow (build_recipe). The sha256 is the one the",
+        "(source) plus that workflow (build_recipe), pinned to the commit whose",
+        "run built the asset: the tag predates the workflow, and a branch link",
+        "would drift from the shipped binary. The sha256 is the one the",
         "workflow published beside the asset, not trust on first use."
       ]
     },

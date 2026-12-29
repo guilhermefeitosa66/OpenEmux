@@ -138,7 +138,10 @@ class WindowsArtifactTests(unittest.TestCase):
         # GPLv3 section 6: the tag's tree plus the workflow that built it.
         tag = f"v{self.entry['version']}"
         self.assertEqual(self.entry["source"], f"{FORK}/tree/{tag}")
-        self.assertTrue(self.entry["build_recipe"].startswith(f"{FORK}/blob/"))
+        # Pinned to the commit that built the asset, never a branch: a branch
+        # head moves on, and the link in every installer already shipped
+        # would stop describing the binary in it.
+        self.assertRegex(self.entry["build_recipe"], rf"^{FORK}/blob/[0-9a-f]{{40}}/")
         self.assertTrue(
             self.entry["build_recipe"].endswith("/.github/workflows/openemux-windows.yml")
         )
