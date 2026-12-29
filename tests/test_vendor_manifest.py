@@ -49,6 +49,11 @@ def _artifacts():
     return _manifest()["artifacts"]
 
 
+def _upstream_version(entry):
+    """The libretro version an entry is built on: ``1.22.2-openemux.1`` -> ``1.22.2``."""
+    return entry["version"].split("-openemux.")[0]
+
+
 class ProvenanceTests(unittest.TestCase):
     def test_every_artifact_records_where_it_came_from(self):
         for name, entry in _artifacts().items():
@@ -62,9 +67,10 @@ class ProvenanceTests(unittest.TestCase):
     def test_the_url_names_the_version_it_claims(self):
         # A recorded version that the URL does not serve is a version nobody
         # can reproduce -- which is what the Linux entry was until issue #328.
+        # Ours names the upstream version it is built on (issue 1557).
         for name, entry in _artifacts().items():
             with self.subTest(artifact=name):
-                self.assertIn(entry["version"], entry["url"])
+                self.assertIn(_upstream_version(entry), entry["url"])
 
     def test_both_hashes_are_recorded_for_a_tree(self):
         # sha256 pins the download; tree_sha256 pins what unpacking it
@@ -171,15 +177,9 @@ class MacosArtifactTests(unittest.TestCase):
         self.assertEqual(self.entry["license"], "GPL-3.0-or-later")
 
     def test_it_is_the_same_version_as_the_other_platforms(self):
-        # The same upstream RetroArch everywhere. A platform already on
-        # OpenEmux's build of it carries the marker suffix
-        # (1.22.2-openemux.1, issue 1556); the upstream version before it is
-        # what has to agree.
-        versions = {
-            entry["version"].split(OPENEMUX_MARKER)[0]
-            for entry in _artifacts().values()
-        }
-        self.assertEqual(versions, {self.entry["version"].split(OPENEMUX_MARKER)[0]})
+        # The same upstream release everywhere, patched or not (issue 1557).
+        versions = {_upstream_version(entry) for entry in _artifacts().values()}
+        self.assertEqual(versions, {_upstream_version(self.entry)})
 
     def test_the_entrypoint_is_the_binary_the_launcher_execs_on_macos(self):
         # Read from the source rather than imported: platform.py picks the path
@@ -225,6 +225,133 @@ class ArchitectureTests(unittest.TestCase):
         # One universal bundle, whichever Mac.
         with unittest.mock.patch.object(script.sys, "platform", "darwin"):
             self.assertEqual(script.default_artifact_name(), "macos-universal")
+
+
+class OurLinuxBuildTests(unittest.TestCase):
+    """Issue 1557: the Linux tree runs RetroArch with OpenEmux patches."""
+
+    FORK = "https://github.com/guilhermefeitosa66/openemux-retroarch"
+
+    def setUp(self):
+        self.entry = _artifacts()["linux-x86_64"]
+        self.binary = self.entry["patched_binary"]
+
+    def test_the_version_says_it_is_ours(self):
+        self.assertRegex(self.entry["version"], r"^\d+\.\d+\.\d+-openemux\.\d+$")
+        self.assertIn("with OpenEmux patches", self.entry["description"])
+
+    def test_the_source_is_the_forks_tag_of_that_version(self):
+        # GPLv3 corresponding source: the tag the binary was built from.
+        tag = f"v{self.entry['version']}"
+        self.assertEqual(self.entry["source"], f"{self.FORK}/tree/{tag}")
+        self.assertEqual(self.binary["url"],
+                         f"{self.FORK}/releases/download/{tag}/retroarch-linux-x86_64")
+        self.assertTrue(self.binary["built_by"].startswith(f"{self.FORK}/actions/runs/"))
+        # The recipe that built it, pinned to a commit like Windows' one.
+        self.assertRegex(self.entry["build_recipe"], rf"^{self.FORK}/blob/[0-9a-f]{{40}}/")
+        self.assertTrue(self.entry["build_recipe"].endswith("/.github/workflows/openemux-linux.yml"))
+
+    def test_only_the_binary_is_replaced_and_its_hash_is_pinned(self):
+        self.assertEqual(self.binary["path"], self.entry["entrypoint"])
+        self.assertRegex(self.binary["sha256"], r"^[0-9a-f]{64}$")
+        self.assertGreater(self.binary["size"], 0)
+        # The tree is still unpacked from libretro's own archive.
+        self.assertTrue(self.entry["url"].startswith("https://buildbot.libretro.com/"))
+        self.assertEqual(self.entry["license"], "GPL-3.0-or-later")
+
+    def test_the_licence_ships_unchanged(self):
+        licence = _manifest()["retroarch_licence"]
+        self.assertTrue(licence["source"].endswith(f"/v{_upstream_version(self.entry)}/COPYING"))
+
+    def test_its_cache_name_differs_from_the_archives(self):
+        script = _load_script()
+        self.assertNotEqual(script.cache_path("linux-x86_64", self.entry["url"]),
+                            script.cache_path("linux-x86_64", self.binary["url"]))
+
+
+class PatchedBinaryTests(unittest.TestCase):
+    """``vendor_retroarch.apply_patched_binary`` against a fake tree and download."""
+
+    def setUp(self):
+        import tempfile
+
+        self.script = _load_script()
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        root = Path(self._dir.name)
+        self.tree = root / "tree"
+        (self.tree / "usr" / "bin").mkdir(parents=True)
+        (self.tree / "usr" / "bin" / "retroarch").write_bytes(b"upstream")
+        self.ours = b"ours, with the patches"
+        import hashlib
+
+        self.entry = {"patched_binary": {
+            "path": "usr/bin/retroarch", "url": "https://example.invalid/retroarch-linux-x86_64",
+            "size": len(self.ours), "sha256": hashlib.sha256(self.ours).hexdigest()}}
+        patcher = unittest.mock.patch.object(self.script, "CACHE_DIR", root / "cache")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.downloads = []
+
+    def fake_download(self, payload=None):
+        def download(url, dest, expected_size=None):
+            self.downloads.append(url)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(self.ours if payload is None else payload)
+            return dest
+        return unittest.mock.patch.object(self.script, "download", side_effect=download)
+
+    def test_an_entry_without_one_changes_nothing(self):
+        self.assertIsNone(self.script.apply_patched_binary("x", {}, self.tree))
+        self.assertEqual((self.tree / "usr/bin/retroarch").read_bytes(), b"upstream")
+
+    def test_the_binary_replaces_upstreams_and_is_executable(self):
+        with self.fake_download():
+            target = self.script.apply_patched_binary("linux-x86_64", self.entry, self.tree)
+        self.assertEqual(target.read_bytes(), self.ours)
+        self.assertTrue(target.stat().st_mode & 0o100)
+        self.assertEqual(self.downloads, [self.entry["patched_binary"]["url"]])
+
+    def test_a_good_cached_copy_is_reused(self):
+        with self.fake_download():
+            self.script.apply_patched_binary("linux-x86_64", self.entry, self.tree)
+            self.script.apply_patched_binary("linux-x86_64", self.entry, self.tree)
+        self.assertEqual(len(self.downloads), 1)
+
+    def test_a_download_that_does_not_hash_right_is_refused_and_dropped(self):
+        with self.fake_download(b"tampered"), self.assertRaises(self.script.VendorError):
+            self.script.apply_patched_binary("linux-x86_64", self.entry, self.tree)
+        self.assertEqual((self.tree / "usr/bin/retroarch").read_bytes(), b"upstream")
+        cached = self.script.cache_path("linux-x86_64", self.entry["patched_binary"]["url"])
+        self.assertFalse(cached.exists())
+
+    def test_no_recorded_hash_is_an_error_never_trust_on_first_use(self):
+        del self.entry["patched_binary"]["sha256"]
+        with self.fake_download(), self.assertRaises(self.script.VendorError):
+            self.script.apply_patched_binary("linux-x86_64", self.entry, self.tree)
+        self.assertEqual(self.downloads, [])
+
+    def test_a_tree_without_the_binary_is_an_error(self):
+        (self.tree / "usr/bin/retroarch").unlink()
+        with self.fake_download(), self.assertRaises(self.script.VendorError):
+            self.script.apply_patched_binary("linux-x86_64", self.entry, self.tree)
+
+    def test_fetch_applies_it_before_the_tree_is_hashed(self):
+        calls = []
+        entry = {"kind": "appimage-in-7z", "url": "https://example.invalid/RetroArch.7z",
+                 "dest": "vendors/fake", "committed": False, "description": "fake",
+                 "entrypoint": None, "sha256": None, "tree_sha256": None}
+        with unittest.mock.patch.object(self.script, "download"), \
+                unittest.mock.patch.object(self.script, "sha256_file", return_value="a" * 64), \
+                unittest.mock.patch.object(self.script, "extract", side_effect=lambda *a: calls.append("extract")), \
+                unittest.mock.patch.object(self.script, "apply_patched_binary",
+                                           side_effect=lambda *a: calls.append("patch")), \
+                unittest.mock.patch.object(self.script, "sha256_tree",
+                                           side_effect=lambda *a: calls.append("hash") or "b" * 64), \
+                unittest.mock.patch.object(self.script, "save_manifest"), \
+                unittest.mock.patch.object(self.script, "REPO_ROOT", Path(self._dir.name)):
+            self.script.fetch("fake", entry, {}, record=True)
+        self.assertEqual(calls, ["extract", "patch", "hash"])
 
 
 class CacheNamingTests(unittest.TestCase):

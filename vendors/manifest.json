@@ -65,6 +65,7 @@
       "committed": false,
       "license": "GPL-3.0-or-later",
       "source": "https://github.com/guilhermefeitosa66/openemux-retroarch/tree/v1.22.2-openemux.1",
+      "build_recipe": "https://github.com/guilhermefeitosa66/openemux-retroarch/blob/2307f6f95b1debc134af164b6bb3ff14c26abba7/.github/workflows/openemux-linux.yml",
       "patched_binary": {
         "path": "usr/bin/retroarch",
         "url": "https://github.com/guilhermefeitosa66/openemux-retroarch/releases/download/v1.22.2-openemux.1/retroarch-linux-x86_64",

@@ -25,7 +25,10 @@ Version:        %{version}
 Release:        1%{?dist}
 Summary:        Linux-native emulator frontend for RetroArch
 
-License:        MIT
+# MIT is the app; the RetroArch bundled on x86_64 is GPL-3.0-or-later, a
+# separate program beside it (RetroArch 1.22.2 with OpenEmux patches, whose
+# source is named in packaging/common/copyright).
+License:        MIT AND GPL-3.0-or-later
 URL:            https://openemux.libre-apps.org/
 # ExclusiveArch, not BuildArch: the vendored RetroArch is an x86_64 binary, so
 # this package can only be *built* somewhere that produces x86_64 --
@@ -109,8 +112,8 @@ Recommends:     python3-segno
 %description
 OpenEmux is a GTK4/Adwaita frontend that manages a ROM library and launches
 games through RetroArch, inspired by OpenEmu. On x86_64 it bundles a portable
-RetroArch; on aarch64 it uses the RetroArch the distribution provides. Either
-way it downloads libretro cores on first launch.
+RetroArch 1.22.2 with OpenEmux patches; on aarch64 it uses the RetroArch the
+distribution provides. Either way it downloads libretro cores on first launch.
 
 %prep
 %autosetup

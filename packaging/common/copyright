@@ -78,13 +78,20 @@ Comment: Share nearby's glyph (issue #611), the theme toggle's sun
 
 Files: vendors/RetroArch-Linux-x86_64/*
 Copyright: 2010-2025 The RetroArch team and contributors
+ 2026 The OpenEmux project (the OpenEmux patches)
 License: GPL-3+
-Comment: The emulator OpenEmux drives, executed unmodified. These are the
- upstream AppImage's own contents, unwrapped: the binary and the libraries it
- bundles, byte for byte as libretro published them. Provenance and the pinned
- sha256 of both the download and the extracted tree are in
- vendors/manifest.json.
- Source: https://github.com/libretro/RetroArch
+Comment: The emulator OpenEmux drives, run as a separate program:
+ RetroArch 1.22.2 with OpenEmux patches (issue 1557). The tree is the
+ upstream AppImage's own contents, unwrapped: the libraries it bundles are
+ byte for byte as libretro published them, and usr/bin/retroarch is our
+ build of RetroArch 1.22.2 with a small frontend-only patch set (it prints
+ "1.22.2-openemux.1"). Provenance and the pinned sha256 of the downloads and
+ of the assembled tree are in vendors/manifest.json.
+ Corresponding source of the binary: the tag v1.22.2-openemux.1 of
+ https://github.com/guilhermefeitosa66/openemux-retroarch with its build
+ workflow (.github/workflows/openemux-linux.yml, pkg/openemux/); the changes
+ are listed in its CHANGES-openemux.md.
+ Upstream source: https://github.com/libretro/RetroArch
 
 Files: app/bin/retroarch
 Copyright: 2010-2025 The RetroArch team and contributors
@@ -162,5 +169,7 @@ License: GPL-3+
  FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
  .
  On Debian systems the full text of the GPL-3 is in
- /usr/share/common-licenses/GPL-3. RetroArch's own source is at
- https://github.com/libretro/RetroArch
+ /usr/share/common-licenses/GPL-3, and RetroArch's own copy is
+ /opt/openemux/vendors/RetroArch-COPYING. RetroArch's source is at
+ https://github.com/libretro/RetroArch; the build OpenEmux ships is at
+ https://github.com/guilhermefeitosa66/openemux-retroarch

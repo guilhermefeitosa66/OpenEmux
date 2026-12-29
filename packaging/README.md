@@ -69,7 +69,7 @@ Four packages on the AUR. `openemux` is the plain name; the other three
 
 | Package | What it installs | Pick it when |
 | --- | --- | --- |
-| `openemux` | The stable release, built from the tag's source archive; the distribution's RetroArch | You want the release and the Arch way: system libraries, system emulator |
+| `openemux` | The stable release, built from the tag's source archive; on x86_64 with the release's own RetroArch (1.22.2 with OpenEmux patches, fetched and hash-checked at build time), on aarch64 the distribution's | You want the release and the Arch way: built on your machine, system libraries |
 | `openemux-bin` | The release's own Arch package (`openemux-<v>-1-x86_64.pkg.tar.zst`), RetroArch bundled | You want the release without a build, exactly as the GitHub release ships it |
 | `openemux-appimage` | The release AppImage under `/opt/openemux-appimage`, with the desktop entry and icon | You want the self-contained build, its own GTK stack included |
 | `openemux-git` | Whatever is on `develop`, built from a clone; the distribution's RetroArch | You want the newest code and can live with it breaking |

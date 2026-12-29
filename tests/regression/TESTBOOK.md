@@ -3125,12 +3125,49 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   1. Look at the bottom of RetroArch's window; resize it wider (≈21:9) and narrower (≈4:3).
   2. Toggle fullscreen with the bar's fullscreen button, then back.
 - **Expected:** A flat, full-width bar is glued to the bottom edge at every size and in fullscreen
-  (16:9 and 16:10 alike); its buttons keep their shape and stay together — none drift away from the
-  bar. The game image ends where the bar begins: nothing of the game is under it (issue #469),
-  with "Semi-transparent control bar" off or on (issue 1546, RT-3058).
-  A Nintendo DS or 3DS game is the exception: its bar is drawn over the game, so a click still
-  touches the screen under the pointer (RT-2617, RT-3059, issue 1306).
+  (16:9 and 16:10 alike, and narrower than 4:3: RT-3067); its buttons keep their shape and stay
+  together — none drift away from the bar. The game image ends where the bar begins: nothing of
+  the game is under it (issue #469), with "Semi-transparent control bar" off or on (issue 1546,
+  RT-3058). On the packages' own RetroArch (RetroArch 1.22.2 with OpenEmux patches, RT-3066) that
+  holds for every console, Nintendo DS and 3DS included (RT-3065, issue 1557). Only on another
+  RetroArch (a distribution's, Flathub's, aarch64) is a DS or 3DS game the exception: its bar is
+  drawn over the game, so a click still touches the screen under the pointer (RT-2617, RT-3059,
+  issue 1306).
 - **Check:** human only. The geometry rules themselves: `tests/test_overlay_bar.py`.
+
+### RT-3066 — The x86_64 packages run RetroArch with OpenEmux patches; any other RetroArch keeps the margin pass
+- **Area:** Launch
+- **Mode:** AUTO-PROBE
+- **Preconditions:** An x86_64 checkout with `make vendor-retroarch` done (or an installed `.deb`,
+  `.rpm`, AppImage or AUR package), and any game that launches.
+- **Steps:**
+  1. Run the vendored RetroArch with `--version`.
+  2. Launch a game, quit it, and read the newest OpenEmux log line that starts with `retroarch:`.
+  3. Set `runtime.retroarch.binary` to a distribution RetroArch (e.g. `/usr/bin/retroarch`),
+     launch the same game, quit, and read the newest `retroarch:` line again.
+- **Expected:** Step 1 prints `Version: 1.22.2-openemux.1`. Step 2's line reads
+  `retroarch: version=1.22.2-openemux.1 in-game bar=viewport reserve`. Step 3's names the stock
+  version and `in-game bar=margin pass`, and the game looks as it did before issue 1557 (the
+  margin pass keeps the strip; a DS game draws its bar over the picture).
+- **Check:** `vendors/RetroArch-Linux-x86_64/usr/bin/retroarch --version 2>&1 | grep -F 1.22.2-openemux.`
+  and `make verify-vendors`; suite files `tests/test_retroarch_build.py`,
+  `tests/test_retroarch_launcher.py` (`ViewportReserveLaunchTests`), `tests/test_vendor_manifest.py`
+  (`OurLinuxBuildTests`, `PatchedBinaryTests`).
+- **Restore:** set `runtime.retroarch.binary` back to what it was.
+
+### RT-3067 — In a window narrower than 4:3 the bar stays on the bottom edge
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** RT-062 done in the same session, on a landscape console (GBA or SNES).
+- **Steps:**
+  1. Resize RetroArch's window to about 900×820, then to about 700×900.
+  2. Hide the bar with its eye button, then show it again.
+- **Expected:** At both sizes the bar is glued to the bottom edge, full width, never lifted over
+  the picture; the hidden bar's "show" button sits in the bottom-right corner. The picture is
+  above the bar, with at most a thin black gap between them (issue 1557; before it, the bar
+  floated up over the game in such a window).
+- **Check:** human only. The geometry: `tests/test_overlay_bar.py`
+  (`ViewportReserveTests.test_a_narrow_window_keeps_the_bar_on_the_bottom_edge`).
 
 ### RT-328 — Every button on the bar does what it says, and toggles show their state
 - **Area:** Launch
@@ -5931,7 +5968,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Shaders
 - **Mode:** MANUAL
 - **Preconditions:** A Nintendo DS game with a button drawn on the bottom screen, DeSmuME, no
-  setting changed (bar opaque, "Screen layout" on "Top and bottom").
+  setting changed (bar opaque, "Screen layout" on "Top and bottom"), on a RetroArch that is
+  **not** the packages' own (`runtime.retroarch.binary` set to a distribution RetroArch, an
+  aarch64 machine, or the Flatpak until issue 1558 lands). On the packages' own RetroArch the
+  picture sits above the bar instead: RT-3065.
 - **Steps:**
   1. Launch the game and look at the bottom of the window.
   2. With the bar shown, click a button drawn on the bottom screen, then one near the bottom
@@ -5947,6 +5987,30 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `desmume_pointer_type = "touch"` (issue 1306).
 - **Check:** suite files `tests/test_overlay_bar.py` (`NintendoDsTouchscreenTests`),
   `tests/test_retroarch_launcher.py` (`NintendoDsLaunchTests`); the human confirms the touches.
+
+### RT-3065 — On the packages' RetroArch, the DS and 3DS pictures sit above the bar and every tap lands under the pointer
+- **Area:** Shaders
+- **Mode:** MANUAL
+- **Preconditions:** An x86_64 package (`.deb`, `.rpm`, AppImage or AUR) or a checkout with
+  `make vendor-retroarch` done, so the launch runs RetroArch 1.22.2 with OpenEmux patches
+  (RT-3066). A Nintendo DS game with buttons drawn on the bottom screen (DeSmuME, "Screen layout"
+  on "Top and bottom") and a Nintendo 3DS game. Bar opaque.
+- **Steps:**
+  1. Launch the DS game and look at the bottom of the window.
+  2. With the bar shown, tap a button near each edge of the bottom screen (top edge, bottom edge,
+     left, right) and one in the middle.
+  3. Hide the bar with its eye button; tap the same places, and one in the strip the bar used.
+  4. Show the bar, resize the window (wider, then narrower), toggle fullscreen with the bar's
+     button and back, tapping the bottom screen's bottom edge each time.
+  5. Repeat steps 1 to 3 with the 3DS game.
+- **Expected:** Step 1: the whole picture, both screens, sits above the bar; nothing of the
+  touchscreen is under it. Steps 2 to 5: every tap presses what is under the pointer, including
+  the very top row of the touchscreen (which used to land on the top screen) and its bottom row.
+  Hiding the bar gives the picture the full height at once, and showing it shrinks it back. The
+  bar's own buttons (save state over the bottom screen's area, for instance) never also touch the
+  game (issue 1557).
+- **Check:** human only. The rules: `tests/test_overlay_bar.py` (`ViewportReserveTests`),
+  `tests/test_retroarch_launcher.py` (`ViewportReserveLaunchTests`).
 
 ### RT-2618 — "Side by side" launches the two DS screens next to each other
 - **Area:** Shaders
@@ -34546,7 +34610,9 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 ### RT-3059 — DS and 3DS keep the full picture and exact touch with either bar style
 - **Area:** Launch
 - **Mode:** MANUAL
-- **Preconditions:** A DS and a 3DS game in the library.
+- **Preconditions:** A DS and a 3DS game in the library, on a RetroArch that is **not** the
+  packages' own (a distribution's, Flathub's, aarch64). On the packages' own RetroArch the picture
+  sits above the bar instead: RT-3065.
 - **Steps:**
   1. With "Semi-transparent control bar" off, launch the DS game and click near the top and the
      bottom of the touchscreen.
@@ -34555,7 +34621,7 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 - **Expected:** The picture keeps its full size in every case and each click touches the screen
   under the pointer, the top of the touchscreen included. While shown, the bar (opaque or
   see-through) sits over the bottom edge of the bottom screen; hidden, nothing covers it. This is
-  the behaviour kept on purpose until issue 1556 reserves the bar's room in RetroArch itself.
+  the behaviour kept on purpose where RetroArch cannot reserve the bar's room itself (issue 1557).
 - **Check:** human only; `diff "$HOME/.openemux/runtime/in_game_bar/Controls shown.glslp"
   "$HOME/.openemux/runtime/in_game_bar/Controls hidden.glslp"` prints nothing for a DS or 3DS
   launch. Suite files `tests/test_overlay_bar.py` (`NintendoDsTouchscreenTests`) and

@@ -8,8 +8,18 @@
 # The install is the one every native package shares -- /opt/openemux, the
 # /usr/bin/openemux launcher, the desktop entry, icons and metainfo, all from
 # packaging/common/stage_tree.sh. The tag archive carries no vendored RetroArch
-# (it is a 171 MiB download kept out of git), so, like `openemux-git`, this one
-# runs the distribution's.
+# (it is a 171 MiB download kept out of git), so on x86_64 this recipe fetches
+# the same two pinned downloads `make vendor-retroarch` does (issue 1557):
+# libretro's 1.22.2 Linux archive, and RetroArch 1.22.2 with OpenEmux patches
+# from the public fork https://github.com/guilhermefeitosa66/openemux-retroarch,
+# whose binary replaces upstream's in the unpacked tree. The repository's own
+# scripts/vendor_retroarch.py assembles it and checks every hash in
+# vendors/manifest.json, the tree's included, so it is the tree every other
+# x86_64 package ships. On aarch64 neither exists, and the distribution's
+# retroarch is the dependency instead (`openemux-git` always runs that one).
+#
+# The two x86_64 checksums below are vendors/manifest.json's, and
+# tests/test_aur_release.py keeps them equal.
 #
 # This file is a template. `pkgver`, `pkgrel` and `sha256sums` are written by
 # packaging/aur/release.py for a given release tag (`make aur-release
@@ -19,11 +29,12 @@ pkgname=openemux
 pkgver=0.0.0
 pkgrel=1
 pkgdesc="Linux-native emulator frontend for RetroArch, inspired by OpenEmu"
-# Nothing compiled and nothing vendored: one package for every architecture
-# Arch (or Arch Linux ARM) ships a retroarch for.
-arch=('any')
+# Nothing compiled. The vendored RetroArch is an x86_64 binary; on ARM the
+# package depends on the distribution's (see below), like the release package.
+arch=('x86_64' 'aarch64')
 url="https://openemux.libre-apps.org/"
-license=('MIT')
+# The app is MIT; the RetroArch it carries on x86_64 is GPL-3.0-or-later.
+license=('MIT' 'GPL-3.0-or-later')
 
 depends=(
   'python>=3.10'
@@ -41,19 +52,47 @@ depends=(
   'webp-pixbuf-loader'
   'adwaita-icon-theme'
   'hicolor-icon-theme'
-  # Not bundled here, see above.
-  'retroarch'
 )
 makedepends=('imagemagick' 'desktop-file-utils' 'appstream')
 optdepends=('python-segno: QR code of the address in Share Nearby')
+if [ "$CARCH" = 'aarch64' ]; then
+  depends+=('retroarch')
+else
+  optdepends+=('retroarch: use the distribution RetroArch instead of the bundled one')
+fi
+# The upstream archive is a 7-Zip file (scripts/vendor_retroarch.py).
+makedepends_x86_64=('7zip')
 
 # GitHub's archive of the release tag. Not in the release's SHA256SUMS, so
 # release.py downloads it and pins the checksum it has on the day.
 source=("$pkgname-$pkgver.tar.gz::https://github.com/guilhermefeitosa66/OpenEmux/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
+# Named the way scripts/vendor_retroarch.py names its download cache, so it
+# finds them there and downloads nothing itself.
+source_x86_64=("linux-x86_64-RetroArch.7z::https://buildbot.libretro.com/stable/1.22.2/linux/x86_64/RetroArch.7z"
+               "linux-x86_64-retroarch-linux-x86_64::https://github.com/guilhermefeitosa66/openemux-retroarch/releases/download/v1.22.2-openemux.1/retroarch-linux-x86_64")
+sha256sums_x86_64=('7d62da9a21397d6e1b9490785cedbeafd262781b50115076736fbe8a77ef30e9'
+                   'a6364fdc575f23d10128af0746146e3a8b15144d1d9bf30227d7483c8ec78fbe')
+# 390 MiB of it is a .home tree nothing ships; the vendor script takes only the
+# AppImage out of it.
+noextract=('linux-x86_64-RetroArch.7z')
 
-# Nothing here is compiled.
-options=('!debug' '!lto' '!buildflags')
+# Nothing here is compiled. !strip: the vendored tree must stay the bytes its
+# tree_sha256 states.
+options=('!strip' '!debug' '!lto' '!buildflags')
+
+build() {
+  cd "$srcdir/OpenEmux-$pkgver"
+  if [ "$CARCH" = 'x86_64' ]; then
+    install -d vendors/.cache
+    ln -sf "$srcdir/linux-x86_64-RetroArch.7z" vendors/.cache/
+    ln -sf "$srcdir/linux-x86_64-retroarch-linux-x86_64" vendors/.cache/
+    # Unpacks libretro's AppImage (running its --appimage-extract, which needs
+    # no FUSE), writes our binary over usr/bin/retroarch, and fails on any
+    # hash that is not the manifest's.
+    python scripts/vendor_retroarch.py linux-x86_64
+  fi
+}
 
 package() {
   cd "$srcdir/OpenEmux-$pkgver"

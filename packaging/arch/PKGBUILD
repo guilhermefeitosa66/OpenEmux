@@ -19,7 +19,8 @@ pkgdesc="Linux-native emulator frontend for RetroArch, inspired by OpenEmu"
 # build -- so the package depends on the distribution's instead (see below).
 arch=('x86_64' 'aarch64')
 url="https://openemux.libre-apps.org/"
-license=('MIT')
+# The app is MIT; the RetroArch it carries on x86_64 is GPL-3.0-or-later.
+license=('MIT' 'GPL-3.0-or-later')
 
 depends=(
   'python>=3.10'
@@ -64,8 +65,8 @@ sha256sums=('SKIP')
 
 # !strip and !debug: what ships beside the app is a redistributed RetroArch --
 # an ELF plus 56 libraries -- and stripping it would mean the tree is no longer
-# the bytes libretro published, which the vendor manifest's tree_sha256 exists
-# to state. !lto and !buildflags because nothing here is compiled at all.
+# the bytes the vendor manifest's tree_sha256 states (libretro's libraries and
+# our patched binary, issue 1557). !lto and !buildflags because nothing here is compiled at all.
 options=('!strip' '!debug' '!lto' '!buildflags')
 
 package() {

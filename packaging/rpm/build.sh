@@ -81,8 +81,8 @@ rpmlint "dist/${RPM_NAME}" "$SRPM_PATH" > /tmp/rpmlint.txt 2>&1 || true
 #                               RetroArch relocatable -- it is how the binary
 #                               finds the 56 libraries beside it (issue #328).
 #   unstripped-binary-or-object the __brp_strip overrides at the top of the
-#                               spec are deliberate: the emulator is
-#                               redistributed unmodified, byte for byte.
+#                               spec are deliberate: the emulator tree ships
+#                               byte for byte as the manifest pins it.
 #   shared-library-not-executable  the same reason, from the other end: 0644 is
 #                               the mode libretro shipped those 56 libraries
 #                               with, and dlopen does not care. chmod-ing them
@@ -123,6 +123,13 @@ case "$MCP_PING" in *'"result"'*) ;; *) echo "FAIL: openemux-mcp did not answer 
 if [ "$(uname -m)" = "x86_64" ]; then
   RETROARCH_DIR=/opt/openemux/vendors/RetroArch-Linux-x86_64
   test -x "$RETROARCH_DIR/usr/bin/retroarch"
+  # RetroArch 1.22.2 with OpenEmux patches, not libretro's own binary: the
+  # in-game bar reserves its strip only on ours (issue 1557). Read, not run,
+  # for the reason below.
+  grep -aq -- '-openemux\.' "$RETROARCH_DIR/usr/bin/retroarch" || {
+    echo "FAIL: the vendored RetroArch is not RetroArch with OpenEmux patches" >&2
+    exit 1
+  }
   # The tree is only portable because the binary finds its own 56 libraries
   # through RUNPATH=$ORIGIN/../lib, and that has to survive being packaged and
   # installed somewhere else (issue #328). Checked with ldd rather than by
