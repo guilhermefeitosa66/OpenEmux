@@ -1714,6 +1714,52 @@ def bp_cores_banner(ctx):
     shell.shelf.cards[0].grab_focus()
 
 
+class _RunningGame:
+    """A stand-in for a running RetroArch: the pause menu needs one to open over."""
+
+    def poll(self):
+        return None
+
+
+def _bp_pause(ctx, hardcore=False):
+    """The pause menu over a demo game, its command channel stubbed (issue 1536)."""
+    from openemux.ui.bigpicture.pause_menu import PauseMenuWindow
+
+    ctx.big_picture()
+    win = ctx.win
+    runtime = win.runtime_manager
+    rom = ctx.game("SFC", 0)
+    runtime.active_process = _RunningGame()
+    runtime.active_rom = {"path": rom["path"], "console": "SFC"}
+    runtime._launched_at = time.monotonic() - 12 * 60
+    ctx.patch_object(runtime, "send_command", return_value=True)
+    ctx.patch_object(PauseMenuWindow, "fullscreen")
+    if hardcore:
+        store = win.config_manager.achievements
+        for name in ("is_signed_in", "get_enabled", "get_hardcore"):
+            ctx.patch_object(store, name, return_value=True)
+    win.pause_menu = PauseMenuWindow(win)
+    win.pause_menu.set_default_size(*win.get_default_size())
+    win.open_pause_menu()
+    ctx.capture_window = win.pause_menu
+
+    def close():
+        win.pause_menu.close_menu()
+        runtime.active_process = None
+        win.pause_menu.destroy()
+    ctx.cleanups.append(close)
+
+
+@scene("big-picture/pause", state="Continue focus", **BP, settle=1.0)
+def bp_pause(ctx):
+    _bp_pause(ctx)
+
+
+@scene("big-picture/pause-hardcore", state="hardcore", **BP, settle=1.0)
+def bp_pause_hardcore(ctx):
+    _bp_pause(ctx, hardcore=True)
+
+
 @scene("big-picture/splash-error", state="error", **BP)
 def bp_splash_error(ctx):
     shell = ctx.big_picture()

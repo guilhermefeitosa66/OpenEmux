@@ -2236,6 +2236,20 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/pause-hardcore.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/pause-hardcore",
+   "state": "hardcore",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/pause.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/pause",
+   "state": "Continue focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/rail-desktop.webp": {
    "generator": "gallery",
    "scene": "big-picture/rail-desktop",

@@ -27,10 +27,10 @@ from openemux.ui.bigpicture import theme
 #: banner chip and header row of issue 1527 (``.bp-banner-chip``,
 #: ``.bp-games-header``), and nothing else.
 FROZEN = {
-    0.6: "dbd0f4b7098ef6420ed35fc4010da73257285755f6752589dfe3a9414bc958fd",
-    1.0: "0f15b03ce1187f2211d9be4415ad58c52c523036d0f0f5945b890aeb821c7e52",
-    1.333: "73fdb3070e33e1b48d55a6998424baf5158242e27c61cec81910294c48cf8be8",
-    2.2: "7b1f2bd2cf6d28bc81425c6ba8ab4634a3f1e7f6f6eca0bb7a408207a8a66495",
+    0.6: "840ba7a3d7d7a9fcdaae4a790dd5a71be3df3004dff1f3781825d1d7c43c8ce7",
+    1.0: "06a10a8a6c5e011057b2a15784a6afcfaf90729d615c5458132f3dccccb1f44d",
+    1.333: "00f6a1be39d0dc618f9f9f4f8f53b65d8a99a2852e8d54ef9f176c5dcd647c24",
+    2.2: "44027b06713442b9cab7d75cdc1bd49d1c7e321f602e21fa45289025079d5626",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST
@@ -400,13 +400,15 @@ class IconProportionTest(unittest.TestCase):
                       self.rule(css, ".big-picture .bp-tile.bp-wide image.bp-badge"))
         self.assertIn("-gtk-icon-size: 192px;", self.rule(css, ".big-picture .bp-cover-placeholder"))
 
-    def test_every_pause_tile_icon_is_one_size(self):
-        # The wide tiles (Continue, Restart, Save, Load) and the square ones
-        # alike: the pause menu's own token, not the wide badge's.
-        css = theme.stylesheet(1.0)
-        rule = self.rule(css, ".bp-pause-window .bp-tile.bp-wide image.bp-badge")
-        self.assertIn(f"-gtk-icon-size: {theme.px('pause_icon', 1.0)}px;", rule)
-        self.assertIn(".bp-pause-window .bp-tile image,\n", css)
+    def test_the_pause_sheet_follows_the_scale(self):
+        # Issue 1536: a third of a 1080p screen, sized by the scale, never fixed px.
+        for scale in (0.667, 1.0, 1.5):
+            css = theme.stylesheet(scale)
+            rule = self.rule(css, ".bp-pause-window .bp-pause-sheet")
+            self.assertIn(f"min-width: {theme.px('pause_sheet_w', scale)}px;", rule)
+            title = self.rule(css, ".bp-pause-window .bp-pause-title")
+            self.assertIn(f"font-size: {theme.px('pause_title', scale)}px;", title)
+        self.assertNotIn(".bp-pause-window .bp-tile", theme.stylesheet(1.0))
 
 
 class GeneratedCssTest(unittest.TestCase):

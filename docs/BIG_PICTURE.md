@@ -109,14 +109,21 @@ the theme.
   desktop dialog calls; Big Picture asks before the irreversible actions.
 - **The launch splash**: the game's art and "Starting <core>" until the
   game's window takes the screen; a launch that fails says why there.
-- **The pause menu** (`ui/bigpicture/pause_menu.py`): the gesture is
-  watched by the pad reader during a game (`core/pause_trigger.py`; Guide by
-  default, or hold Start, Start + Select, L3 + R3, off); the game is paused
-  over the command channel and a full-screen window shows Continue, Restart,
-  Save and Load with the slot slider, See all, Fast forward, Slow motion,
-  Screenshot, Audio, RetroArch's menu and Quit (`core/pause_session.py`).
-  If the window cannot come to the front in two seconds, RetroArch's own
-  menu opens instead.
+- **The pause menu** (`ui/bigpicture/pause_menu.py`, issue 1536): the
+  gesture is watched by the pad reader during a game (`core/pause_trigger.py`;
+  Guide by default, or hold Start, Start + Select, L3 + R3, off); the game is
+  paused over the command channel and a full-screen window comes up over it.
+  Behind, the game's newest save-state screenshot, else its cover, blurred and
+  dimmed (none: the dark); at the top left, a note naming the gesture ("Guide
+  opened the menu · the game is paused"); on the right, a full-height side
+  sheet: the game's thumbnail, title, "Paused · <console>", the HARDCORE tag
+  and "Playing for 12 min · <core>", then one row per verb, in this order:
+  Continue, Save, Load, the slot slider, See all, Screenshot, Fast forward,
+  Slow motion, Audio, Starting point, Graphics, Restart, RetroArch's menu and
+  Quit (`core/pause_session.py`), scrolling on a short screen, and the pad's
+  hints at its foot (the main window's bar is behind the game, so the sheet
+  carries its own). B and Guide resume, LB/RB step the slot. If the window
+  cannot come to the front in two seconds, RetroArch's own menu opens instead.
 
 ## Scale and theme
 
@@ -134,7 +141,7 @@ cartridge) sit on a plate of that tone.
 ## What stayed out, and why
 
 - Skins, the skin editor and the touch controls: phone things.
-- The pause menu's Shader and Screens tiles: the command channel has no
+- The pause menu's Shader and Screens rows: the command channel has no
   verb to set a shader by path, and the desktop has no DS layout choice.
 - A live frame of the game behind the pause menu: grabbing one needs a
   screenshot round trip through RetroArch.

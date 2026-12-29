@@ -4749,13 +4749,13 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** MANUAL
 - **Preconditions:** Big Picture, a game running on a core with save states, hardcore off.
 - **Steps:**
-  1. Open the pause menu and choose the "Starting point" tile.
-  2. Read the note under the tiles. Quit the game and open its details.
+  1. Open the pause menu and choose the "Starting point" row.
+  2. Read the note under the rows. Quit the game and open its details.
 - **Expected:** The note says "Saving a starting point…", then "Saved as “Saved <date> <time>”.
   Rename it in the game's details." The details page shows the new starting point, and no slot 101
-  state is left in the states folder. With hardcore on, the tile is greyed out (issue 1215).
+  state is left in the states folder. With hardcore on, the row is greyed out (issue 1215).
 - **Check:** suite files `tests/test_starting_points_actions.py` (`SaveRunningTests`),
-  `tests/test_bigpicture_pause.py` (`StartingPointTileTests`); the human confirms the tile in a real
+  `tests/test_bigpicture_pause.py` (`StartingPointTileTests`); the human confirms the row in a real
   session.
 
 ### RT-2148 — A starting point made with another core asks which core plays it
@@ -23633,10 +23633,11 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
   2. Press A on "Save"; move the slot slider with LB/RB; press A on "Load".
   3. Press Guide again; toggle "Fast forward"; press A on "Continue".
   4. Press Guide; "Quit"; confirm.
-- **Expected:** 1: the game pauses and the menu covers the screen: the title, "Playing for N min ·
-  <core>", Continue (purple) and Restart, Save and Load with the slot ("Slot 0 · empty"), the
-  slider and "See all", then Fast forward, Slow motion, Screenshot, Audio, RetroArch menu and Quit
-  (red). 2: Save writes the slot (Load turns on, "Saved to slot N"); Load loads it and the game
+- **Expected:** 1: the game pauses and the menu covers the screen: the game's picture blurred on
+  the left, a side sheet on the right with the title, "Paused · <console>", "Playing for N min ·
+  <core>", then one list of rows: Continue (purple, focused), Save and Load with the slot ("Slot 0 ·
+  empty"), the slider, "See all", Screenshot, Fast forward, Slow motion, Audio, Starting point,
+  Restart, RetroArch menu and Quit (red), last (issue 1536). 2: Save writes the slot (Load turns on, "Saved to slot N"); Load loads it and the game
   resumes. 3: fast forward is on when the game resumes. 4: the game ends and Big Picture comes back.
   If the menu cannot come to the front within two seconds, RetroArch's own menu opens instead.
 - **Check:** human only (needs RetroArch and a pad); the logic is
@@ -23653,6 +23654,44 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Check:** human only; the gesture is `tests/test_pause_trigger.py` and
   `tests/test_ui_gamepad.py` (`ThePauseGestureDuringAGameTests`).
 
+
+### RT-3034 — Big Picture's pause menu is a side sheet over the game's blurred picture
+- **Area:** Big Picture
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture on, a pad with a Guide button, Settings › Controllers › "Open the
+  pause menu with" on "Guide button"; a game with a save state of its own (made in an earlier
+  session) running.
+- **Steps:**
+  1. Press Guide.
+  2. Move down to "Save", then to the slot slider, then to "Screenshot".
+  3. Press B. Open the menu again and press Guide.
+  4. In Settings › Controllers choose "Hold Start"; start the game, hold Start.
+  5. Turn RetroAchievements hardcore on (signed in), start the game and open the menu.
+- **Expected:** 1: the game pauses; its last save state's picture fills the screen, blurred and
+  darker; at the top left "Guide opened the menu · the game is paused" with "Guide" in a pill; the
+  sheet on the right, full height, about a third of the width, shows the game's thumbnail, title,
+  "Paused · <console>" and "Playing for N min · <core>", Continue focused. The sheet's foot shows
+  "A Select · B Continue · Guide Continue". 2: on Save and the slider the foot adds "LB/RB Slot";
+  on Screenshot it goes away. 3: both resume the game. 4: the note's pill shows "Start⏳" (or the
+  pad's own Start label). 5: a HARDCORE tag next to "Paused · <console>"; Fast forward, Slow motion
+  and Starting point are greyed out.
+- **Check:** human only (needs RetroArch and a pad); the logic is
+  `tests/test_bigpicture_pause.py` (`SideSheetTests`); picture `docs/design/img/big-picture/pause.webp`
+  (`make lookbook-shots ONLY='big-picture/pause*'`).
+
+### RT-3035 — The pause menu with no picture, and on a 1280×720 screen
+- **Area:** Big Picture
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture on a 1280×720 screen (or the window at that size), a pad; a game
+  with no cover and no save state running.
+- **Steps:**
+  1. Open the pause menu.
+  2. Move down through every row to "Quit", then back up to "Continue".
+- **Expected:** 1: the plain dark background, no thumbnail, the title and the rows as usual,
+  nothing missing or overlapping. 2: the list scrolls so the focused row is always on screen;
+  every row is reachable, "Quit" last.
+- **Check:** human only; the scroll policy and the empty picture are checked by
+  `tests/test_bigpicture_pause.py` (`SideSheetTests`).
 ### RT-1198 — The keyboard and the mouse still work in Big Picture
 - **Area:** Navigation
 - **Mode:** AUTO-SUITE
@@ -33663,7 +33702,7 @@ Android is issue 1529's other part.
   shows the game's value. 3: a toast says the test started; the result lists "Apply to this game",
   "Apply to all Nintendo GameCube games" and "Cancel". 4: each press steps to the next value and the
   game shows it at once ("After a restart" settings wait); "Restart and continue" appears. 5: the
-  game starts again at the same moment with the new values. 6: no "Graphics" tile. "Settings" →
+  game starts again at the same moment with the new values. 6: no "Graphics" row. "Settings" →
   the console page lists the console's Graphics settings in a group of their own.
 - **Check:** `make devbox-tests CMD=tests.test_bigpicture_details` (`TheGraphicsRowTests`),
   `tests.test_bigpicture_pause` (`GraphicsPageTests`), `tests.test_bigpicture_settings`.
