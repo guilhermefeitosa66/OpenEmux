@@ -26,13 +26,15 @@ from openemux.ui.bigpicture import theme
 #: and the bar in a row of issue 1458 (``.bp-row progressbar``) and the
 #: banner chip and header row of issue 1527 (``.bp-banner-chip``,
 #: ``.bp-games-header``) and the details card of issue 1535 (``.bp-details-*``,
-#: the console stripes, the Play pair's radius moved to ``.bp-details-actions``),
+#: the console stripes, the Play pair's radius moved to ``.bp-details-actions``)
+#: and the focus lift of issue 1534 (no plate: console cards in the accent,
+#: pictures with a shadow and a scale, ``focus_room`` around the scrollers),
 #: and nothing else.
 FROZEN = {
-    0.6: "b8acf7c8c0c36ac2de6b5d4c7cebf0c002416d276bcfcb7466f574429d228731",
-    1.0: "195e252eb44835a8812c4b58714ca487a35e30bf55a12d41d8002d44e25924c5",
-    1.333: "57125f33b27061e68d5aacef9b2d31a6a0aaf98a0b95ad2b9a165e33f4462a65",
-    2.2: "89e193c43173cc2bdef9f87be747bbe6efc42331495a4bc12c5cf52488ee691e",
+    0.6: "ee7bc24b8e9dfbaef8ada8eb8ad3b2d6ccb28f1a03cd62b192e7941c5ab8608f",
+    1.0: "65df3450db662582945df705ed3066a4f4085c1dc15de559b6a6ac841381db97",
+    1.333: "d9f881c8d765c53463678ebe5c6870da58af562cc2dd1766e165c17c42269898",
+    2.2: "92c50e9a1035a32a9a17f17728bd098f19a613c78c71ecdbbf56fb467db39fb4",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST
@@ -422,6 +424,76 @@ class IconProportionTest(unittest.TestCase):
             title = self.rule(css, ".bp-pause-window .bp-pause-title")
             self.assertIn(f"font-size: {theme.px('pause_title', scale)}px;", title)
         self.assertNotIn(".bp-pause-window .bp-tile", theme.stylesheet(1.0))
+
+
+def rule(css, selector):
+    """The declarations of the rule whose selector list ends with ``selector``."""
+    start = css.index(selector + " {")
+    return css[start:css.index("}", start)]
+
+
+class FocusLiftTest(unittest.TestCase):
+    """Issue 1534, Human QA: no focus border, and pictures lift."""
+
+    def setUp(self):
+        self.css = theme.stylesheet(1.0)
+
+    def test_nothing_draws_a_plate_around_an_item(self):
+        self.assertNotIn("box-shadow: 0 0 0 ", self.css)
+        self.assertNotIn("focus_mat", self.css)
+
+    def test_a_console_card_takes_the_accent_at_its_own_size(self):
+        declarations = rule(self.css, ".big-picture .bp-content .bp-shelf-card.bp-shelf-all:focus")
+        self.assertIn(f"background-color: {theme.ACCENT};", declarations)
+        self.assertIn("box-shadow: none;", declarations)
+        self.assertNotIn("transform", declarations)
+        # Every focused console card, the themed console list's (issue 1012) included.
+        for selector in (".big-picture .bp-shelf-card:focus,", ".big-picture .bp-content .bp-shelf-card:focus,"):
+            self.assertIn(selector, self.css)
+
+    def test_the_focused_card_wins_over_a_themed_console_list(self):
+        css = theme.stylesheet(1.0, palette=theme.DEFAULT_PALETTE, console_list="#ABCDEF")
+        themed = ".big-picture .bp-content .bp-shelf-card.bp-shelf-all {"
+        focused = ".big-picture .bp-content .bp-shelf-card.bp-shelf-all:focus {"
+        self.assertIn(themed, css)
+        self.assertIn(focused, css)
+
+    def test_pictures_cast_a_shadow_whatever_the_motion(self):
+        shadow = theme.LIFT_SHADOW.format(y=theme.px("lift_y", 1.0), blur=theme.px("lift_blur", 1.0))
+        self.assertIn(f"box-shadow: {shadow};", rule(self.css, ".big-picture .bp-resume-tile:focus"))
+        self.assertIn(f"box-shadow: {shadow};", rule(self.css, ".big-picture gridview > child:focus-within .rom-cover"))
+        card = rule(self.css, ".big-picture gridview > child:focus-within .rom-card")
+        self.assertIn("background-color: transparent;", card)
+        self.assertIn("box-shadow: none;", card)
+
+    def test_a_cartridge_shadow_follows_its_outline(self):
+        declarations = rule(self.css, ".big-picture gridview > child:focus-within .rom-cover.rom-cartridge")
+        self.assertIn("box-shadow: none;", declarations)
+        self.assertIn("filter: drop-shadow(", declarations)
+
+    def test_the_scale_only_with_animations_on(self):
+        self.assertIn(f"transform: scale({theme.RESUME_LIFT});",
+                      rule(self.css, ".big-picture.animated .bp-resume-tile:focus"))
+        self.assertIn(f"transform: scale({theme.COVER_LIFT});",
+                      rule(self.css, ".big-picture.animated gridview > child:focus-within .rom-card"))
+        # Every scale in the sheet sits under .animated: with reduced motion
+        # (no .animated on the window) only the shadow is drawn.
+        lines = self.css.splitlines()
+        scaled = [i for i, line in enumerate(lines) if "transform: scale(" in line]
+        self.assertEqual(len(scaled), 2)
+        for index in scaled:
+            selector = next(lines[j] for j in range(index, -1, -1) if lines[j].endswith("{"))
+            self.assertTrue(selector.startswith(".big-picture.animated "), selector)
+
+    def test_the_lift_stays_inside_the_room(self):
+        # The resume tile is the largest lifted picture: its overflow and its
+        # shadow fit the scrollers' room, and the grid pads its rows by it.
+        self.assertLess(theme.COVER_LIFT, 1.1)
+        self.assertLess(theme.RESUME_LIFT, theme.COVER_LIFT)
+        room = theme.SIZES["focus_room"]
+        overflow = (theme.RESUME_LIFT - 1) / 2 * theme.SIZES["resume_h"]
+        self.assertGreaterEqual(room, overflow + theme.SIZES["lift_blur"] - theme.SIZES["lift_y"])
+        self.assertIn(f"padding: {theme.px('focus_room', 1.0)}px 0;", rule(self.css, ".big-picture gridview"))
 
 
 class GeneratedCssTest(unittest.TestCase):

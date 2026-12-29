@@ -1,13 +1,15 @@
-"""Big Picture's scrollers: no scrollbar, and room for the focus mat (issue 999).
+"""Big Picture's scrollers: no scrollbar, and room for the focus (issue 999).
 
 The pad drives the mode on a TV, so no scroller in it may draw a scrollbar,
-while the desktop keeps its own. And the focus mat, drawn outside its item,
-must not be cut where a scroller clips: the content gets a gutter inside it.
+while the desktop keeps its own. And a focused picture, lifted and with its
+shadow outside its item (issue 1534), must not be cut where a scroller clips:
+the content gets a gutter inside it.
 """
 
 # Builds real windows through tests.window_harness (via BigPictureCase): CI runs this
 # module in the windowed process, with the other window tests.
 
+import time
 import unittest
 from unittest import mock
 
@@ -60,16 +62,23 @@ class TheStylesheet(unittest.TestCase):
         for line in selectors:
             self.assertTrue(line.startswith(".big-picture "), line)
 
-    def test_the_gutter_is_the_focus_mat_at_scale(self):
+    def test_the_gutter_is_the_focus_room_at_scale(self):
         for scale in (1.0, 0.667, 2.0):
-            mat = theme.px("focus_mat", scale)
+            room = theme.px("focus_room", scale)
             css = theme.stylesheet(scale)
-            self.assertIn(f"margin-left: -{mat}px;", css)
-            self.assertIn(f"margin-right: -{mat}px;", css)
-            self.assertIn(f"min-width: {2 * mat}px;", css)
-            self.assertIn(f".big-picture .bp-scroller > viewport > * {{\n    margin-left: {mat}px;", css)
-            # Room below the last item only: the top of a page stays where it was.
-            self.assertIn(f".big-picture .bp-scroller-vertical > viewport > * {{\n    margin-bottom: {mat}px;\n}}", css)
+            self.assertIn(f"margin-left: -{room}px;", css)
+            self.assertIn(f"margin-right: -{room}px;", css)
+            self.assertIn(f"min-width: {2 * room}px;", css)
+            # The content has the room on every side (issue 1534): a lifted
+            # picture and its shadow at the top or bottom of a row or page.
+            self.assertIn(f".big-picture .bp-scroller > viewport > * {{\n    margin: {room}px;\n}}", css)
+            # A row gives its room back above and below; a page does not,
+            # or it would reach over the header and the hint bar.
+            row = ".big-picture .bp-scroller:not(.bp-scroller-vertical) {"
+            self.assertIn(
+                f"{row}\n    margin-top: -{room}px;\n    margin-bottom: -{room}px;\n"
+                f"    min-height: {2 * room}px;\n}}", css,
+            )
             self.assertNotIn(".bp-scroller-vertical {", css)
         # The games grid's cells keep their size: a dormant grid reports the
         # rows it will take from the card alone (grid.py, _dormant_height).
@@ -245,17 +254,17 @@ class NoScrollbarInTheMode(BigPictureCase):
         self.pump()
         return self.shell.collections_page()
 
-    def test_the_focus_mat_of_a_card_at_the_row_end_is_inside_the_clip(self):
+    def test_the_room_of_a_card_at_the_row_end_is_inside_the_clip(self):
         page = self.collections()
         self.assertTrue(self.pump_until(lambda: page.scroller.get_width() > 0))
-        mat = theme.px("focus_mat", self.shell.scale())
+        room = theme.px("focus_room", self.shell.scale())
         viewport = page.scroller.get_child()
         width = viewport.get_width()
         for card in page.cards:
             ok, bounds = card.compute_bounds(viewport)
             self.assertTrue(ok)
-            self.assertGreaterEqual(bounds.get_x(), mat)
-            self.assertLessEqual(bounds.get_x() + bounds.get_width(), width - mat)
+            self.assertGreaterEqual(bounds.get_x(), room)
+            self.assertLessEqual(bounds.get_x() + bounds.get_width(), width - room)
         # The cards still sit on the page margin: the gutter is given back.
         ok, origin = page.grid.compute_point(page, Graphene.Point())
         self.assertTrue(ok)
@@ -264,7 +273,25 @@ class NoScrollbarInTheMode(BigPictureCase):
         self.assertEqual(origin.x, body.x)
         self.assertEqual(page.grid.get_width(), page.body.get_width())
 
-    def test_the_shell_reveals_the_mat_of_the_new_focus(self):
+    def test_a_lifted_tile_has_room_above_and_below_in_its_row(self):
+        # Human QA of issue 1534: the row clipped the focus at the top and
+        # the bottom. The row's content has the room on every side.
+        self.win.play_history.update_many({
+            self.rom("SFC")["path"]: {"last_played": time.time() - 3600, "play_count": 1},
+        })
+        self.shell.switch_tab("home")
+        home = self.shell.home
+        home.refresh()
+        self.assertTrue(self.pump_until(lambda: home.tiles and home.tiles_scroller.get_height() > 0))
+        room = theme.px("focus_room", self.shell.scale())
+        viewport = home.tiles_scroller.get_child()
+        for tile in home.tiles:
+            ok, bounds = tile.compute_bounds(viewport)
+            self.assertTrue(ok)
+            self.assertGreaterEqual(bounds.get_y(), room)
+            self.assertLessEqual(bounds.get_y() + bounds.get_height(), viewport.get_height() - room)
+
+    def test_the_shell_reveals_the_room_of_the_new_focus(self):
         page = self.collections()
         card = page.cards[-1]
         with mock.patch("openemux.ui.bigpicture.shell.reveal_whole") as reveal:
@@ -272,7 +299,7 @@ class NoScrollbarInTheMode(BigPictureCase):
             self.pump()
             self.assertTrue(reveal.called)
             self.assertIs(reveal.call_args.args[0], card)
-            self.assertEqual(reveal.call_args.args[1], theme.px("focus_mat", self.shell._scale or self.shell.scale()))
+            self.assertEqual(reveal.call_args.args[1], theme.px("focus_room", self.shell._scale or self.shell.scale()))
             reveal.reset_mock()
             # The focus moved on before the idle ran: nothing for the old one.
             self.shell._reveal_focus(page.cards[0])

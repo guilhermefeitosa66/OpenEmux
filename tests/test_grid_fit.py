@@ -228,6 +228,29 @@ class FillingTheRowTests(_FitCase):
         self.assertFalse(grid._fit_width)
         self.assertEqual(grid._growth, 0)
 
+    def test_a_card_is_as_wide_as_its_pinned_size(self):
+        # Human QA of issue 1534, on GBA: a card was centred in its cell at
+        # its natural width, a full-resolution cover's or a long title's, so
+        # it grew past its cover and its focus reached the next game's gap.
+        grid = self.open_grid()
+        card = next(iter(grid._bound.values()))
+        self.assertIsInstance(card, grid_module.FitRomItem)
+        self.assertIsInstance(grid._probe_card(), grid_module.FitRomItem)
+        card.name_label.set_label("A title far longer than any cover could ever hold " * 3)
+        minimum, natural, _mb, _nb = card.measure(Gtk.Orientation.HORIZONTAL, -1)
+        self.assertEqual(natural, minimum)
+        self.pump()
+        self.assertEqual(card.get_width(), card.card_size[0])
+        # Its height is still the box's: the cover over the title.
+        self.assertGreaterEqual(card.measure(Gtk.Orientation.VERTICAL, -1)[0], card.card_size[1])
+
+    def test_the_desktop_card_keeps_its_natural_width(self):
+        self.leave()
+        grid = self.show_with_cards("SFC")
+        card = next(iter(grid._bound.values()))
+        self.assertNotIsInstance(card, grid_module.FitRomItem)
+        self.assertIs(type(grid._probe_card()), grid_module.RomItem)
+
 
 class TwoRowsOnScreenTests(_FitCase):
     """Issue 1527: a card grown to fill the width never hides the second row."""

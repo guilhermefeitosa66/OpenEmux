@@ -1302,6 +1302,17 @@ BP = dict(size=BIG_PICTURE, themes=("dark",))
 BP_THEMED = dict(size=BIG_PICTURE, themes=("dark", "nord", "gruvbox-light"))
 
 
+def _bp_lift(ctx):
+    """Draw a focused picture lifted, as with animations on (issue 1534).
+
+    The gallery runs with ``gtk-enable-animations`` off, the reduced-motion
+    look: only the shadow. ``.animated`` on the window adds the scale.
+    """
+    if not ctx.win.has_css_class("animated"):
+        ctx.win.add_css_class("animated")
+        ctx.cleanups.append(lambda: ctx.win.remove_css_class("animated"))
+
+
 def _bp_played(ctx):
     """Three games played at different times, so Home's row is in an order."""
     _play_log(ctx)
@@ -1314,6 +1325,7 @@ def _bp_played(ctx):
 @scene("big-picture/home", state="focus", settle=1.0, **BP_THEMED)
 def bp_home(ctx):
     """Home (issue 1534): Jump back in over the consoles, the first game focused."""
+    _bp_lift(ctx)
     _bp_played(ctx)
     shell = ctx.big_picture()
     shell.home.refresh()
@@ -1456,6 +1468,7 @@ def bp_tabs_gamepad(ctx):
 
 
 def _bp_games(ctx, view):
+    _bp_lift(ctx)
     ctx.win.config_manager.set_big_picture_view_mode(view)
     shell = ctx.big_picture()
     shell.open_library("GBA")

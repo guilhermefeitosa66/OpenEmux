@@ -231,14 +231,14 @@ class BigPictureShell(Gtk.Box):
         self.nav.set_animate_transitions(animate)
 
     def _on_focus_moved(self, win, _pspec):
-        """After the scroller followed the focus, show the focus mat whole too."""
+        """After the scroller followed the focus, show the lifted item whole too."""
         widget = win.get_focus()
         if self._active and widget is not None:
             GLib.idle_add(once(self._reveal_focus, widget))
 
     def _reveal_focus(self, widget):
         if self._active and self.win.get_focus() is widget:
-            reveal_whole(widget, theme.px("focus_mat", self._scale or self.scale()))
+            reveal_whole(widget, theme.px("focus_room", self._scale or self.scale()))
 
     # -- in and out --------------------------------------------------------------
     @property

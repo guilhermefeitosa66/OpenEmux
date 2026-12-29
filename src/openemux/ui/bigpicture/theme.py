@@ -153,7 +153,11 @@ SIZES = {
     "icon_button": 66,
     "list_row": 92,
     "state_thumb": 160,
-    "focus_mat": 9,
+    # The room a focused art item needs around it (issue 1534): its lift
+    # (the scale's overflow) and its drop shadow, kept inside every clip.
+    "focus_room": 32,
+    "lift_y": 8,
+    "lift_blur": 20,
     "segment": 66,
     # The details page's placeholder when a game has no cover.
     "cover_placeholder": 96,
@@ -219,6 +223,16 @@ STAR = "#F5C543"
 FOCUS_FILL = "#3B2A6B"       # a plain item
 FOCUS_ACCENT = "#5B21B6"     # an accent button (Play, Import ROMs)
 FOCUS_SELECTED = "#4E3A8C"   # an item already selected (the current chip, tab)
+
+#: A focused picture lifts toward the viewer (issue 1534): it scales up by
+#: these, with animations on, and casts this shadow (``y`` and ``blur`` in
+#: px at the mode's scale, :data:`SIZES` ``lift_y``/``lift_blur``). The
+#: scale's overflow -- 3% and 4% of the item on each side -- stays inside the
+#: grid's gap and the scrollers' ``focus_room``, with the shadow.
+RESUME_LIFT = 1.06
+COVER_LIFT = 1.08
+LIFT_MS = 120
+LIFT_SHADOW = "0 {y}px {blur}px rgba(0, 0, 0, 0.6)"
 
 #: The surfaces and inks.
 PALETTE = {
@@ -1351,7 +1365,8 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     font-size: {s('row_subtitle')}px;
 }}
 .big-picture gridview {{
-    padding: {s('gap')}px 0;
+    /* Room for the focused cover's lift and shadow (issue 1534). */
+    padding: {s('focus_room')}px 0;
     background: none;
 }}
 
@@ -1371,22 +1386,28 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     background: none;
     box-shadow: none;
 }}
-/* The focus mat lies outside its item, and a scroller clips at its edge: the
-   content gets a gutter of the mat inside the clip, and the scroller reaches
-   out by as much, so the items stay on the page margins. In the middle of
-   the content the shell scrolls the mat into view as the focus moves
+/* A focused art item grows and casts a shadow past its own edges (issue
+   1534), and a scroller clips at its edge: the content gets a gutter of
+   that room inside the clip on every side, and the scroller reaches out by
+   as much, so the items stay on the page margins. In the middle of the
+   content the shell scrolls the room into view as the focus moves
    (``widgets.reveal_whole``). */
 .big-picture .bp-scroller {{
-    margin-left: -{s('focus_mat')}px;
-    margin-right: -{s('focus_mat')}px;
-    min-width: {2 * s('focus_mat')}px; /* never narrower than its margins: GTK refuses a negative size */
+    margin-left: -{s('focus_room')}px;
+    margin-right: -{s('focus_room')}px;
+    min-width: {2 * s('focus_room')}px; /* never narrower than its margins: GTK refuses a negative size */
 }}
 .big-picture .bp-scroller > viewport > * {{
-    margin-left: {s('focus_mat')}px;
-    margin-right: {s('focus_mat')}px;
+    margin: {s('focus_room')}px;
 }}
-.big-picture .bp-scroller-vertical > viewport > * {{
-    margin-bottom: {s('focus_mat')}px;
+/* A row reaches out above and below too, so its room overlaps the headings
+   around it rather than pushing them apart. A page's own scroller does not:
+   it would reach over the header and the hint bar, and the content passing
+   under them would show there; its room is space at the top and bottom. */
+.big-picture .bp-scroller:not(.bp-scroller-vertical) {{
+    margin-top: -{s('focus_room')}px;
+    margin-bottom: -{s('focus_room')}px;
+    min-height: {2 * s('focus_room')}px;
 }}
 .big-picture .console-group-header label.heading {{
     font-size: {s('section_title')}px;
@@ -1632,9 +1653,9 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 }}
 
 /* Focus (issue 951): the item's background takes the focus tone, nothing is
-   drawn around it. Art items (a cover, a cartridge, a console card) sit on a
-   plate of the tone and grow a little. Last in the sheet, so it wins over
-   the per-kind colours above at equal specificity. */
+   drawn around it. Console cards do the same; pictures (a cover, a
+   cartridge, a "Jump back in" tile) lift instead (issue 1534). Last in the
+   sheet, so it wins over the per-kind colours above at equal specificity. */
 .big-picture .bp-row:focus,
 .big-picture .bp-tile:focus,
 .big-picture .bp-tab:focus,
@@ -1693,16 +1714,62 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     outline: none;
     box-shadow: none;
 }}
-.big-picture .bp-resume-tile:focus,
-.big-picture .bp-shelf-card:focus {{
+/* A console card: its background takes the accent, at its own size. The
+   focus tone is too close to the consoles' own colours (the GBC's purple)
+   to read from the couch. The themed console list (issue 1012) is matched
+   too, at a higher specificity than its colour. */
+.big-picture .bp-shelf-card:focus,
+.big-picture .bp-shelf-card.bp-shelf-all:focus,
+.big-picture .bp-content .bp-shelf-card:focus,
+.big-picture .bp-content .bp-shelf-card.bp-shelf-all:focus {{
+    background-color: {p['accent']};
+    color: {p['on_accent']};
     outline: none;
-    box-shadow: 0 0 0 {s('focus_mat')}px {p['focus_fill']};
+    box-shadow: none;
+}}
+.big-picture .bp-shelf-card:focus .bp-shelf-name,
+.big-picture .bp-content .bp-shelf-card:focus .bp-shelf-name {{
+    color: {p['on_accent']};
+}}
+.big-picture .bp-shelf-card:focus .bp-shelf-eyebrow,
+.big-picture .bp-shelf-card:focus .bp-shelf-count,
+.big-picture .bp-content .bp-shelf-card:focus .bp-shelf-eyebrow,
+.big-picture .bp-content .bp-shelf-card:focus .bp-shelf-count {{
+    color: {p['on_accent']};
+    opacity: 0.85;
+}}
+/* Pictures lift toward the viewer: a drop shadow, and with animations on a
+   slight scale. A transform never changes the allocation, so no other item
+   moves, and the scale's overflow stays inside the gap. With animations off
+   only the shadow is drawn. No plate, no ring, no background. */
+.big-picture .bp-resume-tile:focus {{
+    outline: none;
+    box-shadow: {LIFT_SHADOW.format(y=s('lift_y'), blur=s('lift_blur'))};
 }}
 .big-picture gridview > child:focus-within .rom-card {{
-    background-color: {p['focus_fill']};
-    border-radius: {s('radius_small')}px;
-    box-shadow: 0 0 0 {s('focus_mat')}px {p['focus_fill']};
+    background-color: transparent;
+    box-shadow: none;
     outline: none;
+}}
+.big-picture gridview > child:focus-within .rom-cover {{
+    box-shadow: {LIFT_SHADOW.format(y=s('lift_y'), blur=s('lift_blur'))};
+}}
+/* A cartridge's silhouette is its frame's alpha (issue 725): its shadow
+   follows the outline. Only the focused one is filtered, so scrolling the
+   grid never blurs every card (issue 903). */
+.big-picture gridview > child:focus-within .rom-cover.rom-cartridge {{
+    box-shadow: none;
+    filter: drop-shadow({LIFT_SHADOW.format(y=s('lift_y'), blur=s('lift_blur') // 2)});
+}}
+.big-picture.animated .bp-resume-tile,
+.big-picture.animated gridview > child .rom-card {{
+    transition: transform {LIFT_MS}ms ease-out, box-shadow {LIFT_MS}ms ease-out;
+}}
+.big-picture.animated .bp-resume-tile:focus {{
+    transform: scale({RESUME_LIFT});
+}}
+.big-picture.animated gridview > child:focus-within .rom-card {{
+    transform: scale({COVER_LIFT});
 }}
 .big-picture .bp-row:focus label,
 .big-picture .bp-row:focus .bp-row-title,
@@ -1714,8 +1781,7 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 .big-picture .bp-button:focus label,
 .big-picture .bp-osk-key:focus label,
 .big-picture .bp-section:focus label,
-.big-picture .bp-banner:focus label,
-.big-picture gridview > child:focus-within .rom-card label {{
+.big-picture .bp-banner:focus label {{
     color: {p['on_focus']};
 }}
 .big-picture .bp-row:focus .bp-number,
