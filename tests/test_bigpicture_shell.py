@@ -268,16 +268,25 @@ class TheTabs(BigPictureCase):
         s = lambda name: theme.px(name, scale)  # noqa: E731
         font = label.get_pango_context().get_font_description().copy()
         font.set_absolute_size(s("tab_label") * Pango.SCALE)
+        measured = []
         for locale in SUPPORTED_LOCALES:
             widths = []
+            layouts = []
             for _tab, key in TABS:
                 layout = label.create_pango_layout(tr(locale, key))
                 layout.set_font_description(font)
+                layouts.append(layout)
                 widths.append(layout.get_pixel_size()[0] + 2 * s("tab_pad"))
+            # A machine without the script's font (CI has no CJK or Tamil
+            # font) draws hex boxes: nothing to measure there.
+            if any(layout.get_unknown_glyphs_count() for layout in layouts):
+                continue
+            measured.append(locale)
             fixed = (s("logo") + s("gap") + 2 * (s("glyph_h") + 2 * s("gap"))
                      + 2 * s("topbar_button") + s("safe_x"))
             total = sum(widths) + fixed + s("topbar_gap") * (len(TABS) + 6)
             self.assertLess(total, 1280, locale)
+        self.assertIn("en", measured)
 
     def test_back_to_desktop_on_the_bar_leaves_the_mode(self):
         # Issue 978: at the bar's right end; A leaves, as Guide does.
