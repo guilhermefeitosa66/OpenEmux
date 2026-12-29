@@ -740,13 +740,23 @@ class RetroArchLauncherTests(unittest.TestCase):
             # Big Picture (issue 914) forces it on over a windowed setting.
             launcher.force_fullscreen = True
             self.assertTrue(launcher._start_fullscreen())
+            # A relaunch after the fullscreen toggle (issue 1530) wins over both.
+            launcher.next_fullscreen = False
+            self.assertFalse(launcher._start_fullscreen())
             launcher.force_fullscreen = False
+            launcher.next_fullscreen = True
+            self.assertTrue(launcher._start_fullscreen())
+            launcher.next_fullscreen = None
             windowed = Path(launcher._write_runtime_override("GBA")).read_text(encoding="utf-8").splitlines()
             cfg.get_ui_settings = lambda: {"start_games_fullscreen": True}
             self.assertTrue(launcher._start_fullscreen())
             full = Path(launcher._write_runtime_override("GBA")).read_text(encoding="utf-8").splitlines()
         self.assertIn('video_fullscreen = "false"', windowed)
         self.assertIn('video_fullscreen = "true"', full)
+        # The screen's own size, so RetroArch logs a toggle as "fullscreen" (issue 1530).
+        for lines in (windowed, full):
+            self.assertIn('video_fullscreen_x = "0"', lines)
+            self.assertIn('video_fullscreen_y = "0"', lines)
         for lines in (windowed, full):
             self.assertIn('video_windowed_fullscreen = "true"', lines)
             self.assertIn('config_save_on_exit = "false"', lines)

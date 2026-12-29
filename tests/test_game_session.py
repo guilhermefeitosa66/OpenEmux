@@ -12,6 +12,8 @@ through, which is what makes the relaunch dance (issue #129) assertable
 instead of a five-second wait.
 """
 
+import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -644,7 +646,7 @@ class ApplyingARemapMidGameTests(_SessionCase):
         self.runtime.snapshot_is_ready = True
         with mock.patch.object(self.session, "relaunch") as relaunch:
             self.timers.step()
-        relaunch.assert_called_once_with(resume_marker=self.runtime.snapshot)
+        relaunch.assert_called_once_with(resume_marker=self.runtime.snapshot, fullscreen=None)
 
     def test_a_game_that_quits_mid_apply_is_left_alone(self):
         self.runtime.running = True
@@ -663,6 +665,214 @@ class ApplyingARemapMidGameTests(_SessionCase):
             self.timers.step(SNAPSHOT_MAX_POLLS)
         relaunch.assert_not_called()
         self.assertIn(self.said("toast.input_apply.no_state"), self.toasts)
+
+
+class _Launcher:
+    """The launcher, reduced to the window mode of the next launch."""
+
+    def __init__(self):
+        self.next_fullscreen = None
+
+
+class _GraphicsStore:
+    """The core options store, reduced to what a launch of the game writes."""
+
+    def __init__(self, chosen):
+        self.chosen = chosen
+        self.asked = []
+
+    def effective(self, rom_path, console, core_filename):
+        self.asked.append((rom_path, console, core_filename))
+        return dict(self.chosen)
+
+
+@needs_display
+class AFullscreenToggleTests(_SessionCase):
+    """Issue 1530: the toggle rebuilds the context, and Dolphin loses its graphics."""
+
+    def setUp(self):
+        super().setUp()
+        handle, path = tempfile.mkstemp(suffix=".log")
+        os.close(handle)
+        self.log = Path(path)
+        self.addCleanup(self.log.unlink)
+        self.proc = mock.Mock(_openemux_log_path=str(self.log), _openemux_core_path="/cores/dolphin_libretro.so")
+        self.runtime.active_process = self.proc
+        self.runtime.active_rom = {"path": "/roms/WII/Game.iso", "console": "WII"}
+        self.runtime.running = True
+        self.runtime.retroarch_launcher = _Launcher()
+        self.store = _GraphicsStore({"dolphin_efb_scale": "5"})
+        patcher = mock.patch.object(self.win.config_manager, "core_options", self.store, create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        hardcore = mock.patch.object(session_module.retroachievements, "hardcore_in_effect", return_value=False)
+        self.hardcore = hardcore.start()
+        self.addCleanup(hardcore.stop)
+        self.write("[INFO] [Environ] SET_HW_RENDER, context type: glcore.", "[INFO] [Video] Set video size to: 1280x720.")
+
+    def write(self, *lines):
+        with open(self.log, "a", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+
+    def toggle(self):
+        self.write("[INFO] [Video] Set video size to: fullscreen.")
+
+    def poll_with_apply(self, result=True):
+        with mock.patch.object(self.session, "apply_input_changes", return_value=result) as apply:
+            self.session.poll()
+        return apply
+
+    def test_the_start_of_the_game_relaunches_nothing(self):
+        apply = self.poll_with_apply()
+        apply.assert_not_called()
+
+    def applied(self, apply):
+        apply.assert_called_once()
+        kwargs = apply.call_args.kwargs
+        self.assertEqual(kwargs["saving_key"], "graphics.fullscreen_restart")
+        return kwargs
+
+    def test_a_toggle_relaunches_the_game_in_the_new_mode(self):
+        self.poll_with_apply()
+        self.toggle()
+        kwargs = self.applied(self.poll_with_apply())
+        self.assertIs(kwargs["fullscreen"](), True)
+        self.assertEqual(self.store.asked, [("/roms/WII/Game.iso", "WII", "dolphin_libretro.so")])
+        # Asked once while the relaunch is on its way...
+        self.write("[INFO] [Video] Set video size to: 1280x720.")
+        self.poll_with_apply().assert_not_called()
+        # ...but the mode it comes back in is the last one the player chose.
+        self.assertIs(kwargs["fullscreen"](), False)
+
+    def test_the_last_lines_of_the_old_log_still_count(self):
+        self.poll_with_apply()
+        self.toggle()
+        kwargs = self.applied(self.poll_with_apply())
+        self.write("[INFO] [Video] Set video size to: 1280x720.")
+        # Not polled before the process went: read when the mode is asked.
+        self.assertIs(kwargs["fullscreen"](), False)
+
+    def test_the_relaunched_process_is_watched_on_its_own(self):
+        self.poll_with_apply()
+        self.toggle()
+        self.poll_with_apply()
+        # The new process has a log of its own, started fullscreen.
+        self.log.write_text("[INFO] [Environ] SET_HW_RENDER, context type: glcore.\n")
+        self.toggle()
+        self.proc = mock.Mock(_openemux_log_path=str(self.log), _openemux_core_path="/cores/dolphin_libretro.so")
+        self.runtime.active_process = self.proc
+        self.poll_with_apply().assert_not_called()
+        self.write("[INFO] [Video] Set video size to: 1280x720.")
+        self.assertIs(self.applied(self.poll_with_apply())["fullscreen"](), False)
+
+    def test_a_relaunch_given_up_leaves_the_next_toggle_to_try(self):
+        self.poll_with_apply()
+        self.toggle()
+        self.applied(self.poll_with_apply())["on_abandoned"]()
+        self.write("[INFO] [Video] Set video size to: 1280x720.")
+        self.poll_with_apply().assert_called_once()
+
+    def test_nothing_is_relaunched_where_there_is_nothing_to_lose_or_no_way_back(self):
+        cases = {
+            "the core's defaults": lambda: setattr(self.store, "chosen", {"dolphin_efb_scale": "1"}),
+            "a software core": lambda: self.log.write_text("[INFO] [Video] Set video size to: 1280x720.\n"),
+            "no store": lambda: setattr(self.win.config_manager, "core_options", None),
+            "no core": lambda: setattr(self.proc, "_openemux_core_path", None),
+            "a session": lambda: setattr(self.runtime, "active_netplay", object()),
+            "a starting point": lambda: setattr(self.session, "_starting_point", object()),
+            "hardcore": lambda: setattr(self.hardcore, "return_value", True),
+        }
+        for name, arrange in cases.items():
+            with self.subTest(name):
+                self.session._video_watch = None
+                self.session._starting_point = None
+                self.runtime.active_netplay = None
+                self.store.chosen = {"dolphin_efb_scale": "5"}
+                self.win.config_manager.core_options = self.store
+                self.proc._openemux_core_path = "/cores/dolphin_libretro.so"
+                self.hardcore.return_value = False
+                self.log.write_text(
+                    "[INFO] [Environ] SET_HW_RENDER, context type: glcore.\n"
+                    "[INFO] [Video] Set video size to: 1280x720.\n"
+                )
+                arrange()
+                self.poll_with_apply()
+                self.toggle()
+                self.poll_with_apply().assert_not_called()
+
+    def test_nothing_is_watched_mid_relaunch_or_with_no_game(self):
+        self.poll_with_apply()
+        self.toggle()
+        self.session._relaunch_in_flight = True
+        self.poll_with_apply().assert_not_called()
+        self.runtime.active_process = None
+        self.poll_with_apply()
+        self.assertIsNone(self.session._video_watch)
+
+    def test_the_relaunch_comes_back_in_that_mode_and_then_forgets_it(self):
+        launcher = self.runtime.retroarch_launcher
+        seen = []
+        real = self.runtime.relaunch_rom
+
+        def _relaunch_rom(rom):
+            seen.append(launcher.next_fullscreen)
+            return real(rom)
+
+        self.runtime.relaunch_rom = _relaunch_rom
+        self.runtime.running = False
+        self.session.relaunch(fullscreen=True)
+        self.timers.step()
+        self.assertEqual(seen, [True])
+        self.assertIsNone(launcher.next_fullscreen)
+
+    def test_the_mode_is_forgotten_even_when_the_launch_raises(self):
+        launcher = self.runtime.retroarch_launcher
+        self.runtime.relaunch_rom = mock.Mock(side_effect=RuntimeError("boom"))
+        self.runtime.running = False
+        self.session.relaunch(fullscreen=False)
+        with self.assertRaises(RuntimeError):
+            self.timers.step()
+        self.assertIsNone(launcher.next_fullscreen)
+
+    def test_the_relaunch_asks_a_callable_for_the_mode_once_the_game_is_gone(self):
+        launcher = self.runtime.retroarch_launcher
+        seen = []
+        real = self.runtime.relaunch_rom
+        self.runtime.relaunch_rom = lambda rom: (seen.append(launcher.next_fullscreen), real(rom))[1]
+        self.runtime.running = False
+        self.session.relaunch(fullscreen=lambda: False)
+        self.timers.step()
+        self.assertEqual(seen, [False])
+
+    def test_a_given_up_apply_says_nothing_about_changes(self):
+        # The player changed nothing: the game just goes on as it is.
+        abandoned = []
+        self.runtime.snapshot_active = lambda: None
+        self.assertFalse(self.session.apply_input_changes(on_abandoned=lambda: abandoned.append("none")))
+        self.runtime.snapshot_active = lambda: self.runtime.snapshot
+        self.runtime.snapshot_is_ready = False
+        self.session.apply_input_changes(on_abandoned=lambda: abandoned.append("late"))
+        self.timers.step(SNAPSHOT_MAX_POLLS)
+        self.runtime.snapshot_is_ready = True
+        with mock.patch.object(self.session, "relaunch", return_value=False):
+            self.session.apply_input_changes(on_abandoned=lambda: abandoned.append("refused"))
+            self.timers.step()
+        self.assertEqual(abandoned, ["none", "late", "refused"])
+        self.assertNotIn(self.said("toast.input_apply.no_state"), self.toasts)
+
+    def test_a_refused_relaunch_without_a_callback_is_left_as_it_was(self):
+        with mock.patch.object(self.session, "relaunch", return_value=False) as relaunch:
+            self.session.apply_input_changes()
+            self.timers.step()
+        relaunch.assert_called_once()
+        self.assertNotIn(self.said("toast.input_apply.no_state"), self.toasts)
+
+    def test_the_apply_carries_the_mode_to_the_relaunch(self):
+        with mock.patch.object(self.session, "relaunch") as relaunch:
+            self.assertTrue(self.session.apply_input_changes(saving_key="graphics.fullscreen_restart", fullscreen=True))
+            self.timers.step()
+        relaunch.assert_called_once_with(resume_marker=self.runtime.snapshot, fullscreen=True)
+        self.assertIn(self.said("graphics.fullscreen_restart"), self.toasts)
 
 
 @needs_display
