@@ -31,10 +31,10 @@ from openemux.ui.bigpicture import theme
 #: pictures with a shadow and a scale, ``focus_room`` around the scrollers),
 #: and nothing else.
 FROZEN = {
-    0.6: "ee7bc24b8e9dfbaef8ada8eb8ad3b2d6ccb28f1a03cd62b192e7941c5ab8608f",
-    1.0: "65df3450db662582945df705ed3066a4f4085c1dc15de559b6a6ac841381db97",
-    1.333: "d9f881c8d765c53463678ebe5c6870da58af562cc2dd1766e165c17c42269898",
-    2.2: "92c50e9a1035a32a9a17f17728bd098f19a613c78c71ecdbbf56fb467db39fb4",
+    0.6: "1b2471676a54bf08e857f281df9b8cf41a28c986f258702a7f28e2dc1f7229e2",
+    1.0: "97bbb7773603a9501c73f64843df45d0f8b7a7e32731f993cd783b45c264f389",
+    1.333: "05c0e3068f04184a327c398c7641fbbca0bc3706a8839b9536e952b62a005681",
+    2.2: "3f334062f8dd719884d9cf408b7d1dd7730bb12497418a64d65786a8956eab56",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST

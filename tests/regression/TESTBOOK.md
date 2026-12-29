@@ -23904,7 +23904,9 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Check:** the screenshots show the above; `tests/test_bigpicture_scrollers.py`
   (`test_the_room_of_a_card_at_the_row_end_is_inside_the_clip`,
   `test_the_gutter_is_the_focus_room_at_scale`,
-  `test_a_lifted_tile_has_room_above_and_below_in_its_row`).
+  `test_a_lifted_tile_has_room_above_and_below_in_its_row`,
+  `test_only_the_lifting_row_reaches_over_its_neighbours`). In the Library, the lower half of
+  "Sort", "Filter" and the view switch still takes a click.
 
 ### RT-1227 — Big Picture never shows a scrollbar; the desktop keeps its own
 - **Area:** Navigation

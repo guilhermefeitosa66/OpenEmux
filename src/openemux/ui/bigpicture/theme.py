@@ -1388,8 +1388,8 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 }}
 /* A focused art item grows and casts a shadow past its own edges (issue
    1534), and a scroller clips at its edge: the content gets a gutter of
-   that room inside the clip on every side, and the scroller reaches out by
-   as much, so the items stay on the page margins. In the middle of the
+   that room inside the clip, and the scroller reaches out by as much, so
+   the items stay on the page margins. In the middle of the
    content the shell scrolls the room into view as the focus moves
    (``widgets.reveal_whole``). */
 .big-picture .bp-scroller {{
@@ -1398,16 +1398,25 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     min-width: {2 * s('focus_room')}px; /* never narrower than its margins: GTK refuses a negative size */
 }}
 .big-picture .bp-scroller > viewport > * {{
-    margin: {s('focus_room')}px;
+    margin-left: {s('focus_room')}px;
+    margin-right: {s('focus_room')}px;
 }}
-/* A row reaches out above and below too, so its room overlaps the headings
-   around it rather than pushing them apart. A page's own scroller does not:
-   it would reach over the header and the hint bar, and the content passing
-   under them would show there; its room is space at the top and bottom. */
-.big-picture .bp-scroller:not(.bp-scroller-vertical) {{
+.big-picture .bp-scroller-vertical > viewport > * {{
+    margin-bottom: {s('focus_room')}px;
+}}
+/* A row of pictures that lift ("Jump back in") has the room above and below
+   too, and reaches out by as much, so the room overlaps the headings around
+   it rather than pushing them apart. Only there: a widget's allocation takes
+   the pointer, and a row reaching over the chips or buttons next to it would
+   take their clicks (the Library's console strip under Sort and Filter). */
+.big-picture .bp-scroller.bp-lift-row {{
     margin-top: -{s('focus_room')}px;
     margin-bottom: -{s('focus_room')}px;
     min-height: {2 * s('focus_room')}px;
+}}
+.big-picture .bp-lift-row > viewport > * {{
+    margin-top: {s('focus_room')}px;
+    margin-bottom: {s('focus_room')}px;
 }}
 .big-picture .console-group-header label.heading {{
     font-size: {s('section_title')}px;

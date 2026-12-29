@@ -69,16 +69,20 @@ class TheStylesheet(unittest.TestCase):
             self.assertIn(f"margin-left: -{room}px;", css)
             self.assertIn(f"margin-right: -{room}px;", css)
             self.assertIn(f"min-width: {2 * room}px;", css)
-            # The content has the room on every side (issue 1534): a lifted
-            # picture and its shadow at the top or bottom of a row or page.
-            self.assertIn(f".big-picture .bp-scroller > viewport > * {{\n    margin: {room}px;\n}}", css)
-            # A row gives its room back above and below; a page does not,
-            # or it would reach over the header and the hint bar.
-            row = ".big-picture .bp-scroller:not(.bp-scroller-vertical) {"
+            self.assertIn(f".big-picture .bp-scroller > viewport > * {{\n    margin-left: {room}px;", css)
+            # Room below the last item of a page; its top stays where it was.
+            self.assertIn(f".big-picture .bp-scroller-vertical > viewport > * {{\n    margin-bottom: {room}px;\n}}", css)
+            # A row of lifting pictures (issue 1534) has the room above and
+            # below and gives it back; no other row reaches over its neighbours.
             self.assertIn(
-                f"{row}\n    margin-top: -{room}px;\n    margin-bottom: -{room}px;\n"
-                f"    min-height: {2 * room}px;\n}}", css,
+                f".big-picture .bp-scroller.bp-lift-row {{\n    margin-top: -{room}px;\n"
+                f"    margin-bottom: -{room}px;\n    min-height: {2 * room}px;\n}}", css,
             )
+            self.assertIn(
+                f".big-picture .bp-lift-row > viewport > * {{\n    margin-top: {room}px;\n"
+                f"    margin-bottom: {room}px;\n}}", css,
+            )
+            self.assertNotIn(":not(.bp-scroller-vertical)", css)
             self.assertNotIn(".bp-scroller-vertical {", css)
         # The games grid's cells keep their size: a dormant grid reports the
         # rows it will take from the card alone (grid.py, _dormant_height).
@@ -290,6 +294,16 @@ class NoScrollbarInTheMode(BigPictureCase):
             self.assertTrue(ok)
             self.assertGreaterEqual(bounds.get_y(), room)
             self.assertLessEqual(bounds.get_y() + bounds.get_height(), viewport.get_height() - room)
+
+    def test_only_the_lifting_row_reaches_over_its_neighbours(self):
+        # Code review of issue 1534: the console strip reaching up took the
+        # clicks of the Sort and Filter chips above it.
+        self.assertTrue(self.shell.home.tiles_scroller.has_css_class("bp-lift-row"))
+        self.assertFalse(self.shell.home.cards_scroller.has_css_class("bp-lift-row"))
+        self.shell.open_library("SFC")
+        self.pump()
+        self.assertFalse(self.shell.library.strip_scroller.has_css_class("bp-lift-row"))
+        self.assertTrue(widgets.bp_scroller(Gtk.Box(), horizontal=True, lift=True).has_css_class("bp-lift-row"))
 
     def test_the_shell_reveals_the_room_of_the_new_focus(self):
         page = self.collections()

@@ -678,18 +678,21 @@ def button(label, on_click=None, suggested=False, destructive=False):
     return widget
 
 
-def bp_scroller(child, horizontal=False):
+def bp_scroller(child, horizontal=False, lift=False):
     """Every Big Picture scroller: ``child`` in one, edge-safe and barless.
 
     Issue 999. The ``bp-scroller`` class gives the content a gutter of
-    ``focus_room`` on every side inside the clip (``theme.stylesheet``), so
-    the focused item, lifted and with its shadow (issue 1534), is drawn whole
-    at either end of the row and at the top or bottom of a list; the
+    ``focus_room`` inside the clip (``theme.stylesheet``), so
+    the focused item is drawn whole at either end of a row and at the bottom
+    of a list. ``lift`` marks a row of pictures that lift on focus (issue
+    1534): it gets the room above and below too (``bp-lift-row``). The
     stylesheet also hides every scrollbar in the mode, so the policy here only
     says which way the content may scroll.
     """
     widget = Gtk.ScrolledWindow()
     widget.add_css_class("bp-scroller")
+    if lift:
+        widget.add_css_class("bp-lift-row")
     if horizontal:
         widget.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
         widget.set_propagate_natural_height(True)
