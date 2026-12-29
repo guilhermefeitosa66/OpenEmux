@@ -2634,6 +2634,7 @@ TRANSLATIONS = {
     "graphics.pause.restart": "Reiniciar e continuar",
     "graphics.pause.restart.subtitle": "Salva este momento, abre o jogo de novo com os ajustes novos e volta para ele.",
     "graphics.pause.applying": "Aplicando os ajustes de gráficos ao jogo…",
+    "graphics.fullscreen_restart": "Reiniciando o jogo para manter os ajustes de gráficos…",
     "graphics.find.title": "Encontrar os melhores ajustes",
     "graphics.find.description": "Roda este jogo algumas vezes, sem som, para ver em que resolução ele mantém a velocidade normal neste computador. Nada muda até você escolher.",
     "graphics.find.button": "Encontrar",

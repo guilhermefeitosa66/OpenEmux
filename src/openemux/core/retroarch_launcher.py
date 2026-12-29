@@ -195,6 +195,11 @@ class RetroArchLauncher:
         #: Set while the window is in Big Picture (issue 914): a game opened
         #: from the couch fills the screen whatever the desktop setting says.
         self.force_fullscreen = False
+        #: The window mode of the next launch, over both of those, or
+        #: ``None``: a relaunch after RetroArch's fullscreen toggle comes back
+        #: in the mode the player toggled to (issue 1530). Set and cleared
+        #: around that one launch by the game session.
+        self.next_fullscreen = None
         #: The user's ``retroarch.cfg`` as last read, with the file's stamp:
         #: the override note re-reads it only when the file changed (issue 904).
         self._user_cfg_cache = None
@@ -457,6 +462,8 @@ class RetroArchLauncher:
 
     def _start_fullscreen(self):
         """Whether games open filling the screen rather than windowed (#505)."""
+        if self.next_fullscreen is not None:
+            return bool(self.next_fullscreen)
         return self.force_fullscreen or self._ui_flag("start_games_fullscreen")
 
     def _launch_mode_overrides(self):

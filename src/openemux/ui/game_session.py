@@ -15,10 +15,19 @@ others are doing.
 """
 
 import logging
+import os
 import threading
 from pathlib import Path
 
-from openemux.core import dreamcast_vmu, retroachievements, save_history, save_states, starting_points
+from openemux.core import (
+    core_options,
+    dreamcast_vmu,
+    retroachievements,
+    save_history,
+    save_states,
+    starting_points,
+    video_mode,
+)
 from openemux.core.extra_cores import is_extra_core
 from openemux.core.game_metadata import default_name
 from openemux.core.play_history import format_play_time
@@ -136,6 +145,10 @@ class GameSession:
         #: The running starting point's session (issue 1215): its save
         #: sandbox and the entry file staged for it, or None.
         self._starting_point = None
+        #: ``(process, VideoModeWatcher)`` for the running game's log: its
+        #: fullscreen toggles relaunch a game with graphics settings (issue
+        #: 1530). The watcher is dropped once it has asked for a relaunch.
+        self._video_watch = None
 
     # ----- `openemux --play` ------------------------------------------------
     def play_and_quit(self, path):
@@ -685,7 +698,7 @@ class GameSession:
         self._clear_entry_file(session)
         return session
 
-    def relaunch(self, resume_marker=None):
+    def relaunch(self, resume_marker=None, fullscreen=None):
         """Stop the running game and start the same ROM again.
 
         Not the same thing as Restart (#130): only a fresh process re-reads
@@ -697,6 +710,9 @@ class GameSession:
         ``RuntimeManager.snapshot_active``), the scratch state is loaded back
         once the new process has had time to boot, so the relaunch carries
         the gameplay across instead of starting the game over.
+
+        ``fullscreen`` (``True``/``False``) is the window mode the game comes
+        back in, over the app's setting; ``None`` keeps the setting.
         """
         runtime = self.win.runtime_manager
         if getattr(runtime, "active_netplay", None) is not None:
@@ -744,7 +760,14 @@ class GameSession:
                 return False
             # Taken before the launch, which starts the clock again.
             ended = self._take_ended()
-            success, launch_error = runtime.relaunch_rom(rom)
+            launcher = getattr(runtime, "retroarch_launcher", None)
+            if launcher is not None:
+                launcher.next_fullscreen = fullscreen
+            try:
+                success, launch_error = runtime.relaunch_rom(rom)
+            finally:
+                if launcher is not None:
+                    launcher.next_fullscreen = None
             if not success and launch_error:
                 self.win._toast(launch_error, timeout=5)
             if ended is not None:
@@ -763,7 +786,7 @@ class GameSession:
         GLib.timeout_add(RELAUNCH_POLL_INTERVAL_MS, _launch_when_free)
         return True
 
-    def apply_input_changes(self, saving_key="toast.input_apply.saving"):
+    def apply_input_changes(self, saving_key="toast.input_apply.saving", fullscreen=None):
         """Make a saved remap reach the running game, keeping its progress.
 
         The whole of issue #129: the process only reads bindings at spawn and
@@ -775,7 +798,8 @@ class GameSession:
         worse than the binding waiting for the next launch.
 
         The pause menu's Graphics restart (issue 1530) is the same relaunch,
-        toasted with its own ``saving_key``.
+        toasted with its own ``saving_key``; so is the one after a fullscreen
+        toggle, which comes back in that ``fullscreen`` mode (``relaunch``).
         """
         runtime = self.win.runtime_manager
         if not runtime.is_running() or getattr(runtime, "active_netplay", None) is not None:
@@ -793,7 +817,7 @@ class GameSession:
 
         def _relaunch_when_saved():
             if runtime.snapshot_ready(marker):
-                self.relaunch(resume_marker=marker)
+                self.relaunch(resume_marker=marker, fullscreen=fullscreen)
                 return False
             if not runtime.is_running():
                 # The game quit on its own mid-apply; the change simply
@@ -819,6 +843,7 @@ class GameSession:
             # The other player joining or leaving is only in RetroArch's log,
             # read before the exit so its last lines count (issue 1075).
             netplay.poll_session()
+        self._watch_video_mode()
         result = self.win.runtime_manager.poll_active()
         if result is not None and self._relaunch_in_flight:
             self._relaunch_ended = result
@@ -826,6 +851,54 @@ class GameSession:
         if result is not None:
             self._game_ended(result, netplay)
         return True
+
+    def _watch_video_mode(self):
+        """Relaunch the game in the new mode when RetroArch toggled fullscreen.
+
+        The toggle rebuilds a hardware-rendered core's graphics context, and
+        some cores (Dolphin) come back from that on their default resolution
+        and filters (issue 1530). Only a game that has Graphics settings of its
+        own or its console's is relaunched -- on the core's defaults there is
+        nothing to lose -- and never where the relaunch cannot carry the game
+        across: a session, a starting point, hardcore (no state loading).
+        """
+        runtime = self.win.runtime_manager
+        proc = getattr(runtime, "active_process", None)
+        if proc is None or self._relaunch_in_flight:
+            if proc is None:
+                self._video_watch = None
+            return
+        if self._video_watch is None or self._video_watch[0] is not proc:
+            log_path = getattr(proc, "_openemux_log_path", None)
+            self._video_watch = (proc, video_mode.VideoModeWatcher(log_path))
+        watcher = self._video_watch[1]
+        if watcher is None:
+            return
+        fullscreen = watcher.poll()
+        if fullscreen is None or not watcher.hw_render:
+            return
+        if not self._graphics_in_effect(runtime, proc):
+            return
+        if getattr(runtime, "active_netplay", None) is not None or self._starting_point is not None:
+            return
+        if self.hardcore_in_effect():
+            logger.info("fullscreen toggle: hardcore cannot load the state back, not relaunched")
+            return
+        logger.info("fullscreen toggle: relaunching to keep the graphics settings (fullscreen=%s)", fullscreen)
+        if self.apply_input_changes(saving_key="graphics.fullscreen_restart", fullscreen=fullscreen):
+            # This process is done with; the relaunched one gets its own watcher.
+            self._video_watch = (proc, None)
+
+    def _graphics_in_effect(self, runtime, proc):
+        """Whether the running game has a Graphics setting off its core's default."""
+        store = getattr(self.win.config_manager, "core_options", None)
+        rom = getattr(runtime, "active_rom", None) or {}
+        core_path = getattr(proc, "_openemux_core_path", None)
+        if store is None or not core_path or not rom.get("console"):
+            return False
+        core_filename = os.path.basename(core_path)
+        chosen = store.effective(rom.get("path"), rom["console"], core_filename)
+        return core_options.changes_graphics(core_filename, chosen, rom["console"])
 
     def _take_ended(self):
         """The result of a game that is over and not reported yet, or None.
