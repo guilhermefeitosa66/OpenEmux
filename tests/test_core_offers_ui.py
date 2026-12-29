@@ -99,6 +99,8 @@ class WhenItApplies(OffersCase):
             "enabled": False
         }
         self.assertFalse(self.offers.available())
+        self.assertFalse(REAL_CORE_OFFERS_START(self.offers))
+        self.assertFalse(self.offers.active)
 
     def test_a_refresh_before_the_start_does_nothing(self):
         self.assertFalse(self.offers.refresh())
