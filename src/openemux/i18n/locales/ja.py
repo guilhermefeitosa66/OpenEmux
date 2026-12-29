@@ -1271,6 +1271,7 @@ TRANSLATIONS = {
     "toast.flatpak_migration.unreadable": "RetroArch Flatpak のファイルを読み取れませんでした。何も変更されていません。",
     "toast.flatpak_migration.no_space": "ディスクの空き容量が足りず、RetroArch Flatpak のファイルをコピーできません。次回の起動時にもう一度試します。",
     "toast.flatpak_migration.failed": "RetroArch Flatpak のファイルの一部をコピーできませんでした。次回の起動時にもう一度試します。",
+    "toast.flatpak_migration.stopped": "RetroArch Flatpak の一部のファイルはコピーできませんでした。元のフォルダーはそのままです。",
     "toast.bootstrap.crashed": "初期セットアップを実行できませんでした: {error}",
     "toast.bootstrap.unknown_error": "不明なエラー",
     "toast.path_invalid": "選択した ROM フォルダーが正しくありません",

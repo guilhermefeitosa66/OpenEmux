@@ -4304,7 +4304,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** human only; `find ~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch/system -type f | wc -l`
   equals the count before for `system/`; `grep -A6 flatpak_retroarch_migration
   ~/.var/app/io.github.guilhermefeitosa66.OpenEmux/.openemux/config.yaml` shows `status: copied`
-  and `announced: true`. Suite files `tests/test_flatpak_migration.py`, `tests/test_first_boot.py`
+  and `announced: true`; no copied `config/**/*.cfg` has a `*_directory` line
+  (`grep -r "_directory" ~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch/config --include=*.cfg`
+  prints nothing). Suite files `tests/test_flatpak_migration.py`, `tests/test_first_boot.py`
   (`TheFlatpakMigrationStepTests`).
 
 ### RT-3060 — A fresh Flatpak install has nothing to copy and says nothing
@@ -4323,9 +4325,13 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none (the suite fills the disk with a fake copy).
 - **Steps:** As a QA person: confirm that a copy that runs out of space keeps what it copied, leaves
-  no partial file, warns the user, and finishes at the next start without copying twice.
+  no partial file, warns the user, and finishes at the next start without copying twice; that a
+  folder that cannot be read or a file that cannot be written is skipped and the rest still comes;
+  and that a copy that keeps failing is tried three times in all, never at every start.
 - **Expected:** The toast says the disk is full and the copy will finish next time; no
-  `*.openemux-partial` file remains; the next start copies the rest and turns nothing on twice.
+  `.oe-*.partial` file remains; the next start copies the rest and turns nothing on twice. After the
+  third failed run the toast says some files could not be copied, without promising another try,
+  and the first-boot window no longer opens for it.
 - **Check:** `make devbox-tests CMD=tests.test_flatpak_migration` (`WriteErrorTests`) and
   `make devbox-tests CMD=tests.test_first_boot` (`TheFlatpakMigrationStepTests`) pass.
 

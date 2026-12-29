@@ -72,12 +72,15 @@ def flatpak_migration_owed(config_manager):
     """Whether the Flatpak still has to copy the Flathub RetroArch's files.
 
     Only inside the Flatpak, and until a run of the step ended in a final
-    status: a full disk or a write error leaves it owed for the next start.
+    status: a full disk or a write error leaves it owed for the next start,
+    up to ``flatpak_migration.MAX_ATTEMPTS`` runs in all.
     """
     if not is_running_in_flatpak():
         return False
     stored = config_manager.get_flatpak_migration()
-    return stored is None or stored.get("status") not in flatpak_migration.FINAL_STATUSES
+    if stored is None:
+        return True
+    return stored.get("status") not in flatpak_migration.FINAL_STATUSES and not flatpak_migration.gave_up(stored)
 
 
 @dataclass
@@ -247,11 +250,13 @@ class FirstBootBootstrapper:
         choice. An install whose first boot is long done has its cores owed
         again, and they come down under the window's banner.
         """
-        first = self.config_manager.get_flatpak_migration() is None
+        previous = self.config_manager.get_flatpak_migration()
+        first = previous is None
         result = flatpak_migration.migrate(
             flatpak_migration.legacy_dir(get_real_home()), flatpak_retroarch_dir()
         )
-        self.config_manager.set_flatpak_migration(result.to_state())
+        attempts = 1 if first else int(previous.get("attempts") or 1) + 1
+        self.config_manager.set_flatpak_migration({**result.to_state(), "attempts": attempts})
         if first:
             self.config_manager.enable_retroarch_updater()
             self.updater.settings = self.config_manager.get_retroarch_updater_settings()

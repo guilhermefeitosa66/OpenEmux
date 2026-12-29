@@ -1271,6 +1271,7 @@ TRANSLATIONS = {
     "toast.flatpak_migration.unreadable": "无法读取 RetroArch Flatpak 的文件。其中没有任何更改。",
     "toast.flatpak_migration.no_space": "磁盘空间不足，无法复制 RetroArch Flatpak 的文件。OpenEmux 会在下次启动时重试。",
     "toast.flatpak_migration.failed": "RetroArch Flatpak 的文件未能全部复制。OpenEmux 会在下次启动时重试。",
+    "toast.flatpak_migration.stopped": "RetroArch Flatpak 的部分文件无法复制。它自己的文件夹保持原样。",
     "toast.bootstrap.crashed": "初始设置无法运行：{error}",
     "toast.bootstrap.unknown_error": "未知错误",
     "toast.path_invalid": "所选的 ROM 文件夹无效",

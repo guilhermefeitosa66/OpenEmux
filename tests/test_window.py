@@ -2956,6 +2956,11 @@ class BootstrapReportingTests(WindowCase):
                 self.win._maybe_announce_flatpak_migration()
                 self.assertEqual(self.toasts, [self.said(f"toast.flatpak_migration.{status}", count=0)])
 
+    def test_a_copy_given_up_does_not_promise_another_try(self):
+        self.config.set_flatpak_migration({"status": "failed", "copied": {"system": 1}, "attempts": 3})
+        self.win._maybe_announce_flatpak_migration()
+        self.assertEqual(self.toasts, [self.said("toast.flatpak_migration.stopped", count=1)])
+
     def test_nothing_to_say_says_nothing(self):
         self.win._maybe_announce_flatpak_migration()  # never ran: no state
         for state in ({"status": "nothing", "copied": {}}, {"status": "copied", "copied": {}}):

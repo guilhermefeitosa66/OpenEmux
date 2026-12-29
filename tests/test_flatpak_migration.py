@@ -51,7 +51,7 @@ class CopyingTests(_Case):
         self.assertTrue((self.source / "system/scph5501.bin").exists())
         self.assertEqual(
             result.to_state(),
-            {"status": fm.COPIED, "copied": result.copied, "kept": 0, "error": ""},
+            {"status": fm.COPIED, "copied": result.copied, "kept": 0, "skipped": 0, "error": ""},
         )
 
     def test_what_is_not_the_users_is_left_behind(self):
@@ -64,6 +64,29 @@ class CopyingTests(_Case):
         for name in ("retroarch.cfg", "cores", "shaders"):
             with self.subTest(name=name):
                 self.assertFalse((self.dest / name).exists())
+
+    def test_overrides_lose_the_folders_of_the_old_sandbox(self):
+        # A core override pointing at the old, now read-only, folder would
+        # send the bundled RetroArch back there (review of issue 1558).
+        old = b'system_directory = "/home/u/.var/app/org.libretro.RetroArch/config/retroarch/system"\n'
+        self.put("config/dolphin-emu/dolphin-emu.cfg",
+                 b'video_driver = "gl"\n' + old + b'  savefile_directory="x"\n' + b"input_x = 1")
+        self.put("config/dolphin-emu/dolphin-emu.opt", old)
+        fm.migrate(self.source, self.dest)
+        self.assertEqual(
+            (self.dest / "config/dolphin-emu/dolphin-emu.cfg").read_bytes(),
+            b'video_driver = "gl"\ninput_x = 1',
+        )
+        # Only the .cfg overrides: core options are copied as they are.
+        self.assertEqual((self.dest / "config/dolphin-emu/dolphin-emu.opt").read_bytes(), old)
+
+    def test_a_long_name_fits_its_temporary_file(self):
+        long_name = "s" * 250 + ".srm"
+        self.put(f"saves/{long_name}", b"save")
+        result = fm.migrate(self.source, self.dest)
+        self.assertEqual(result.status, fm.COPIED)
+        self.assertEqual((self.dest / "saves" / long_name).read_bytes(), b"save")
+        self.assertEqual([p.name for p in (self.dest / "saves").iterdir()], [long_name])
 
     def test_a_file_already_there_is_kept(self):
         self.put("system/bios.bin", b"old")
@@ -117,31 +140,36 @@ class UnreadableTests(_Case):
         self.assertIn("denied", result.error)
         self.assertIn(fm.UNREADABLE, fm.FINAL_STATUSES)
 
-    def test_a_subfolder_that_cannot_be_listed(self):
+    def test_a_folder_that_cannot_be_listed_is_skipped_and_the_rest_comes(self):
+        # Review of issue 1558: one odd folder must not cost the others.
         self.put("system/bios.bin")
         self.put("saves/Game.srm")
+        self.put("states/odd/Game.state")
+        self.put("states/Game.state1")
+        self.put("config/Snes9x/Snes9x.opt")
         real = os.scandir
 
         def _scandir(path):
-            if Path(path).name == "saves":
+            if Path(path).name in ("saves", "odd"):
                 raise PermissionError("denied")
             return real(path)
 
         with mock.patch("openemux.core.flatpak_migration.os.scandir", side_effect=_scandir), \
                 self.assertLogs("openemux.core.flatpak_migration", level="WARNING"):
             result = fm.migrate(self.source, self.dest)
-        self.assertEqual(result.status, fm.UNREADABLE)
-        self.assertEqual(result.copied, {"system": 1})
+        self.assertEqual(result.status, fm.COPIED)
+        self.assertEqual(result.copied, {"system": 1, "states": 1, "config": 1})
+        self.assertEqual(result.skipped, 2)
 
     def test_one_file_the_sandbox_may_not_read_is_skipped(self):
         self.put("system/a.bin")
         self.put("system/b.bin")
         real = fm._copy_one
 
-        def _copy(source, target):
+        def _copy(source, target, strip_directories=False):
             if source.name == "a.bin":
                 raise PermissionError(errno.EACCES, "denied")
-            return real(source, target)
+            return real(source, target, strip_directories)
 
         with mock.patch("openemux.core.flatpak_migration._copy_one", side_effect=_copy), \
                 mock.patch("openemux.core.flatpak_migration.os.access", return_value=False), \
@@ -149,6 +177,15 @@ class UnreadableTests(_Case):
             result = fm.migrate(self.source, self.dest)
         self.assertEqual(result.status, fm.COPIED)
         self.assertEqual(result.copied, {"system": 1})
+
+
+class GivingUpTests(unittest.TestCase):
+    def test_only_a_state_left_owed_too_many_times_is_given_up(self):
+        self.assertFalse(fm.gave_up(None))
+        self.assertFalse(fm.gave_up({"status": fm.FAILED}))
+        self.assertFalse(fm.gave_up({"status": fm.FAILED, "attempts": fm.MAX_ATTEMPTS - 1}))
+        self.assertTrue(fm.gave_up({"status": fm.NO_SPACE, "attempts": fm.MAX_ATTEMPTS}))
+        self.assertFalse(fm.gave_up({"status": fm.COPIED, "attempts": fm.MAX_ATTEMPTS}))
 
 
 class WriteErrorTests(_Case):
@@ -193,6 +230,24 @@ class WriteErrorTests(_Case):
         self.assertEqual(result.status, fm.FAILED)
         self.assertIn("read-only", result.error)
         self.assertNotIn(fm.FAILED, fm.FINAL_STATUSES)
+
+    def test_one_file_that_cannot_be_written_does_not_stop_the_others(self):
+        self.put("system/a.bin")
+        self.put("system/b.bin")
+        self.put("saves/Game.srm")
+        real = fm._copy_one
+
+        def _copy(source, target, strip_directories=False):
+            if source.name == "a.bin":
+                raise OSError(errno.ENAMETOOLONG, "File name too long")
+            return real(source, target, strip_directories)
+
+        with mock.patch("openemux.core.flatpak_migration._copy_one", side_effect=_copy), \
+                self.assertLogs("openemux.core.flatpak_migration", level="WARNING"):
+            result = fm.migrate(self.source, self.dest)
+        self.assertEqual(result.status, fm.FAILED)
+        self.assertEqual((result.copied, result.skipped), ({"system": 1, "saves": 1}, 1))
+        self.assertIn("too long", result.error)
 
     def test_a_destination_we_may_not_write_is_a_failure_not_a_skip(self):
         # EACCES on a file we *can* read means the destination refused it.

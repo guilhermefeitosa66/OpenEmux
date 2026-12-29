@@ -16,6 +16,7 @@ from gi.repository import Gtk, Adw, Gdk, GLib, Gio, GObject, Pango
 from openemux.core.appimage_env import host_env
 from openemux.core.bios_manager import find_missing_required_for_core, get_console_bios_dir
 from openemux.core.check_schedule import APP_UPDATE, schedule_for
+from openemux.core import flatpak_migration
 from openemux.core.cores import CoreCatalog
 from openemux.core.extra_cores import (
     CANCELLED as EXTRA_CANCELLED,
@@ -3354,6 +3355,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         key = self.FLATPAK_MIGRATION_TOASTS.get(status)
         if key is None or (status == "copied" and not count):
             return
+        if flatpak_migration.gave_up(state):
+            # No "tries again at the next start": it will not (issue 1558).
+            key = "toast.flatpak_migration.stopped"
         toast = Adw.Toast(title=self.t(key, count=count))
         toast.set_timeout(8)
         self.add_toast(toast)

@@ -1273,6 +1273,7 @@ TRANSLATIONS = {
     "toast.flatpak_migration.unreadable": "Could not read the RetroArch Flatpak's files. Nothing of it was changed.",
     "toast.flatpak_migration.no_space": "Not enough disk space to copy the RetroArch Flatpak's files. OpenEmux tries again at the next start.",
     "toast.flatpak_migration.failed": "Not all of the RetroArch Flatpak's files were copied. OpenEmux tries again at the next start.",
+    "toast.flatpak_migration.stopped": "Some of the RetroArch Flatpak's files could not be copied. Its own folder was left as it was.",
     "toast.bootstrap.crashed": "Initial setup could not run: {error}",
     "toast.bootstrap.unknown_error": "unknown error",
     "toast.path_invalid": "Invalid ROMs folder selected",

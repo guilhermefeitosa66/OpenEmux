@@ -1317,15 +1317,16 @@ class TheFlatpakMigrationStepTests(unittest.TestCase):
         real = flatpak_migration._copy_one
         calls = []
 
-        def _full_once(source, target):
+        def _full_once(source, target, strip_directories=False):
             calls.append(source.name)
             if len(calls) == 2:
                 raise OSError(_errno.ENOSPC, "No space left on device")
-            return real(source, target)
+            return real(source, target, strip_directories)
 
         with patch("openemux.core.flatpak_migration._copy_one", side_effect=_full_once):
             FirstBootBootstrapper(self.cfg).run()
         self.assertEqual(self.cfg.get_flatpak_migration()["status"], "no_space")
+        self.assertEqual(self.cfg.get_flatpak_migration()["attempts"], 1)
         self.assertTrue(self.cfg.deferred_assets_pending())
         self.cfg.mark_deferred_assets_done()
         again = FirstBootBootstrapper(self.cfg)
@@ -1334,6 +1335,24 @@ class TheFlatpakMigrationStepTests(unittest.TestCase):
         stored = self.cfg.get_flatpak_migration()
         self.assertEqual(stored["status"], "copied")
         self.assertEqual(stored["copied"], {"system": 1})
+        self.assertEqual(stored["attempts"], 2)
         # The retry is not a first run: the updater and the sweep are left be.
         self.assertFalse(self.cfg.deferred_assets_pending())
         self.assertEqual(sorted(p.name for p in (self.own / "system").iterdir()), ["bios.bin", "more.bin"])
+
+    def test_a_copy_that_keeps_failing_is_tried_three_times_in_all(self):
+        # Review of issue 1558: the first-boot window must not come back forever.
+        self._done_install()
+        self._bios()
+        from openemux.core import flatpak_migration
+
+        with patch("openemux.core.flatpak_migration._copy_one",
+                   side_effect=OSError(5, "Input/output error")), \
+                self.assertLogs("openemux.core.flatpak_migration", level="WARNING"):
+            for attempt in range(1, flatpak_migration.MAX_ATTEMPTS + 1):
+                bootstrapper = FirstBootBootstrapper(self.cfg)
+                self.assertTrue(bootstrapper.needs_bootstrap())
+                bootstrapper.run()
+                self.assertEqual(self.cfg.get_flatpak_migration()["attempts"], attempt)
+        self.assertEqual(self.cfg.get_flatpak_migration()["status"], "failed")
+        self.assertFalse(FirstBootBootstrapper(self.cfg).needs_bootstrap())

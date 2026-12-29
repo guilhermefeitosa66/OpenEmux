@@ -1273,6 +1273,7 @@ TRANSLATIONS = {
     "toast.flatpak_migration.unreadable": "RetroArch Flatpak-இன் கோப்புகளைப் படிக்க முடியவில்லை. அதில் எதுவும் மாற்றப்படவில்லை.",
     "toast.flatpak_migration.no_space": "RetroArch Flatpak-இன் கோப்புகளை நகலெடுக்க வட்டில் போதிய இடமில்லை. அடுத்த முறை தொடங்கும்போது OpenEmux மீண்டும் முயலும்.",
     "toast.flatpak_migration.failed": "RetroArch Flatpak-இன் எல்லாக் கோப்புகளும் நகலெடுக்கப்படவில்லை. அடுத்த முறை தொடங்கும்போது OpenEmux மீண்டும் முயலும்.",
+    "toast.flatpak_migration.stopped": "RetroArch Flatpak-இன் சில கோப்புகளை நகலெடுக்க முடியவில்லை. அதன் சொந்தக் கோப்புறை அப்படியே உள்ளது.",
     "toast.bootstrap.crashed": "தொடக்க அமைவை இயக்க முடியவில்லை: {error}",
     "toast.bootstrap.unknown_error": "தெரியாத பிழை",
     "toast.path_invalid": "செல்லுபடியாகாத ROM கோப்புறை தேர்ந்தெடுக்கப்பட்டது",
