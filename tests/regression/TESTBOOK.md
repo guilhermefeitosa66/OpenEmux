@@ -33939,12 +33939,14 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 - **Preconditions:** Big Picture on a console with at least three games.
 - **Steps:**
   1. Open the second game's card; press LB, then RB twice.
-  2. Press B.
+  2. Press B. Open a card again and click on the dimmed games outside it.
   3. `make devbox-res RES=2560x1440`; open a card again; then switch the locale to Deutsch
      and Tamil and open it again.
 - **Expected:** 1: the card shows the first, then the second and the third game, the dimmed
-  backdrop unchanged. 2: back on the games, the focus on the third game. 3: the card still fits
+  backdrop unchanged. 2: back on the games, the focus on the third game; the click closes
+  the card the same way (a click inside the card does not). 3: the card still fits
   the screen, its right column scrolls, no text cut off in any locale ("Neu starten" /
   "மறுதொடக்கம்" on Restart).
-- **Check:** `tests/test_bigpicture_details.py` (`test_the_shoulders_walk_the_games_of_the_page`),
+- **Check:** `tests/test_bigpicture_details.py` (`test_the_shoulders_walk_the_games_of_the_page`,
+  `test_a_click_outside_the_card_closes_it`, `test_the_console_icon_follows_the_scale`),
   `tests/test_bigpicture_games.py` (`test_a_opens_the_details_page_and_b_comes_back_to_the_game`).
