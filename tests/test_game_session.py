@@ -726,15 +726,31 @@ class AFullscreenToggleTests(_SessionCase):
         apply = self.poll_with_apply()
         apply.assert_not_called()
 
+    def applied(self, apply):
+        apply.assert_called_once()
+        kwargs = apply.call_args.kwargs
+        self.assertEqual(kwargs["saving_key"], "graphics.fullscreen_restart")
+        return kwargs
+
     def test_a_toggle_relaunches_the_game_in_the_new_mode(self):
         self.poll_with_apply()
         self.toggle()
-        apply = self.poll_with_apply()
-        apply.assert_called_once_with(saving_key="graphics.fullscreen_restart", fullscreen=True)
+        kwargs = self.applied(self.poll_with_apply())
+        self.assertIs(kwargs["fullscreen"](), True)
         self.assertEqual(self.store.asked, [("/roms/WII/Game.iso", "WII", "dolphin_libretro.so")])
-        # Asked once: the process is on its way out.
+        # Asked once while the relaunch is on its way...
         self.write("[INFO] [Video] Set video size to: 1280x720.")
         self.poll_with_apply().assert_not_called()
+        # ...but the mode it comes back in is the last one the player chose.
+        self.assertIs(kwargs["fullscreen"](), False)
+
+    def test_the_last_lines_of_the_old_log_still_count(self):
+        self.poll_with_apply()
+        self.toggle()
+        kwargs = self.applied(self.poll_with_apply())
+        self.write("[INFO] [Video] Set video size to: 1280x720.")
+        # Not polled before the process went: read when the mode is asked.
+        self.assertIs(kwargs["fullscreen"](), False)
 
     def test_the_relaunched_process_is_watched_on_its_own(self):
         self.poll_with_apply()
@@ -747,12 +763,12 @@ class AFullscreenToggleTests(_SessionCase):
         self.runtime.active_process = self.proc
         self.poll_with_apply().assert_not_called()
         self.write("[INFO] [Video] Set video size to: 1280x720.")
-        self.poll_with_apply().assert_called_once_with(saving_key="graphics.fullscreen_restart", fullscreen=False)
+        self.assertIs(self.applied(self.poll_with_apply())["fullscreen"](), False)
 
-    def test_a_relaunch_that_could_not_start_leaves_the_next_toggle_to_try(self):
+    def test_a_relaunch_given_up_leaves_the_next_toggle_to_try(self):
         self.poll_with_apply()
         self.toggle()
-        self.poll_with_apply(result=False)
+        self.applied(self.poll_with_apply())["on_abandoned"]()
         self.write("[INFO] [Video] Set video size to: 1280x720.")
         self.poll_with_apply().assert_called_once()
 
@@ -817,6 +833,39 @@ class AFullscreenToggleTests(_SessionCase):
         with self.assertRaises(RuntimeError):
             self.timers.step()
         self.assertIsNone(launcher.next_fullscreen)
+
+    def test_the_relaunch_asks_a_callable_for_the_mode_once_the_game_is_gone(self):
+        launcher = self.runtime.retroarch_launcher
+        seen = []
+        real = self.runtime.relaunch_rom
+        self.runtime.relaunch_rom = lambda rom: (seen.append(launcher.next_fullscreen), real(rom))[1]
+        self.runtime.running = False
+        self.session.relaunch(fullscreen=lambda: False)
+        self.timers.step()
+        self.assertEqual(seen, [False])
+
+    def test_a_given_up_apply_says_nothing_about_changes(self):
+        # The player changed nothing: the game just goes on as it is.
+        abandoned = []
+        self.runtime.snapshot_active = lambda: None
+        self.assertFalse(self.session.apply_input_changes(on_abandoned=lambda: abandoned.append("none")))
+        self.runtime.snapshot_active = lambda: self.runtime.snapshot
+        self.runtime.snapshot_is_ready = False
+        self.session.apply_input_changes(on_abandoned=lambda: abandoned.append("late"))
+        self.timers.step(SNAPSHOT_MAX_POLLS)
+        self.runtime.snapshot_is_ready = True
+        with mock.patch.object(self.session, "relaunch", return_value=False):
+            self.session.apply_input_changes(on_abandoned=lambda: abandoned.append("refused"))
+            self.timers.step()
+        self.assertEqual(abandoned, ["none", "late", "refused"])
+        self.assertNotIn(self.said("toast.input_apply.no_state"), self.toasts)
+
+    def test_a_refused_relaunch_without_a_callback_is_left_as_it_was(self):
+        with mock.patch.object(self.session, "relaunch", return_value=False) as relaunch:
+            self.session.apply_input_changes()
+            self.timers.step()
+        relaunch.assert_called_once()
+        self.assertNotIn(self.said("toast.input_apply.no_state"), self.toasts)
 
     def test_the_apply_carries_the_mode_to_the_relaunch(self):
         with mock.patch.object(self.session, "relaunch") as relaunch:

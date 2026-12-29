@@ -16,8 +16,10 @@ This module only reads the launch's log, which RetroArch writes as it goes
 * ``[Environ] SET_HW_RENDER, context type`` -- the core draws on a graphics context of its
   own, the only kind a rebuild can reset;
 * ``[Video] Set video size to: fullscreen.`` / ``...: 1280x720.`` -- one per
-  build of the video driver, saying the mode it was built for. The first is
-  the start of the game; any later one in the other mode is a toggle.
+  build of the video driver, saying the mode it was built for (the launch
+  sets the fullscreen size to 0 x 0, the case RetroArch logs as
+  "fullscreen"). The first is the start of the game; any later one in the
+  other mode is a toggle.
 
 A rebuild in the same mode (a core asking for a new frame size) is not a
 toggle and is not reported. Nothing here imports GTK.

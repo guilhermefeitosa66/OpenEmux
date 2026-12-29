@@ -474,8 +474,16 @@ class RetroArchLauncher:
         bar's overrides keep ``video_windowed_fullscreen`` on, since exclusive
         fullscreen loses its clicks -- and the fullscreen hotkey still toggles
         it in-game.
+
+        The fullscreen size is the screen's own (0 x 0): it is what windowed
+        fullscreen fills anyway, and with it RetroArch logs the build as
+        "fullscreen", which is how a toggle is told from a resize (issue 1530).
         """
-        return {"video_fullscreen": '"true"' if self._start_fullscreen() else '"false"'}
+        return {
+            "video_fullscreen": '"true"' if self._start_fullscreen() else '"false"',
+            "video_fullscreen_x": '"0"',
+            "video_fullscreen_y": '"0"',
+        }
 
     def _rewind_overrides(self, console):
         """Turn rewind on, so the rewind hotkey (W by default) does something.

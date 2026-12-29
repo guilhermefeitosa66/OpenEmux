@@ -147,8 +147,11 @@ class GameSession:
         self._starting_point = None
         #: ``(process, VideoModeWatcher)`` for the running game's log: its
         #: fullscreen toggles relaunch a game with graphics settings (issue
-        #: 1530). The watcher is dropped once it has asked for a relaunch.
+        #: 1530). While a relaunch it asked for is on its way, it goes on
+        #: reading (a second toggle changes the mode the game comes back in)
+        #: but asks nothing more.
         self._video_watch = None
+        self._video_restart_pending = False
 
     # ----- `openemux --play` ------------------------------------------------
     def play_and_quit(self, path):
@@ -712,7 +715,9 @@ class GameSession:
         the gameplay across instead of starting the game over.
 
         ``fullscreen`` (``True``/``False``) is the window mode the game comes
-        back in, over the app's setting; ``None`` keeps the setting.
+        back in, over the app's setting; ``None`` keeps the setting. A
+        callable is asked once the old process is gone, for the mode it was
+        last in.
         """
         runtime = self.win.runtime_manager
         if getattr(runtime, "active_netplay", None) is not None:
@@ -762,7 +767,7 @@ class GameSession:
             ended = self._take_ended()
             launcher = getattr(runtime, "retroarch_launcher", None)
             if launcher is not None:
-                launcher.next_fullscreen = fullscreen
+                launcher.next_fullscreen = fullscreen() if callable(fullscreen) else fullscreen
             try:
                 success, launch_error = runtime.relaunch_rom(rom)
             finally:
@@ -786,7 +791,7 @@ class GameSession:
         GLib.timeout_add(RELAUNCH_POLL_INTERVAL_MS, _launch_when_free)
         return True
 
-    def apply_input_changes(self, saving_key="toast.input_apply.saving", fullscreen=None):
+    def apply_input_changes(self, saving_key="toast.input_apply.saving", fullscreen=None, on_abandoned=None):
         """Make a saved remap reach the running game, keeping its progress.
 
         The whole of issue #129: the process only reads bindings at spawn and
@@ -800,7 +805,17 @@ class GameSession:
         The pause menu's Graphics restart (issue 1530) is the same relaunch,
         toasted with its own ``saving_key``; so is the one after a fullscreen
         toggle, which comes back in that ``fullscreen`` mode (``relaunch``).
+        That one passes ``on_abandoned``: called, instead of the toast about
+        changes, when no snapshot can be taken, the snapshot never lands or
+        the relaunch is refused -- the player changed nothing, the game just
+        goes on as it is.
         """
+        def _abandon():
+            if on_abandoned is not None:
+                on_abandoned()
+            else:
+                self.win._toast(self.win.t("toast.input_apply.no_state"), timeout=5)
+
         runtime = self.win.runtime_manager
         if not runtime.is_running() or getattr(runtime, "active_netplay", None) is not None:
             # Applied by a relaunch, which a session cannot survive (issue 1075).
@@ -810,14 +825,15 @@ class GameSession:
             return False
         marker = runtime.snapshot_active()
         if marker is None:
-            self.win._toast(self.win.t("toast.input_apply.no_state"), timeout=5)
+            _abandon()
             return False
         self.win._toast(self.win.t(saving_key))
         remaining = [SNAPSHOT_MAX_POLLS]
 
         def _relaunch_when_saved():
             if runtime.snapshot_ready(marker):
-                self.relaunch(resume_marker=marker, fullscreen=fullscreen)
+                if not self.relaunch(resume_marker=marker, fullscreen=fullscreen) and on_abandoned is not None:
+                    on_abandoned()
                 return False
             if not runtime.is_running():
                 # The game quit on its own mid-apply; the change simply
@@ -826,7 +842,7 @@ class GameSession:
             remaining[0] -= 1
             if remaining[0] > 0:
                 return True
-            self.win._toast(self.win.t("toast.input_apply.no_state"), timeout=5)
+            _abandon()
             return False
 
         GLib.timeout_add(SNAPSHOT_POLL_INTERVAL_MS, _relaunch_when_saved)
@@ -871,11 +887,10 @@ class GameSession:
         if self._video_watch is None or self._video_watch[0] is not proc:
             log_path = getattr(proc, "_openemux_log_path", None)
             self._video_watch = (proc, video_mode.VideoModeWatcher(log_path))
+            self._video_restart_pending = False
         watcher = self._video_watch[1]
-        if watcher is None:
-            return
         fullscreen = watcher.poll()
-        if fullscreen is None or not watcher.hw_render:
+        if fullscreen is None or not watcher.hw_render or self._video_restart_pending:
             return
         if not self._graphics_in_effect(runtime, proc):
             return
@@ -885,9 +900,21 @@ class GameSession:
             logger.info("fullscreen toggle: hardcore cannot load the state back, not relaunched")
             return
         logger.info("fullscreen toggle: relaunching to keep the graphics settings (fullscreen=%s)", fullscreen)
-        if self.apply_input_changes(saving_key="graphics.fullscreen_restart", fullscreen=fullscreen):
-            # This process is done with; the relaunched one gets its own watcher.
-            self._video_watch = (proc, None)
+
+        def _last_mode():
+            # The old process's last lines, read once it is gone.
+            watcher.poll()
+            return watcher.fullscreen
+
+        def _abandoned():
+            # The game goes on in this process; the next toggle tries again.
+            logger.info("fullscreen toggle: no state to carry the game across, not relaunched")
+            self._video_restart_pending = False
+
+        self._video_restart_pending = True
+        self.apply_input_changes(
+            saving_key="graphics.fullscreen_restart", fullscreen=_last_mode, on_abandoned=_abandoned
+        )
 
     def _graphics_in_effect(self, runtime, proc):
         """Whether the running game has a Graphics setting off its core's default."""
