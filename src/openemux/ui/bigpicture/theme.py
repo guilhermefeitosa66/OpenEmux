@@ -141,7 +141,6 @@ SIZES = {
     "shelf_name": 28,
     "shelf_count": 19,
     "search_h": 70,
-    "search_w": 510,
     "chip": 22,
     "chip_h": 56,
     # The console chips' icon (issue 962): at 1080p the 16-px pixel art at 2x,
@@ -198,8 +197,6 @@ SIZES.update({
     "play_gap": icon_for(SIZES["button"] + 2, ICON_GAP_RATIO),
     "pill_icon": icon_for(SIZES["row_subtitle"] + 2, ICON_RATIO_BUTTON),
     "pill_gap": icon_for(SIZES["row_subtitle"] + 2, ICON_GAP_RATIO),
-    "search_icon": icon_for(SIZES["page_subtitle"], ICON_RATIO_BUTTON),
-    "search_gap": icon_for(SIZES["page_subtitle"], ICON_GAP_RATIO),
     "row_icon": icon_for(SIZES["row_title"], ICON_RATIO_ROW),
     "row_gap": icon_for(SIZES["row_title"], ROW_GAP_RATIO),
     "row_trailing_icon": icon_for(SIZES["row_title"], ICON_RATIO_TRAILING),
@@ -973,16 +970,6 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 }}
 
 /* The search field and the accent buttons. */
-.big-picture .bp-search {{
-    min-height: {s('search_h')}px;
-    min-width: {s('search_w')}px;
-    border-radius: 999px;
-    background-color: {p['surface']};
-    border: none;
-    color: {p['muted']};
-    font-size: {s('page_subtitle')}px;
-    padding: 0 {s('gap') * 2}px;
-}}
 .big-picture .bp-search-field {{
     min-height: {s('search_h')}px;
     border-radius: 999px;
@@ -1046,12 +1033,6 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 }}
 .big-picture .bp-pill-button .bp-button-content > image {{
     -gtk-icon-size: {s('pill_icon')}px;
-}}
-.big-picture .bp-search .bp-button-content {{
-    border-spacing: {s('search_gap')}px;
-}}
-.big-picture .bp-search .bp-button-content > image {{
-    -gtk-icon-size: {s('search_icon')}px;
 }}
 .big-picture .bp-row-content {{
     border-spacing: {s('row_gap')}px;
@@ -1665,7 +1646,6 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 .big-picture .bp-section:focus,
 .big-picture .bp-chip:focus,
 .big-picture .bp-segment:focus,
-.big-picture .bp-search:focus,
 .big-picture .bp-plain-button:focus,
 .big-picture .bp-pill-button:focus,
 .big-picture .bp-icon-button:focus,

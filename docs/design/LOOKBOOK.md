@@ -52,8 +52,8 @@ The same component on each surface. The HTML lookbook (`make lookbook`) builds i
 
 | Component | Desktop | Big Picture | Android |
 |---|---|---|---|
-| Navigation | [Split view and console sidebar](desktop.md#split-view-and-console-sidebar) | [Rail](big-picture.md#rail) | [Main tabs (bottom bar)](android.md#main-tabs-bottom-bar) |
-| Library home | [Main window](desktop.md#main-window) | [Shelf and shelf card](big-picture.md#shelf-and-shelf-card) | [Shelf](android.md#shelf) |
+| Navigation | [Split view and console sidebar](desktop.md#split-view-and-console-sidebar) | [Tab bar](big-picture.md#tab-bar) | [Main tabs (bottom bar)](android.md#main-tabs-bottom-bar) |
+| Library home | [Main window](desktop.md#main-window) | [Home](big-picture.md#home) | [Shelf](android.md#shelf) |
 | Games of a console | [Cartridge Grid](desktop.md#cartridge-grid) | [Games page](big-picture.md#games-page) | [Games page](android.md#games-page) |
 | List view | [Table](desktop.md#table) | [Games page](big-picture.md#games-page) | [Games page](android.md#games-page) |
 | Game details | [Game details dialog](desktop.md#game-details-dialog) | [Game details](big-picture.md#game-details) | [Game details](android.md#game-details) |

@@ -95,7 +95,7 @@ The input page builds its rows from these tables, so it needs no change of its o
 - [ ] **Tests** with 100% coverage of the new code. Game files are synthetic: a made-up name and a few bytes. `tests/test_n3ds.py` is a good model. A few tests count the consoles or the frames and need the new number.
 - [ ] **Regression book** (`tests/regression/TESTBOOK.md`): scenarios for scanning a folder, launching a game, the missing BIOS message, the controller on the input page and the place in the lists.
 - [ ] **Strings** in all eight files of `src/openemux/i18n/locales/`, if there is any new text.
-- [ ] **Lookbook**: scenes in `tools/lookbook_scenes.py` for the frame, the icon and the controller (the PS2's are `desktop/cartridge-grid-ps2`, `desktop/prefs-input-ps2`, `desktop/prefs-bios-ps2` and `big-picture/shelf-ps2`; `_add_games` adds a console's made-up games for one scene), with the images from `make lookbook-shots ONLY='*<id>*'`, a line for each on `docs/design/desktop.md` or `big-picture.md`, and screenshots on the pull request.
+- [ ] **Lookbook**: scenes in `tools/lookbook_scenes.py` for the frame, the icon and the controller (the PS2's are `desktop/cartridge-grid-ps2`, `desktop/prefs-input-ps2`, `desktop/prefs-bios-ps2` and `big-picture/home-ps2`; `_add_games` adds a console's made-up games for one scene), with the images from `make lookbook-shots ONLY='*<id>*'`, a line for each on `docs/design/desktop.md` or `big-picture.md`, and screenshots on the pull request.
 - [ ] **Share protocol**: the ID in the console table of [`share-protocol.md`](share-protocol.md).
 
 ## 3. Around the apps
