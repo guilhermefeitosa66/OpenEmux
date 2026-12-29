@@ -24,9 +24,10 @@ margin the ``margin`` shader keeps clear (STRIP / H). The bar's background is
 a flat strip drawn far wider than the overlay, so it spans the whole window
 whatever is left and right of the 4:3 box.
 
-Semi-transparent, the bar is drawn over the game instead (issue #477): the
-launch drops the margin pass and sets RetroArch's global overlay opacity to
-``TRANSLUCENT_OPACITY``. ``openemux-bar-translucent.cfg`` is the same pages
+Semi-transparent, the bar is drawn see-through (issue #477): the launch sets
+RetroArch's global overlay opacity to ``TRANSLUCENT_OPACITY``. It keeps the
+margin pass like the opaque bar, so the game still sits above it (issue
+1546) and the bar is seen over the black strip or the bezel. ``openemux-bar-translucent.cfg`` is the same pages
 with the "show" button swapped for one that carries more alpha of its own,
 so it ends up exactly as visible as on the opaque bar.
 

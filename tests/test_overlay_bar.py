@@ -1,4 +1,5 @@
 import ast
+import inspect
 import os
 import re
 import tempfile
@@ -123,22 +124,33 @@ class TranslucentBarTests(unittest.TestCase):
         for name, body in icon.items():
             self.assertNotIn("{bg}", body, name)
 
-    def test_no_strip_is_kept_with_or_without_a_console_shader(self):
-        _, shader_dir = overlay_bar.prepare_shaders(None, "gl", self.runtime, translucent=True)
+    def test_the_strip_is_kept_for_either_bar_style(self):
+        # Issue 1546: the semi-transparent bar is drawn above the game too, so
+        # the pair is the margin pair whatever the bar looks like; the style
+        # is no longer an argument of the shaders at all.
+        self.assertNotIn("translucent",
+                         inspect.signature(overlay_bar.prepare_shaders).parameters)
+        _, shader_dir = overlay_bar.prepare_shaders(None, "gl", self.runtime)
         folder = Path(shader_dir)
         hidden = (folder / f"{overlay_bar.HIDDEN_PRESET}.glslp").read_text()
         shown = (folder / f"{overlay_bar.SHOWN_PRESET}.glslp").read_text()
-        self.assertEqual(shown, hidden)
-        self.assertIn('MARGIN = "0.0"', shown)
+        self.assertNotEqual(shown, hidden)
+        self.assertNotIn('MARGIN = "0.0"', shown)
 
+        # A multi-pass console preset (a CRT one, as in the report) keeps its
+        # passes and gets the margin pass after the last of them.
         preset = Path(self._tmp.name) / "crt" / "a.glslp"
         preset.parent.mkdir(parents=True)
-        preset.write_text('shaders = 1\nshader0 = "a.glsl"\n', encoding="utf-8")
-        _, shader_dir = overlay_bar.prepare_shaders(str(preset), "gl", self.runtime,
-                                                    translucent=True)
+        preset.write_text('shaders = 2\nshader0 = "a.glsl"\nshader1 = "b.glsl"\n',
+                          encoding="utf-8")
+        _, shader_dir = overlay_bar.prepare_shaders(str(preset), "gl", self.runtime)
         shown = (Path(shader_dir) / f"{overlay_bar.SHOWN_PRESET}.glslp").read_text()
-        self.assertIn('shaders = "1"', shown)
-        self.assertNotIn("margin", shown)
+        hidden = (Path(shader_dir) / f"{overlay_bar.HIDDEN_PRESET}.glslp").read_text()
+        self.assertIn('shaders = "3"', shown)
+        self.assertIn("shader2 = ", shown)
+        self.assertIn("margin", shown)
+        self.assertIn('shaders = "2"', hidden)
+        self.assertNotIn("margin", hidden)
 
 
 class ShippedAssetsTests(unittest.TestCase):
@@ -553,9 +565,15 @@ class BezelOverlayTests(unittest.TestCase):
         values = self.values(self.write(margin_active=False))
         self.assertGeometry(self.geometry(values, "bpmfst"), (0.5, 0.5, 2.0 / 3.0, 0.5))
 
-    def test_the_translucent_bar_is_extended_and_never_shrinks(self):
+    def test_the_translucent_bar_is_extended_and_shrinks_like_the_opaque_one(self):
+        # Issue 1546: shown, the semi-transparent bar keeps the game above it,
+        # so the bezel hugs the shrunk game there too; hidden, the full one.
         values = self.values(self.write(translucent=True, margin_active=True))
-        self.assertGeometry(self.geometry(values, "bpmfst"), (0.5, 0.5, 2.0 / 3.0, 0.5))
+        s = 1.0 - overlay_bar.MARGIN
+        self.assertGeometry(self.geometry(values, "bpmfst"), (0.5, 0.5 * s, 2.0 / 3.0 * s, 0.5 * s))
+        self.assertGeometry(self.geometry(values, "hpmfst"), (0.5, 0.5, 2.0 / 3.0, 0.5))
+        unshrunk = self.values(self.write(translucent=True, margin_active=False))
+        self.assertGeometry(self.geometry(unshrunk, "bpmfst"), (0.5, 0.5, 2.0 / 3.0, 0.5))
         # Its own pages, with their own "show" button, one place further on.
         translucent = self.values(self.staged / "openemux-bar-translucent.cfg")
         key = next(k for k, v in translucent.items() if v == "btn_show_translucent.png")

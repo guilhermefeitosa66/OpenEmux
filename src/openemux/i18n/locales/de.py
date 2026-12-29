@@ -1007,7 +1007,7 @@ TRANSLATIONS = {
     "input.action.fast_forward_toggle": "Schnellvorlauf umschalten",
     "settings.shaders.show_all": "Alle Shader anzeigen",
     "settings.game_bar.translucent.title": "Halbtransparente Steuerleiste",
-    "settings.game_bar.translucent.subtitle": "Zeigt die Leiste durchscheinend über dem Spiel statt darunter. Gilt ab dem nächsten gestarteten Spiel",
+    "settings.game_bar.translucent.subtitle": "Zeigt die Leiste durchscheinend. Das Spiel bleibt darüber. Gilt ab dem nächsten gestarteten Spiel",
     "settings.launch_mode.fullscreen.title": "Spiele im Vollbild starten",
     "settings.launch_mode.fullscreen.subtitle": "Spiele füllen beim Start den ganzen Bildschirm. Das Vollbild-Tastenkürzel wechselt weiterhin zurück in ein Fenster. Gilt ab dem nächsten gestarteten Spiel",
     "settings.launch_mode.resume.title": "Dort weitermachen, wo ich aufgehört habe",
