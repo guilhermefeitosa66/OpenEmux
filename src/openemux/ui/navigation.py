@@ -566,10 +566,12 @@ class NavigationController:
                 if self._pad_mover(focus) is not None:
                     self._cmd_move(action)
                     return True
-            # Page Up and Page Down are the keyboard's triggers (issue 1534).
+            # Page Up and Page Down are the keyboard's triggers on the
+            # Library (issue 1534); every other page keeps them for paging.
+            shell = self.window.big_picture_shell
             if keyval in (Gdk.KEY_Page_Up, Gdk.KEY_Page_Down) and not state & (
                 Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.ALT_MASK
-            ):
+            ) and shell.visible_page() is shell.library and not shell.search_open:
                 self.dispatch("prev_section" if keyval == Gdk.KEY_Page_Up else "next_section")
                 return True
             # Tab and Shift+Tab are the keyboard's shoulders: the tabs, or

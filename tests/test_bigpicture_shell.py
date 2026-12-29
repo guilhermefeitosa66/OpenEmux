@@ -501,6 +501,18 @@ class TheNavigatorInBigPicture(BigPictureCase):
             self.assertTrue(nav.handle_pane_key(Gdk.KEY_Page_Up, 0))
             self.assertTrue(nav.handle_pane_key(Gdk.KEY_Page_Down, 0))
         self.assertEqual([c.args[0] for c in dispatch.call_args_list], ["prev_section", "next_section"])
+        # Elsewhere they page the page, and the keyboard's search keeps them too.
+        self.shell.switch_tab("settings")
+        self.pump()
+        with mock.patch.object(nav, "dispatch") as dispatch:
+            self.assertFalse(nav.handle_pane_key(Gdk.KEY_Page_Down, 0))
+        self.shell.switch_tab("library")
+        self.pump()
+        with mock.patch.object(type(self.shell), "search_open", new_callable=mock.PropertyMock, return_value=True), \
+                mock.patch.object(nav, "dispatch") as search_dispatch:
+            self.assertFalse(nav.handle_pane_key(Gdk.KEY_Page_Up, 0))
+        dispatch.assert_not_called()
+        search_dispatch.assert_not_called()
         # The Menu key: multi-select on a game, nothing elsewhere.
         self.shell.library.strip_tiles["FC"].grab_focus()
         with mock.patch.object(nav, "_cmd_selection_enter") as select:

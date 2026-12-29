@@ -123,8 +123,6 @@ SIZES = {
     "strip_tile_w": 96,
     "strip_tile_h": 84,
     "strip_label": 16,
-    # The pause menu's tile icons, the old rail's size.
-    "pause_icon": 34,
     "page_title": 58,
     "page_subtitle": 22,
     "section_title": 26,

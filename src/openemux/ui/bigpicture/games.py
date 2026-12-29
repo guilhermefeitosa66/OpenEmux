@@ -566,7 +566,8 @@ class GamesPage(BigPage):
         return True
 
     def _pick_sort(self, order):
-        self.win._apply_sort_order(order)
+        # Through the action, so the desktop's Sort menu checks the same order.
+        self.win.activate_action("win.sort-order", GLib.Variant("s", order))
         self.sync_sort()
         self._facts = None
         self.sync_facets()

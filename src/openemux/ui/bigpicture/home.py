@@ -115,6 +115,8 @@ class HomePage(BigPage):
         self.tiles = []
         self.see_all = None
         self.cards = []
+        # What had the focus when a page was pushed over Home (see remember_focus).
+        self._return_to = None
 
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         self.banners = TaskBanners(shell, library=True)
@@ -264,7 +266,39 @@ class HomePage(BigPage):
             return True
         return False
 
+    def remember_focus(self):
+        """A page is pushed over Home: note the tile or card the focus is on.
+
+        The way back rebuilds the tiles (a game may have been played), so
+        the widget itself is gone; its game or its scope finds the new one.
+        """
+        tile = self.focused_tile()
+        card = focused_card(self.win, self.cards)
+        if tile is not None:
+            self._return_to = ("tile", tile.rom.get("path"))
+        elif self.see_all is not None and self.win.get_focus() is self.see_all:
+            self._return_to = ("see_all", None)
+        elif card is not None:
+            self._return_to = ("card", card.scope_id)
+        else:
+            self._return_to = None
+
+    def forget_focus(self):
+        self._return_to = None
+
+    def _return_widget(self):
+        kind, key = self._return_to
+        if kind == "tile":
+            return next((tile for tile in self.tiles if tile.rom.get("path") == key), None)
+        if kind == "see_all":
+            return self.see_all
+        return next((card for card in self.cards if card.scope_id == key), None)
+
     def focus_default(self):
+        if self._return_to is not None:
+            widget = self._return_widget()
+            if widget is not None and widget.get_visible():
+                return widget.grab_focus()
         if self.played.get_visible() and self.tiles:
             return self.tiles[0].grab_focus()
         if self.consoles.get_visible() and self.cards:

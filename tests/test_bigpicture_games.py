@@ -201,6 +201,8 @@ class TheGamesPage(BigPictureCase):
         next(row for row in chooser.rows if row.option_id == other).emit("clicked")
         self.pump()
         self.assertEqual(self.win._sort_order, other)
+        # The desktop's Sort menu checks the same order.
+        self.assertEqual(self.win.lookup_action("sort-order").get_state().get_string(), other)
         self.assertIs(self.visible_page(), games)
         self.assertEqual(
             games.sort_chip.get_label(),

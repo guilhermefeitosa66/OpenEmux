@@ -91,6 +91,48 @@ class TheHomePage(BigPictureCase):
         self.assertEqual(len(home.tiles), home_module.MAX_TILES)
         self.assertEqual(home.tiles[-1].rom["name"], "Game 7")
 
+    def test_back_on_home_the_focus_returns_where_it_was(self):
+        home = self.shell.home
+        for console in ("SFC", "FC"):
+            self.play(self.rom(console))
+        self.show()
+        second = home.tiles[1]
+        path = second.rom.get("path")
+        second.grab_focus()
+        self.shell.open_details(second.rom)
+        self.pump()
+        self.assertTrue(self.shell.handle_back())
+        self.pump()
+        # The tiles were rebuilt: the new one for the same game has the focus.
+        self.assertIsNot(home.tiles[1], second)
+        self.assertEqual(self.focus_widget().rom.get("path"), path)
+        # "See all", and a console card, come back the same way.
+        home.see_all.grab_focus()
+        self.shell.open_recent()
+        self.pump()
+        self.assertTrue(self.shell.handle_back())
+        self.pump()
+        self.assertIs(self.focus_widget(), home.see_all)
+        card = home.cards[2]
+        scope = card.scope_id
+        card.grab_focus()
+        home.remember_focus()
+        home.refresh()
+        self.assertTrue(home.focus_default())
+        self.assertEqual(self.focus_widget().scope_id, scope)
+        # Nothing of Home focused: nothing to come back to.
+        self.shell.tab_bar.focus_current()
+        home.remember_focus()
+        self.assertIsNone(home._return_to)
+        # A game gone meanwhile: the first tile, as on a fresh Home.
+        home._return_to = ("tile", "/gone.sfc")
+        self.assertTrue(home.focus_default())
+        self.assertIs(self.focus_widget(), home.tiles[0])
+        # A tab switch starts Home over at its first item.
+        home._return_to = ("see_all", None)
+        self.shell.switch_tab("home")
+        self.assertIsNone(home._return_to)
+
     def test_a_continues_x_stars_y_shows_the_details(self):
         home = self.shell.home
         rom = self.rom("SFC")

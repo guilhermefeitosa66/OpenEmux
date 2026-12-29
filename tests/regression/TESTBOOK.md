@@ -33937,16 +33937,17 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 - **Preconditions:** a library with ten played games, one with a save state.
 - **Steps:**
   1. Open Big Picture; count the tiles under "Jump back in".
-  2. On the first tile press X, then X again; press Y, then B.
+  2. On the second tile press X, then X again; press Y, then B.
   3. Press A on the game with the save state; quit it. Press A on "See all".
   4. On a fresh library with games but nothing played, open Home.
 - **Expected:** 1: eight tiles, the last played first, then "See all". 2: the star turns on and
-  off on the tile; Y opens the game's details. 3: the game starts from its newest state, as "Play"
+  off on the tile; Y opens the game's details, and B comes back with the focus on that same tile. 3: the game starts from its newest state, as "Play"
   (Continue) would; "See all" opens the recent list. 4: "Nothing played yet" under "Jump back in",
   the consoles below it.
 - **Check:** `tests/test_bigpicture_home.py` (`test_the_played_games_newest_first_then_see_all`,
   `test_eight_tiles_at_most`, `test_a_continues_x_stars_y_shows_the_details`,
-  `test_nothing_played_yet_shows_the_line_and_the_consoles`).
+  `test_nothing_played_yet_shows_the_line_and_the_consoles`,
+  `test_back_on_home_the_focus_returns_where_it_was`).
 
 ### RT-3045 — A console card on Home opens the Library on that console
 - **Area:** Big Picture

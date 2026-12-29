@@ -29,10 +29,10 @@ from openemux.ui.bigpicture import theme
 #: the console stripes, the Play pair's radius moved to ``.bp-details-actions``),
 #: and nothing else.
 FROZEN = {
-    0.6: "e6a15498902ed72df373be0a481226c87ef211705801ff09149fbdd70595795f",
-    1.0: "e3bdb8c4e45b5edb617c83dbca3f0309e39a7e49ee616647f5925fbe1356c997",
-    1.333: "90fab73806b2bcf67b23f9b8a76e83e959e8e6ffc285892a28f198a393dc3ef3",
-    2.2: "d946c5b079f392e7acdfa70bea82f1c6f0a2b2a1e641ae91830ebf615c464aca",
+    0.6: "f9a590c308fd2b977b2609a8e2a19f98d7f98c89525666170e7ba359bd76dd6d",
+    1.0: "366f0693269f15729a0415f2ba376327347e06a05193cb8d0b8e986ebff853b1",
+    1.333: "6b6c8f4df5553ef4a8010ebdd9dce0fb56fb86fd1dbfadebdfa3344c95826d69",
+    2.2: "87f0ef10093a44aad75f202464da59cc7dfbc853f2e0520b4ab17dee76646956",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST

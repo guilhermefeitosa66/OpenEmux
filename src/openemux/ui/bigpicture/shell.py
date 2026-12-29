@@ -558,6 +558,8 @@ class BigPictureShell(Gtk.Box):
         if tab not in TAB_IDS:
             return False
         win = self.win
+        # A tab opens on its first item, not where Home was left.
+        self.home.forget_focus()
         if self.tab == TAB_LIBRARY and self.is_root() and self._active:
             self._library_scope = win.current_console
         if scope is not None:
@@ -601,6 +603,8 @@ class BigPictureShell(Gtk.Box):
         if self.visible_page() is page:
             GLib.idle_add(self._focus_visible)
             return
+        if self.visible_page() is self.home:
+            self.home.remember_focus()
         self._watch_page(page)
         if page in self._pushed or self.is_root(page):
             self.nav.pop_to_page(page)
