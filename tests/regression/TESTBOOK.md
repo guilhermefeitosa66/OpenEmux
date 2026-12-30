@@ -34268,13 +34268,15 @@ Android is issue 1529's other part.
      RetroArch), do step 1 once.
 - **Expected:** 1: the window goes fullscreen at once. The game never closes or restarts, nothing
   is toasted, and the picture keeps the chosen resolution, filters and widescreen. The game's
-  RetroArch log says `[GLX] Using cached GL context.` for the toggle and creates no new context.
+  RetroArch log says `[Video] Fullscreen toggled in place (fullscreen)` (then `(windowed)`)
+  for each toggle, and no `context_reset`/new context follows it.
   2-4: the same each time, both ways. 5: the window goes fullscreen and the game keeps running, but
   the core may come back on its own defaults (Dolphin at native resolution). That is the documented
   limitation of a RetroArch without OpenEmux's patches: nothing is relaunched for it.
 - **Check:** human only; the patch is the fork's (`openemux-retroarch`, `CHANGES-openemux.md`
-  item 5). `.venv/bin/python scripts/run_tests.py tests.test_vendor_manifest` checks that the pinned
-  build is `-openemux.2` or later.
+  item 5). `.venv/bin/python scripts/run_tests.py tests.test_vendor_manifest`
+  (`OurBuildKeepsTheGameOnTheToggleTests`) checks that every platform and the Flatpak pin
+  `-openemux.2` or later.
 
 ## Android — Graphics settings for the 3D consoles (issue 1531)
 

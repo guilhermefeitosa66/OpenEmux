@@ -536,10 +536,13 @@ squashfs image nested inside the OpenEmux AppImage (issue #328). An AppImage a
 
 What the patches change for a player (the fork's `CHANGES-openemux.md` has the
 full list): the in-game bar's strip is kept clear by RetroArch's own viewport
-(issue 1557); **the fullscreen toggle keeps a hardware-rendered core's graphics
-context** (issue 1530), so a 3D game keeps running with its Graphics settings
-when the player presses F or the bar's button. Before that, Dolphin came back
-from the toggle at the console's native resolution. The patches also add the
+(issue 1557); **the fullscreen toggle resizes the game's window in place**
+instead of rebuilding the video (issue 1530), so a 3D game keeps running with
+its Graphics settings when the player presses F or the bar's button. Before
+that, Dolphin came back from the toggle at the console's native resolution. It
+needs windowed fullscreen, which OpenEmux always turns on; on X11, Windows and
+macOS. Under Wayland (only when there is no X11 display) the toggle still
+rebuilds the video. The patches also add the
 `SAVE_STATE_SLOT` command that the Big Picture pause menu and the starting
 points save with. On a RetroArch that is not ours (the distribution's on ARM, or
 a binary the user picks), all three are missing. The toggle there can drop a 3D
