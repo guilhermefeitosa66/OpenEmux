@@ -524,17 +524,6 @@ class KeepingInGameChangesTests(unittest.TestCase):
 class GraphicsCatalogTests(unittest.TestCase):
     """Issue 1530: the Graphics settings, in plain words, for the 3D consoles."""
 
-    def test_only_a_graphics_value_off_its_default_counts_as_changed(self):
-        # What decides whether a fullscreen toggle relaunches the game.
-        dolphin = "dolphin_libretro.so"
-        self.assertTrue(core_options.changes_graphics(dolphin, {"dolphin_efb_scale": "3"}, "WII"))
-        self.assertFalse(core_options.changes_graphics(dolphin, {"dolphin_efb_scale": "1"}, "WII"))
-        self.assertFalse(core_options.changes_graphics(dolphin, {"dolphin_unknown": "3"}, "WII"))
-        self.assertFalse(core_options.changes_graphics(dolphin, {}, "WII"))
-        self.assertFalse(core_options.changes_graphics(dolphin, None, "WII"))
-        beetle = "mednafen_psx_hw_libretro.so"
-        self.assertFalse(core_options.changes_graphics(beetle, {"beetle_psx_hw_renderer": "hardware_gl"}, "PS"))
-
     CONSOLE_CORES = {
         "GC": "dolphin", "WII": "dolphin", "N3DS": "azahar", "PS2": "pcsx2", "PSP": "ppsspp",
         "DC": "flycast", "N64": "mupen64plus_next", "PS": "mednafen_psx_hw", "NDS": "desmume",

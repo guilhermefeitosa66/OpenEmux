@@ -34251,25 +34251,6 @@ Android is issue 1529's other part.
 - **Check:** `.venv/bin/python scripts/run_tests.py tests.test_retroarch_launcher tests.test_core_options`
   (`GraphicsLaunchTests`, `OwningAKeyTests`).
 
-### RT-3050 — Fullscreen and back keeps the game's graphics settings
-- **Area:** Graphics, Launching
-- **Mode:** MANUAL
-- **Preconditions:** a Wii or GameCube game of your own on Dolphin with its own "Resolution" (3x or more),
-  started windowed; RetroAchievements hardcore off.
-- **Steps:**
-  1. In the game, press F (or the in-game bar's fullscreen button, or Select + L1).
-  2. Press F again to go back to the window.
-  3. Repeat 1 and 2 twice more, then do the same once from a game started with "Start games in
-     fullscreen" on.
-  4. Do the same with a game of that console left on the console's default ("Console default"
-     with no change).
-- **Expected:** 1: a toast says "Restarting the game to keep its graphics settings…", the game
-  comes back fullscreen at the same moment and at the chosen resolution, not the console's native
-  one. 2: the same, back in the window. 3: every toggle keeps the resolution, filters and
-  widescreen. 4: the toggle is RetroArch's own, instant, with no restart.
-- **Check:** `make devbox-tests CMD=tests.test_game_session` (`AFullscreenToggleTests`) and
-  `.venv/bin/python scripts/run_tests.py tests.test_video_mode`.
-
 ## Android — Graphics settings for the 3D consoles (issue 1531)
 
 The 3D consoles' graphics options are set per console (Settings › Consoles › a console › "Graphics")

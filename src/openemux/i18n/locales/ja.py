@@ -2648,7 +2648,6 @@ TRANSLATIONS = {
     "graphics.pause.restart": "再起動して続ける",
     "graphics.pause.restart.subtitle": "この瞬間を保存し、新しい設定でゲームを起動し直して、ここに戻ります。",
     "graphics.pause.applying": "グラフィック設定をゲームに適用しています…",
-    "graphics.fullscreen_restart": "グラフィック設定を保つためにゲームを再起動しています…",
     "graphics.find.title": "最適な設定を探す",
     "graphics.find.description": "このゲームを音なしで数回動かし、このコンピューターで通常速度を保てる解像度を調べます。選ぶまで何も変わりません。",
     "graphics.find.button": "探す",

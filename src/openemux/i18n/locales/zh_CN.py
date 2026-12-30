@@ -2648,7 +2648,6 @@ TRANSLATIONS = {
     "graphics.pause.restart": "重启并继续",
     "graphics.pause.restart.subtitle": "保存此刻，用新设置重新启动游戏并回到这里。",
     "graphics.pause.applying": "正在将图形设置应用到游戏…",
-    "graphics.fullscreen_restart": "正在重新启动游戏以保留其图形设置…",
     "graphics.find.title": "寻找最佳设置",
     "graphics.find.description": "在静音状态下运行此游戏几次，看看它在这台电脑上能以哪个分辨率保持全速。在你选择之前不会改变任何设置。",
     "graphics.find.button": "寻找",
