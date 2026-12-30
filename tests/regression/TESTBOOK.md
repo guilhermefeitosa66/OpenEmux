@@ -6123,8 +6123,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   RetroArch changes kept for either (no "Changed in RetroArch" in their details).
 - **Steps:**
   1. Note the checksum of the real config: `sha256sum ~/.config/retroarch/retroarch.cfg`.
-  2. Launch the SNES game. In RetroArch's menu, "Settings" → "Frame Throttle" → "Rewind", change
-     "Rewind Frames" to 4. In "Quick Menu" → "Core Options", change any option. Quit the game.
+  2. For SNES, pick a core option in OpenEmux (game details → "Core options", or Settings). Launch
+     the SNES game. In RetroArch's menu, "Settings" → "Frame Throttle" → "Rewind", change "Rewind
+     Frames" to 4. In "Quick Menu" → "Core Options", change the option picked in OpenEmux. Quit the
+     game.
   3. Open the game's details. Launch it again and look at the same two settings.
   4. Launch the GBA game and look at "Rewind Frames".
   5. In the SNES game, change an input binding in "Settings" → "Input" and the shader in "Quick
@@ -6132,7 +6134,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   6. `sha256sum ~/.config/retroarch/retroarch.cfg` again.
 - **Expected:** In step 3 the details show the yellow "Changed in RetroArch" badge with "Discard
   changes" under Play, and both settings have the values from step 2. In step 4 the GBA game has
-  RetroArch's own value: the change is the SNES game's. In step 5 OpenEmux's binding and shader
+  RetroArch's own value: the change is the SNES game's. (A core option OpenEmux does not set is
+  kept in RetroArch's own options file for every game of that core, as before: RT-2790, no badge.)
+  Picking that option again in OpenEmux afterwards wins over the RetroArch change. In step 5
+  OpenEmux's binding and shader
   are back: input, shaders, the in-game bar, paths and drivers stay OpenEmux's. In step 6 the
   checksum is the one from step 1: RetroArch saved into a copy, never into the real file
   (issue 1567).

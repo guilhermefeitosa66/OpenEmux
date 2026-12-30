@@ -648,6 +648,7 @@ class ConfigManager:
         self.core_options = CoreOptionsStore(self.store_path("core_options"))
         # What the user changed inside RetroArch, per game (issue 1567).
         self.retroarch_user = UserLayerStore(self.store_path("retroarch_user"))
+        self.core_options.on_choice = self.retroarch_user.drop_core_options
         # The RetroAchievements account (issue #300). Its own file, owner-only:
         # it holds a token, and config.yaml is not a credential store.
         self.achievements = AchievementsStore(self.store_path("achievements"))

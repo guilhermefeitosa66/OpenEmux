@@ -612,7 +612,16 @@ class GameDetail(Gtk.Box):
             self.win._toast(self.t("details.retroarch_changes.failed"), timeout=5)
             return
         self._sync_retroarch_changes()
+        # The question's own focus comes back to the button that is gone
+        # now: Play takes it once the dialog has closed.
+        GLib.idle_add(self._focus_play_after_discard)
         self.win._toast(self.t("details.retroarch_changes.discarded"), timeout=4)
+
+    def _focus_play_after_discard(self):
+        focus = self.win.get_focus()
+        if focus is None or focus is self.discard_changes_button or not focus.get_mapped():
+            self.play_button.grab_focus()
+        return GLib.SOURCE_REMOVE
 
     def sync_core_row(self):
         """Name the core again after a rescan (issue 1405)."""

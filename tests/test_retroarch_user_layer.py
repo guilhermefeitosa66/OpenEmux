@@ -38,6 +38,9 @@ class TheOwnedKeysTests(unittest.TestCase):
     def test_the_rest_is_the_users(self):
         for key in ("rewind_enable", "rewind_granularity", "video_smooth", "aspect_ratio_index", "run_ahead_enabled"):
             self.assertFalse(layer.is_owned_key(key), key)
+        # ...and what RetroArch updates by itself is not.
+        for key in ("bundle_assets_extract_last_version", "gamemode_enable", "video_refresh_rate"):
+            self.assertTrue(layer.is_owned_key(key), key)
 
     def test_quotes_are_taken_off_a_written_value(self):
         self.assertEqual(layer.unquote('"true"'), "true")
@@ -120,6 +123,65 @@ class TheStoreTests(_Tmp):
         self.assertEqual(json.loads(self.store.config_file.read_text(encoding="utf-8")), {})
 
 
+class AChoiceMadeInOpenEmuxTests(_Tmp):
+    """A choice made in OpenEmux afterwards beats the earlier RetroArch change."""
+
+    def setUp(self):
+        super().setUp()
+        self.store.merge(ROM, "NDS", layer.CORE_OPTIONS, {"a": "1", "b": "2"})
+        self.store.merge("/roms/NDS/Other.nds", "NDS", layer.CORE_OPTIONS, {"a": "1"})
+        self.store.merge("/roms/SFC/Snes.sfc", "SFC", layer.CORE_OPTIONS, {"a": "1"})
+        self.store.merge("/roms/NDS/Config.nds", "NDS", layer.CONFIG, {"video_smooth": "true"})
+        self.store.merge("/roms/NDS/Config.nds", "NDS", layer.CORE_OPTIONS, {"a": "1"})
+        data = self.store.load()
+        data["/broken"] = "nope"
+        self.store.save(data)
+
+    def test_the_games_own_choice(self):
+        self.assertTrue(self.store.drop_core_options({"a"}, console="NDS", rom_path=ROM))
+        self.assertEqual(self.store.get(ROM, layer.CORE_OPTIONS), {"b": "2"})
+        self.assertEqual(self.store.get("/roms/NDS/Other.nds", layer.CORE_OPTIONS), {"a": "1"})
+        self.assertFalse(self.store.drop_core_options({"zzz"}, console="NDS", rom_path=ROM))
+
+    def test_the_consoles_choice_reaches_every_game_of_it(self):
+        self.assertTrue(self.store.drop_core_options({"a"}, console="NDS"))
+        self.assertNotIn("/roms/NDS/Other.nds", self.store.load())
+        self.assertEqual(self.store.get("/roms/NDS/Config.nds", layer.CONFIG), {"video_smooth": "true"})
+        self.assertEqual(self.store.get("/roms/NDS/Config.nds", layer.CORE_OPTIONS), {})
+        self.assertEqual(self.store.get("/roms/SFC/Snes.sfc", layer.CORE_OPTIONS), {"a": "1"})
+
+    def test_the_options_store_tells_the_layer(self):
+        desmume = f"desmume_libretro{CORE_SUFFIX}"
+        options = CoreOptionsStore(self.base / "core_options.config")
+        calls = []
+        options.on_choice = lambda keys, **kw: calls.append((keys, kw))
+        options.set_for_console("NDS", desmume, "desmume_screens_layout", "left/right")
+        options.set_for_rom(ROM, "NDS", desmume, "desmume_screens_layout", "top/bottom")
+        self.assertEqual(calls[0], ({"desmume_screens_layout"}, {"console": "NDS", "rom_path": None}))
+        self.assertEqual(calls[1][1], {"console": "NDS", "rom_path": ROM})
+        options.on_choice = None
+        options.set_for_console("NDS", desmume, "desmume_screens_layout", "top/bottom")
+        self.assertEqual(len(calls), 2)
+
+    def test_an_option_with_several_keys_drops_them_all(self):
+        option = Mock(writes={"on": {"x_a": "1", "x_b": "2"}})
+        options = CoreOptionsStore(self.base / "core_options.config")
+        calls = []
+        options.on_choice = lambda keys, **kw: calls.append(keys)
+        with patch("openemux.core.core_options.option_for_key", return_value=option):
+            options._chosen("core", "NDS", "x", "on")
+        self.assertEqual(calls, [{"x", "x_a", "x_b"}])
+        with patch("openemux.core.core_options.option_for_key", return_value=None):
+            options._chosen("core", "NDS", "y", "on")
+        self.assertEqual(calls[-1], {"y"})
+
+    def test_the_config_manager_wires_them(self):
+        from openemux.core.config import ConfigManager
+
+        manager = ConfigManager(config_file=self.base / "cfg" / "config.yaml")
+        self.assertEqual(manager.core_options.on_choice, manager.retroarch_user.drop_core_options)
+
+
 class TheCaptureTests(_Tmp):
     def _capture(self, text, **kwargs):
         path = self.base / "base.cfg"
@@ -155,6 +217,15 @@ class TheCaptureTests(_Tmp):
         Path(capture.path).write_bytes(b'video_smooth = "\xff"\n')
         with self.assertLogs("openemux.core.retroarch_user_layer", level="WARNING"):
             self.assertEqual(capture.changes(), {})
+
+    def test_the_copy_goes_once_read(self):
+        capture = self._capture('video_smooth = "true"\n')
+        capture.collect(self.store)
+        self.assertFalse(Path(capture.path).exists())
+        capture = self._capture('video_smooth = "true"\n')
+        with patch.object(Path, "unlink", side_effect=OSError("busy")), \
+                self.assertLogs("openemux.core.retroarch_user_layer", level="WARNING"):
+            capture.collect(None)
 
     def test_a_store_that_cannot_write_says_so(self):
         capture = self._capture('video_smooth = "true"\n')
@@ -273,6 +344,7 @@ class TheCapturedLaunchTests(_LauncherCase):
         copy = Path(cmd[cmd.index("-c") + 1])
         self.assertTrue(copy.name.startswith("base_sfc_"))
         self.assertEqual(copy.read_text(encoding="utf-8"), self.user_cfg.read_text(encoding="utf-8"))
+        self.assertEqual(copy.stat().st_mode & 0o777, 0o600)
         self.assertLess(cmd.index("-c"), cmd.index("-L"))
         self.assertIn('config_save_on_exit = "true"', runtime)
         capture = proc._openemux_config_capture

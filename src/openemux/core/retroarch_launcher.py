@@ -762,6 +762,8 @@ class RetroArchLauncher:
             runtime_dir.mkdir(parents=True, exist_ok=True)
             values = core_options.read_options_file(source)
             shutil.copyfile(source, copy)
+            # It may hold the user's RetroAchievements token: theirs only.
+            copy.chmod(0o600)
         except (OSError, ValueError) as exc:
             logger.warning("retroarch changes: cannot copy %s, not keeping them this time: %s", source, exc)
             return None

@@ -58,6 +58,10 @@ OWNED_KEYS = frozenset({
     "video_fullscreen",
     "video_windowed_fullscreen",
     "video_monitor_index",
+    # What RetroArch updates by itself, with nobody touching its menu.
+    "video_refresh_rate",
+    "gamemode_enable",
+    "frontend_log_level",
 })
 
 #: Key prefixes OpenEmux owns: input, shaders, overlays (the in-game bar),
@@ -80,6 +84,9 @@ OWNED_PREFIXES = (
     "screenshot",
     "notification_",
     "content_",
+    "video_fullscreen",
+    "bundle_assets_",
+    "core_updater_",
 )
 
 #: Key suffixes OpenEmux owns: every path, folder and driver.
@@ -208,6 +215,40 @@ class UserLayerStore:
         )
         return True
 
+    def drop_core_options(self, keys, console=None, rom_path=None):
+        """A choice made in OpenEmux beats the user's earlier RetroArch change.
+
+        ``keys`` leave the layer of the game ``rom_path``, or of every game
+        of ``console`` when the choice was the console's.
+        """
+        keys = set(keys)
+        data = self.load()
+        moved = False
+        for path, entry in list(data.items()):
+            if not isinstance(entry, dict):
+                continue
+            if rom_path is not None and path != str(rom_path):
+                continue
+            if rom_path is None and entry.get("console") != str(console):
+                continue
+            values = entry.get(CORE_OPTIONS)
+            if not isinstance(values, dict) or not keys & set(values):
+                continue
+            values = {key: value for key, value in values.items() if key not in keys}
+            entry = dict(entry)
+            if values:
+                entry[CORE_OPTIONS] = values
+            else:
+                entry.pop(CORE_OPTIONS, None)
+            if entry.get(CONFIG) or entry.get(CORE_OPTIONS):
+                data[path] = entry
+            else:
+                data.pop(path)
+            moved = True
+        if moved:
+            self.save(data)
+        return moved
+
     def discard(self, rom_path):
         """Throw the game's layer away; returns whether there was one."""
         data = self.load()
@@ -269,10 +310,18 @@ class ConfigCapture:
         return config_changes(self.expected, ended, self.owned)
 
     def collect(self, store):
-        """Keep the game's changes in ``store``; returns whether the layer moved."""
+        """Keep the game's changes in ``store``; returns whether the layer moved.
+
+        The copy goes once read: it may hold the user's account tokens.
+        """
+        changes = self.changes()
+        try:
+            Path(self.path).unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("retroarch changes: cannot remove %s: %s", self.path, exc)
         if store is None:
             return False
-        changed, reverted = split_changes(self.changes(), self.baseline)
+        changed, reverted = split_changes(changes, self.baseline)
         try:
             return store.merge(self.rom_path, self.console, CONFIG, changed, reverted)
         except (OSError, ValueError) as exc:

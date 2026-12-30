@@ -1353,10 +1353,18 @@ class TheRetroArchChanges(_DetailsCase):
         self.assertEqual(label, self.said("details.retroarch_changes.confirm"))
         with mock.patch.object(self.win, "_toast") as toast:
             on_confirm()
+            self.pump()
         self.assertFalse(self.layer().has_changes(self.game["path"]))
         self.assertFalse(page.discard_changes_button.get_visible())
         # The focus does not vanish with the button.
         self.assertIs(self.win.get_focus(), page.play_button)
+        # A focus somewhere else on the page stays where it is.
+        elsewhere = mock.Mock()
+        elsewhere.get_mapped.return_value = True
+        with mock.patch.object(self.win, "get_focus", return_value=elsewhere), \
+                mock.patch.object(page.play_button, "grab_focus") as grab:
+            page._focus_play_after_discard()
+        grab.assert_not_called()
         toast.assert_called_once_with(self.said("details.retroarch_changes.discarded"), timeout=4)
 
     def test_the_question_is_the_shells(self):

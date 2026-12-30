@@ -983,6 +983,20 @@ class CoreOptionsStore:
 
     def __init__(self, config_file):
         self.config_file = Path(config_file).expanduser()
+        #: Called as ``(keys, console=..., rom_path=...)`` with the core's own
+        #: keys of a choice just made in OpenEmux, so a change the user made
+        #: in RetroArch for the same option stops winning over it (issue 1567).
+        self.on_choice = None
+
+    def _chosen(self, core_filename, console, key, value, rom_path=None):
+        if self.on_choice is None:
+            return
+        option = option_for_key(core_filename, key, console)
+        keys = {key}
+        if option is not None:
+            for written in option.writes.values():
+                keys.update(written)
+        self.on_choice(keys, console=resolve_system_id(console), rom_path=rom_path)
 
     def load(self):
         if not self.config_file.exists():
@@ -1022,6 +1036,7 @@ class CoreOptionsStore:
         else:
             data.pop(str(console), None)
         self.save(data)
+        self._chosen(core_filename, console, key, value)
         return self.get_for_console(console, core_filename)
 
     # -- a game's own values (issue 1530) -----------------------------------
@@ -1061,6 +1076,7 @@ class CoreOptionsStore:
         else:
             data.pop(GAMES, None)
         self.save(data)
+        self._chosen(core_filename, console, key, value, rom_path=rom_path)
         return self.get_for_rom(rom_path, console, core_filename)
 
     def set_many_for_rom(self, rom_path, console, core_filename, values):
