@@ -13,6 +13,8 @@ asks it what happened and renders that.
 
 from collections import namedtuple
 
+from openemux.core.input_actions import GLOBAL_HOTKEY_ACTIONS
+
 #: What :meth:`InputCaptureSession.cancel` reports back: which action was
 #: armed (so its button can go back to showing its binding) and whether a
 #: map-all was interrupted (so the dialog can say so).
@@ -37,7 +39,13 @@ class InputCaptureSession:
     #: takes it away from this one (issue #124).
     SHARED_ACTION = "enable_hotkey"
 
-    def __init__(self):
+    def __init__(self, hotkeys_share_controls=False):
+        #: With a hotkey bound, a hotkey and a game control may share a
+        #: button: the hotkey fires only with the modifier held, which is how
+        #: the pad's defaults pair Select + X with X (issue 1578). The quick
+        #: controller setup, which shows the bar's actions as those combos,
+        #: turns it on.
+        self.hotkeys_share_controls = hotkeys_share_controls
         self.bindings = {}
         self.sequence_actions = []
         self.active_action = None
@@ -74,7 +82,14 @@ class InputCaptureSession:
             if other != action
             and other_value == value
             and self.SHARED_ACTION not in (other, action)
+            and not self._combo_shares(action, other)
         ]
+
+    def _combo_shares(self, action, other):
+        """A hotkey and a game control, with the hotkey modifier bound."""
+        if not self.hotkeys_share_controls or not self.bindings.get(self.SHARED_ACTION):
+            return False
+        return (action in GLOBAL_HOTKEY_ACTIONS) != (other in GLOBAL_HOTKEY_ACTIONS)
 
     def set_binding(self, action, value):
         """Store ``value`` on ``action``; return the actions it took it from."""

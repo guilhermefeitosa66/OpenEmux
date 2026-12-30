@@ -63,6 +63,32 @@ class ActionsHoldingTests(unittest.TestCase):
         )
 
 
+class ComboSharingTests(unittest.TestCase):
+    """The quick controller setup's rule: Select + X and X are two buttons (issue 1578)."""
+
+    def _session(self, bindings=GBA):
+        session = InputCaptureSession(hotkeys_share_controls=True)
+        session.load(dict(bindings), ["a", "b"])
+        return session
+
+    def test_a_hotkey_and_a_control_share_while_the_hotkey_is_bound(self):
+        session = self._session()
+        self.assertEqual(session.actions_holding("b", "2"), [])
+        self.assertEqual(session.actions_holding("save_state", "0"), [])
+
+    def test_two_controls_or_two_hotkeys_still_collide(self):
+        session = self._session()
+        self.assertEqual(session.actions_holding("a", "1"), ["b"])
+        self.assertEqual(session.actions_holding("load_state", "2"), ["save_state"])
+
+    def test_with_no_hotkey_bound_they_collide_as_anywhere(self):
+        session = self._session(dict(GBA, enable_hotkey=""))
+        self.assertEqual(session.actions_holding("b", "2"), ["save_state"])
+
+    def test_off_by_default(self):
+        self.assertEqual(_session().actions_holding("b", "2"), ["save_state"])
+
+
 class StoringABindingTests(unittest.TestCase):
     def test_the_token_is_normalized_before_it_is_stored(self):
         session = _session()

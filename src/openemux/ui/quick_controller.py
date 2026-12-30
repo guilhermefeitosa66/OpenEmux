@@ -61,7 +61,7 @@ class QuickControllerDialog(Adw.Dialog):
         self.t = win.t
         self.config = win.config_manager
         self.console = resolve_system_id(console)
-        self._capture = InputCaptureSession()
+        self._capture = InputCaptureSession(hotkeys_share_controls=True)
         self._reader = None
         self._dirty = False
         self._highlight = None
@@ -375,6 +375,7 @@ class QuickControllerDialog(Adw.Dialog):
             return
         self._stop_reader()
         self._set_exclusive(True)
+        self._refresh_from_disk()
         self._capture.start(action, sequence_mode)
         self._sync()
         if not self._keyboard():
@@ -390,13 +391,18 @@ class QuickControllerDialog(Adw.Dialog):
         self.win.set_input_capture_active(active)
 
     def _start_reader(self):
-        # Player 1's pad: the reader picks it, as the Input page's does.
-        self._reader = make_capture_reader(
-            on_token=lambda token: GLib.idle_add(self._on_token, token),
-            on_error=lambda reason: GLib.idle_add(self._on_reader_error, reason),
+        # Player 1's pad: the reader picks it, as the Input page's does. Each
+        # callback names its reader: a press queued by a reader since replaced
+        # (another control clicked meanwhile) must not land on the new one.
+        holder = []
+        reader = make_capture_reader(
+            on_token=lambda token: GLib.idle_add(self._on_token, token, holder[0]),
+            on_error=lambda reason: GLib.idle_add(self._on_reader_error, reason, holder[0]),
             device=None,
         )
-        self._reader.start()
+        holder.append(reader)
+        self._reader = reader
+        reader.start()
 
     def _stop_reader(self):
         reader = self._reader
@@ -404,16 +410,17 @@ class QuickControllerDialog(Adw.Dialog):
         if reader is not None:
             reader.stop()
 
-    def _on_token(self, token):
-        # From the reader's thread: the capture may be over by now.
-        if not self._capture.capturing or self._keyboard():
+    def _on_token(self, token, reader):
+        # From the reader's thread: the capture may be over, or another one
+        # armed with a reader of its own, by now.
+        if reader is not self._reader:
             return False
         self._reader = None
         self._commit(token)
         return False
 
-    def _on_reader_error(self, reason):
-        if not self._capture.capturing:
+    def _on_reader_error(self, reason, reader):
+        if reader is not self._reader:
             return False
         self._reader = None
         self._cancel_capture()
@@ -432,7 +439,7 @@ class QuickControllerDialog(Adw.Dialog):
         # Only ever called with a capture armed: the key handler and the
         # reader's callback both check first.
         outcome = self._capture.commit(value)
-        self._persist()
+        self._persist([outcome.action, *outcome.released])
         if outcome.released and not self._capture.sequence_mode:
             self._toast(
                 self.t(
@@ -459,8 +466,9 @@ class QuickControllerDialog(Adw.Dialog):
                 self._cancel_capture(show_toast=True)
             else:
                 # Escape on a single capture clears it, as on the Input page.
-                self._capture.set_binding(self._capture.active_action, "")
-                self._persist()
+                action = self._capture.active_action
+                self._capture.set_binding(action, "")
+                self._persist([action])
                 self._cancel_capture()
             return True
         if not self._keyboard() or not key:
@@ -470,12 +478,25 @@ class QuickControllerDialog(Adw.Dialog):
         return True
 
     # ----- storing --------------------------------------------------------
-    def _persist(self):
-        """Write the device's bindings into the console's profile, now.
+    def _stored_bindings(self, profile):
+        device = profile.get("devices", {}).get(self._device, {})
+        return device.get("bindings") or {}
 
-        Read back first, as Preferences' Save does (issue 126): the profile on
-        disk may hold what the Input page wrote since this dialog opened, and
-        only this device's bindings are this dialog's to change.
+    def _refresh_from_disk(self):
+        """Take up what was written elsewhere (Preferences, an agent) meanwhile.
+
+        In place: a Map all under way keeps its walk.
+        """
+        stored = self._stored_bindings(self.config.get_input_profile(self.console))
+        for action in self._capture.bindings:
+            self._capture.bindings[action] = str(stored.get(action, "")).strip().lower()
+
+    def _persist(self, changed):
+        """Write the ``changed`` actions of the device into the console's profile, now.
+
+        Read back first, as Preferences' Save does (issue 126), and only what
+        this press changed is written over it: the profile may hold what
+        another screen wrote since the dialog opened, for this very device.
         """
         profile = self.config.get_input_profile(self.console)
         devices = profile.setdefault("devices", {})
@@ -484,7 +505,8 @@ class QuickControllerDialog(Adw.Dialog):
         )
         existing = device.get("bindings") or {}
         device["bindings"] = {
-            action: self._capture.bindings.get(action, existing.get(action, ""))
+            action: self._capture.bindings[action] if action in changed
+            else existing.get(action, "")
             for action in self._actions
         }
         self.config.save_input_profile(self.console, profile)

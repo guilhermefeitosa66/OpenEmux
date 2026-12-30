@@ -282,7 +282,39 @@ class GamepadTests(_Case):
         self.pump()
         self.assertIsNone(dialog._capture.active_action)
         self.assertEqual(len(self.dialog_toasts), 1)
-        self.assertFalse(dialog._on_reader_error("no_gamepad"))
+        self.assertFalse(dialog._on_reader_error("no_gamepad", self.readers[-1]))
+
+    def test_a_press_queued_by_a_replaced_reader_lands_nowhere(self):
+        dialog = self.open("SFC", device="gamepad_p1")
+        dialog._start_capture("save_state", False)
+        first = self.readers[-1]
+        dialog._start_capture("load_state", False)
+        first.on_token("9")
+        first.on_error("no_gamepad")
+        self.pump()
+        self.assertEqual(dialog._capture.active_action, "load_state")
+        self.assertEqual(self.stored(device="gamepad_p1")["load_state"], "3")
+        self.assertEqual(self.dialog_toasts, [])
+
+    def test_a_hotkey_shares_its_button_with_a_control_while_the_hotkey_is_set(self):
+        dialog = self.open("SFC", device="gamepad_p1")
+        dialog._start_capture("save_state", False)
+        self.readers[-1].on_token("1")
+        self.pump()
+        stored = self.stored(device="gamepad_p1")
+        self.assertEqual((stored["save_state"], stored["b"]), ("1", "1"))
+        self.assertEqual(self.dialog_toasts, [])
+
+    def test_with_no_hotkey_a_shared_button_is_taken(self):
+        profile = self.config.get_input_profile("SFC")
+        profile["devices"]["gamepad_p1"]["bindings"]["enable_hotkey"] = ""
+        self.config.save_input_profile("SFC", profile)
+        dialog = self.open("SFC", device="gamepad_p1")
+        dialog._start_capture("save_state", False)
+        self.readers[-1].on_token("1")
+        self.pump()
+        self.assertEqual(self.stored(device="gamepad_p1")["b"], "")
+        self.assertEqual(len(self.dialog_toasts), 1)
 
     def test_switching_device_shows_the_other_map(self):
         dialog = self.open("SFC")
@@ -307,6 +339,16 @@ class StoringTests(_Case):
         dialog._start_capture("b", False)
         self.press(dialog, Gdk.KEY_k)
         self.assertEqual(self.stored(device="gamepad_p1")["a"], "11")
+
+    def test_a_change_to_the_same_device_made_elsewhere_is_kept(self):
+        dialog = self.open("SFC")
+        profile = self.config.get_input_profile("SFC")
+        profile["devices"]["keyboard"]["bindings"]["b"] = "q"
+        self.config.save_input_profile("SFC", profile)
+        dialog._start_capture("a", False)
+        self.assertEqual(dialog._capture.binding_for("b"), "q")
+        self.press(dialog, Gdk.KEY_k)
+        self.assertEqual((self.stored()["a"], self.stored()["b"]), ("k", "q"))
 
     def test_a_device_missing_from_the_profile_is_created(self):
         dialog = self.open("SFC")
