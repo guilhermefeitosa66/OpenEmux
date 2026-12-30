@@ -376,7 +376,7 @@ class PointingRectTests(unittest.TestCase):
         offenders = [
             f"{path.relative_to(src)}:{number}"
             for path in sorted(src.rglob("*.py"))
-            for number, line in enumerate(path.read_text().splitlines(), 1)
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
             # The helper's docstring quotes the call it replaces.
             if pattern.search(line) and "``" not in line
         ]
