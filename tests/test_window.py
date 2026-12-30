@@ -3639,6 +3639,20 @@ class TheLanguageChangeTests(WindowCase):
         self.assertEqual(share.get_child().get_label(), "Compartilhar")
         self.assertEqual(share.get_tooltip_text(), "Compartilhar por perto")
 
+    def test_an_icon_only_button_keeps_its_accessible_name(self):
+        named = []
+        real = Gtk.Button.update_property
+
+        def record(button, properties, values):
+            if properties == [Gtk.AccessibleProperty.LABEL]:
+                named.append(values[0])
+            return real(button, properties, values)
+
+        with mock.patch.object(Gtk.Button, "update_property", record):
+            self.win.narrow_breakpoint.emit("apply")
+        self.assertEqual(named, ["Select all", "Sync covers", "Edit", "Share", "Delete"])
+        self.win.narrow_breakpoint.emit("unapply")
+
     def test_the_icons_leave_the_selection_bar_narrower_than_before(self):
         # Before the icons its labels could not shrink at all, so the bar asked
         # for 601 px in English and 653 px in Portuguese, the longest labels.

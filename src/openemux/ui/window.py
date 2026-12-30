@@ -2154,6 +2154,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _label_selection_button(self, button, content, label_key, tooltip_key):
         label = self.t(label_key)
         content.set_label("" if self._selection_bar_narrow else label)
+        # A tooltip is only a description: the name a screen reader reads has
+        # to survive the label going away in a narrow window.
+        button.update_property([Gtk.AccessibleProperty.LABEL], [label])
         if tooltip_key is not None:
             button.set_tooltip_text(self.t(tooltip_key))
         else:
