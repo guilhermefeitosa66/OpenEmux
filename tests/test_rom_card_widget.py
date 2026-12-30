@@ -966,6 +966,30 @@ class InAListRowTests(_CardCase):
         width, _height = self.card._cover_target_size()
         self.assertGreater(width, 0)
 
+    def _pointing_to(self):
+        popover = self.card._context_popover
+        self.assertIsNotNone(popover)
+        has_point, rect = popover.get_pointing_to()
+        self.assertTrue(has_point)
+        return rect.x, rect.y, rect.width, rect.height
+
+    def test_the_more_button_opens_the_menu_at_itself_not_at_the_row_start(self):
+        # Issue 1575: the menu opened at the row's corner, thousands of
+        # pixels from the button on a maximised ultrawide window.
+        button = mock.Mock()
+        bounds = mock.Mock()
+        bounds.get_x.return_value = 2994.0
+        bounds.get_y.return_value = 16.0
+        bounds.get_width.return_value = 32.0
+        bounds.get_height.return_value = 32.0
+        button.compute_bounds.return_value = (True, bounds)
+        self.card._on_menu_button_clicked(button)
+        self.assertEqual(self._pointing_to(), (3010, 48, 1, 1))
+
+    def test_a_right_click_opens_the_menu_at_the_pointer(self):
+        self.card._show_context_menu(1234.0, 21.0)
+        self.assertEqual(self._pointing_to(), (1234, 21, 1, 1))
+
     def test_selecting_the_row_ticks_its_checkbox(self):
         self.card.set_selected(True)
         self.assertTrue(self.card.select_check.get_active())

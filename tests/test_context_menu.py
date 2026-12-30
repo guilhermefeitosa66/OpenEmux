@@ -350,3 +350,34 @@ class UnparentWhenIdleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PointingRectTests(unittest.TestCase):
+    """Issue 1575: the rectangle a menu points at is the one asked for."""
+
+    def test_it_carries_the_point_it_was_given(self):
+        rect = context_menu.pointing_rect(3010.0, 48.0)
+        self.assertEqual(
+            (rect.x, rect.y, rect.width, rect.height), (3010, 48, 1, 1)
+        )
+
+    def test_it_takes_a_size_too(self):
+        rect = context_menu.pointing_rect(1, 2, 30, 40)
+        self.assertEqual((rect.x, rect.y, rect.width, rect.height), (1, 2, 30, 40))
+
+    def test_no_rectangle_in_the_app_is_built_from_keyword_arguments(self):
+        # PyGObject drops them and builds an empty rectangle at 0, 0: the menu
+        # then opens at the corner of whatever it hangs off.
+        import pathlib
+        import re
+
+        src = pathlib.Path(context_menu.__file__).resolve().parents[1]
+        pattern = re.compile(r"Gdk\.Rectangle\(\s*[^)\s]")
+        offenders = [
+            f"{path.relative_to(src)}:{number}"
+            for path in sorted(src.rglob("*.py"))
+            for number, line in enumerate(path.read_text().splitlines(), 1)
+            # The helper's docstring quotes the call it replaces.
+            if pattern.search(line) and "``" not in line
+        ]
+        self.assertEqual(offenders, [])
