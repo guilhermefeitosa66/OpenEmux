@@ -1,6 +1,7 @@
 """What the user changes inside RetroArch is kept per game (issue 1567)."""
 
 import json
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -344,7 +345,8 @@ class TheCapturedLaunchTests(_LauncherCase):
         copy = Path(cmd[cmd.index("-c") + 1])
         self.assertTrue(copy.name.startswith("base_sfc_"))
         self.assertEqual(copy.read_text(encoding="utf-8"), self.user_cfg.read_text(encoding="utf-8"))
-        self.assertEqual(copy.stat().st_mode & 0o777, 0o600)
+        if os.name != "nt":  # Windows has no owner-only mode bits to check
+            self.assertEqual(copy.stat().st_mode & 0o777, 0o600)
         self.assertLess(cmd.index("-c"), cmd.index("-L"))
         self.assertIn('config_save_on_exit = "true"', runtime)
         capture = proc._openemux_config_capture
