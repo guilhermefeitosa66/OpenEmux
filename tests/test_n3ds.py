@@ -160,12 +160,16 @@ class TheCoreOptionsTests(unittest.TestCase):
         self.assertEqual(core_options.collapse(option, {LAYOUT: "single_screen", "citra_swap_screen": "Top"}), "top_only")
         self.assertEqual(
             core_options.collapse(option, {LAYOUT: "large_screen", "citra_swap_screen": "Bottom"}), "large_bottom")
-        # The swap means nothing to the stacked layout.
-        self.assertEqual(core_options.collapse(option, {LAYOUT: "default", "citra_swap_screen": "Bottom"}), "default")
+        # Azahar swaps the stacked layout too: bottom over top is none of ours.
+        self.assertEqual(core_options.collapse(option, {LAYOUT: "default", "citra_swap_screen": "Top"}), "default")
+        self.assertIsNone(core_options.collapse(option, {LAYOUT: "default", "citra_swap_screen": "Bottom"}))
 
     def test_every_other_choice_is_written_as_it_is(self):
-        chosen = {LAYOUT: "side_by_side", "citra_graphics_api": "OpenGL"}
+        chosen = {"citra_graphics_api": "OpenGL"}
         self.assertEqual(core_options.expand(AZAHAR, chosen, "N3DS"), chosen)
+        # Every layout puts the swap back, side by side included.
+        self.assertEqual(core_options.expand(AZAHAR, {LAYOUT: "side_by_side"}, "N3DS"),
+                         {LAYOUT: "side_by_side", "citra_swap_screen": "Top"})
         chosen = {"desmume_screens_layout": "top only"}
         self.assertEqual(core_options.expand("desmume_libretro.so", chosen, "NDS"), chosen)
 

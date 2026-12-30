@@ -440,7 +440,11 @@ CORE_OPTIONS = {
             "default",
             value_label_keys=_layout_labels(
                 "default", "side_by_side", "top_only", "bottom_only", "large_top", "large_bottom"),
+            # Every value sets the swap too: stepping on from a bottom layout
+            # must not leave the screens swapped (issue 1574 review).
             writes={
+                "default": {"citra_layout_option": "default", "citra_swap_screen": "Top"},
+                "side_by_side": {"citra_layout_option": "side_by_side", "citra_swap_screen": "Top"},
                 "top_only": {"citra_layout_option": "single_screen", "citra_swap_screen": "Top"},
                 "bottom_only": {"citra_layout_option": "single_screen", "citra_swap_screen": "Bottom"},
                 "large_top": {"citra_layout_option": "large_screen", "citra_swap_screen": "Top"},
@@ -987,7 +991,13 @@ class LaunchOptionsFile:
         if not ended:
             return False
         now = collapse(self.layout, ended)
-        if now is None or now == (collapse(self.layout, self.written) or self.layout.default):
+        # Against what the game would start on now, not what this launch
+        # wrote: the pause menu may have stored another layout since.
+        try:
+            kept = store.effective(self.rom_path, self.console, self.core).get(self.layout.key)
+        except (OSError, ValueError):
+            kept = None
+        if now is None or now == (kept or self.layout.default):
             return False
         try:
             store.set_for_rom(self.rom_path, self.console, self.core, self.layout.key, now)

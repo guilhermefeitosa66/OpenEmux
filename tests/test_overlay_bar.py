@@ -738,7 +738,7 @@ class ScreenLayoutBarTests(unittest.TestCase):
         ])
         azahar = overlay_bar.screen_layouts_override("azahar_libretro.so", "N3DS")["openemux_screen_layouts"]
         self.assertIn("|citra_layout_option=large_screen;citra_swap_screen=Bottom", azahar)
-        self.assertTrue(azahar.startswith('"citra_layout_option=default|'))
+        self.assertTrue(azahar.startswith('"citra_layout_option=default;citra_swap_screen=Top|'))
 
     def test_no_list_for_a_core_without_a_layout(self):
         self.assertEqual(overlay_bar.screen_layouts_override("mgba_libretro.so", "GBA"), {})

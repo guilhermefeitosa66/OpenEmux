@@ -827,6 +827,7 @@ class KeepingTheScreenLayoutTests(unittest.TestCase):
             self.store.get_for_rom(self.ROM, "N3DS", "azahar_libretro.so"), {"citra_layout_option": "bottom_only"})
 
     def test_the_layout_it_started_on_is_not_kept(self):
+        self.store.set_for_console("NDS", DESMUME, "desmume_screens_layout", "left/right")
         launch = self._launch({"desmume_screens_layout": "left/right"})
         self._ended({"desmume_screens_layout": "left/right"})
         self.assertFalse(launch.keep_screen_layout(self.store))
@@ -839,6 +840,26 @@ class KeepingTheScreenLayoutTests(unittest.TestCase):
         self._ended({"desmume_pointer_type": "touch", "desmume_screens_layout": "top/bottom"})
         self.assertFalse(launch.keep_screen_layout(self.store))
         self.assertEqual(self.store.game_values(self.ROM), {})
+
+    def test_back_to_the_launchs_layout_after_the_pause_menu_chose_another(self):
+        # Review of issue 1574: the pause menu stored Side by side during
+        # play; the bar then went back to Top and bottom, where the game ends.
+        launch = self._launch({"desmume_screens_layout": "top/bottom"})
+        self.store.set_for_rom(self.ROM, "NDS", DESMUME, "desmume_screens_layout", "left/right")
+        self._ended({"desmume_screens_layout": "top/bottom"})
+        self.assertTrue(launch.keep_screen_layout(self.store))
+        self.assertEqual(self.store.get_for_rom(self.ROM, "NDS", DESMUME)["desmume_screens_layout"], "top/bottom")
+
+    def test_a_store_that_cannot_be_read_counts_as_nothing_kept(self):
+        launch = self._launch({"desmume_screens_layout": "top/bottom"})
+        self._ended({"desmume_screens_layout": "left/right"})
+        with mock.patch.object(self.store, "effective", side_effect=ValueError("bad")):
+            self.assertTrue(launch.keep_screen_layout(self.store))
+
+    def test_the_3ds_layouts_after_a_bottom_one_put_the_top_screen_back(self):
+        option = core_options.screen_layout_option("azahar_libretro.so", "N3DS")
+        for name in ("top_bottom", "side_by_side"):
+            self.assertEqual(core_options.layout_writes(option, name)["citra_swap_screen"], "Top")
 
     def test_a_layout_the_bar_does_not_offer_is_left_alone(self):
         launch = self._launch({"desmume_screens_layout": "top/bottom"})
