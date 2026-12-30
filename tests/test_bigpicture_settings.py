@@ -912,7 +912,8 @@ class TheConsoleSection(SettingsCase):
         self.assertEqual(row.subtitle_label.get_label(), self.said("settings.cores.none"))
 
     def test_the_ds_screen_layout_is_a_choice_shared_with_the_desktop(self):
-        # Issue 1306: the same stored value on both surfaces.
+        # Issue 1306: the same stored value on both surfaces; six layouts
+        # since issue 1574.
         self.config.set_console_core_override("NDS", "desmume_libretro.so")
         self.config.core_options.set_for_console(
             "NDS", "desmume_libretro.so", "desmume_screens_layout", "left/right")
@@ -923,7 +924,8 @@ class TheConsoleSection(SettingsCase):
         self.assertEqual(row.value_label.get_label(), self.said("core_options.ds_layout.side_by_side"))
         row.emit("clicked")
         self.pump()
-        self.assertEqual(self.chooser_ids(), ["top/bottom", "left/right", "top only", "bottom only"])
+        self.assertEqual(self.chooser_ids(), [
+            "top/bottom", "left/right", "top only", "bottom only", "hybrid/top", "hybrid/bottom"])
         self.assertEqual(self.shell._chooser.current, "left/right")
         self.pick("bottom only")
         self.assertEqual(

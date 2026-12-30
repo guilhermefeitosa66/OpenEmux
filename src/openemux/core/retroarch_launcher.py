@@ -499,13 +499,16 @@ class RetroArchLauncher:
             "libretro_log_level": '"1"',
         }
 
-    def _layout_overlay(self, console, core_filename, overlay_dir, reserve=False):
+    def _layout_overlay(self, console, core_filename, overlay_dir, version=None):
         """The DS and 3DS bar, with "Screen layout", or ``None`` (issue 1574).
 
-        Only on our RetroArch (``reserve``), whose ``screen_layout_next``
-        hotkey the button sends, and only for a core with a screen layout.
+        Only on our RetroArch from the build that has the
+        ``screen_layout_next`` hotkey the button sends (``version``, as
+        ``retroarch_build.version_of`` gives it), and only for a core with a
+        screen layout.
         """
-        if not reserve or core_options.screen_layout_option(core_filename, console) is None:
+        if (not retroarch_build.has_screen_layout_hotkey(version)
+                or core_options.screen_layout_option(core_filename, console) is None):
             return None
         return overlay_bar.dual_cfg(overlay_dir, translucent=self._translucent_bar())
 
@@ -1800,7 +1803,10 @@ class RetroArchLauncher:
             # which the margin pass breaks.
             keep_strip=overlay_bar.keeps_strip(system_id) and not reserve,
         )
-        layout_cfg = self._layout_overlay(system_id, core_filename, overlay_dir, reserve=reserve)
+        layout_cfg = self._layout_overlay(
+            system_id, core_filename, overlay_dir,
+            version=retroarch_build.version_of(launch_prefix, env=host_env(os.environ)),
+        )
         overlay_cfg = self._bezel_overlay(
             system_id, overlay_dir, shader_dir, reserve=reserve, source=layout_cfg
         ) or layout_cfg

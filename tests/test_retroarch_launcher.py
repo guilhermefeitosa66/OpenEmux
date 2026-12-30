@@ -1607,12 +1607,17 @@ class ViewportReserveLaunchTests(unittest.TestCase):
         # Issue 1574: only our build has the hotkey the button sends.
         cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / f"core{CORE_SUFFIX}")
         launcher = RetroArchLauncher(self.base, cfg)
+        ours = "1.22.2-openemux.3"
         self.assertIsNone(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base))
-        self.assertIsNone(launcher._layout_overlay("GBA", "mgba_libretro.so", self.base, reserve=True))
-        self.assertEqual(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base, reserve=True),
+        self.assertIsNone(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base, version="1.22.2"))
+        # Our build before the hotkey: the button would do nothing.
+        self.assertIsNone(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base,
+                                                   version="1.22.2-openemux.2"))
+        self.assertIsNone(launcher._layout_overlay("GBA", "mgba_libretro.so", self.base, version=ours))
+        self.assertEqual(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base, version=ours),
                          self.base / "openemux-bar-dual.cfg")
         cfg.get_ui_settings = lambda: {"translucent_game_bar": True}
-        self.assertEqual(launcher._layout_overlay("N3DS", "azahar_libretro.so", self.base, reserve=True),
+        self.assertEqual(launcher._layout_overlay("N3DS", "azahar_libretro.so", self.base, version=ours),
                          self.base / "openemux-bar-dual-translucent.cfg")
 
     def test_a_ds_launch_lists_its_screen_layouts(self):
@@ -1634,6 +1639,8 @@ class ViewportReserveLaunchTests(unittest.TestCase):
         for bezel_cfg, expected in ((None, "layout.cfg"), ("bezel.cfg", "bezel.cfg")):
             with self.subTest(bezel=bezel_cfg), \
                     patch.object(RetroArchLauncher, "_reserves_viewport", return_value=True), \
+                    patch.object(retroarch_launcher.retroarch_build, "version_of",
+                                 return_value="1.22.2-openemux.3"), \
                     patch.object(RetroArchLauncher, "_layout_overlay", return_value="layout.cfg") as layout, \
                     patch.object(RetroArchLauncher, "_bezel_overlay", return_value=bezel_cfg) as bezel, \
                     patch.object(RetroArchLauncher, "_write_runtime_override",
@@ -1644,6 +1651,7 @@ class ViewportReserveLaunchTests(unittest.TestCase):
                 _close_log(proc)
                 self.assertIsNone(error)
                 self.assertEqual(layout.call_args.args[:2], ("NDS", core.name))
+                self.assertEqual(layout.call_args.kwargs["version"], "1.22.2-openemux.3")
                 self.assertEqual(bezel.call_args.kwargs["source"], "layout.cfg")
                 self.assertEqual(override.call_args.kwargs["overlay_cfg"], expected)
 

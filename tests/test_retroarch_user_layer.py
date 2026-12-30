@@ -156,12 +156,12 @@ class AChoiceMadeInOpenEmuxTests(_Tmp):
         options = CoreOptionsStore(self.base / "core_options.config")
         calls = []
         options.on_choice = lambda keys, **kw: calls.append((keys, kw))
-        options.set_for_console("NDS", desmume, "desmume_screens_layout", "left/right")
-        options.set_for_rom(ROM, "NDS", desmume, "desmume_screens_layout", "top/bottom")
-        self.assertEqual(calls[0], ({"desmume_screens_layout"}, {"console": "NDS", "rom_path": None}))
+        options.set_for_console("NDS", desmume, "desmume_internal_resolution", "512x384")
+        options.set_for_rom(ROM, "NDS", desmume, "desmume_internal_resolution", "256x192")
+        self.assertEqual(calls[0], ({"desmume_internal_resolution"}, {"console": "NDS", "rom_path": None}))
         self.assertEqual(calls[1][1], {"console": "NDS", "rom_path": ROM})
         options.on_choice = None
-        options.set_for_console("NDS", desmume, "desmume_screens_layout", "top/bottom")
+        options.set_for_console("NDS", desmume, "desmume_internal_resolution", "256x192")
         self.assertEqual(len(calls), 2)
 
     def test_an_option_with_several_keys_drops_them_all(self):
@@ -457,19 +457,32 @@ class TheCoreOptionsLayerTests(unittest.TestCase):
         Path(path).write_text(core_options.render_options_file(values), encoding="utf-8")
 
     def test_a_change_to_an_openemux_choice_is_the_games_and_wins(self):
-        self.cfg.core_options.set_for_console("NDS", self.DESMUME, "desmume_screens_layout", "left/right")
+        self.cfg.core_options.set_for_console("NDS", self.DESMUME, "desmume_internal_resolution", "512x384")
         path, launch = self._launch("20261230000001")
-        self._ended(path, desmume_screens_layout="top/bottom")
+        self._ended(path, desmume_internal_resolution="1024x768")
         launch.write_back()
         self.assertTrue(launch.keep_user_changes(self.cfg.retroarch_user))
         self.assertEqual(
-            self.cfg.retroarch_user.get(ROM, layer.CORE_OPTIONS), {"desmume_screens_layout": "top/bottom"})
+            self.cfg.retroarch_user.get(ROM, layer.CORE_OPTIONS), {"desmume_internal_resolution": "1024x768"})
         second, launch = self._launch("20261230000002")
-        self.assertEqual(core_options.read_options_file(second)["desmume_screens_layout"], "top/bottom")
+        self.assertEqual(core_options.read_options_file(second)["desmume_internal_resolution"], "1024x768")
         # Put back to OpenEmux's: the layer is empty again.
-        self._ended(second, desmume_screens_layout="left/right")
+        self._ended(second, desmume_internal_resolution="512x384")
         self.assertTrue(launch.keep_user_changes(self.cfg.retroarch_user))
         self.assertFalse(self.cfg.retroarch_user.has_changes(ROM))
+
+    def test_the_screen_layout_the_game_ended_on_is_the_games_setting_not_the_layer(self):
+        # Issue 1574: a layout changed while playing (the bar, a key) is kept
+        # as the game's own Graphics setting, so it never lands in the layer.
+        path, launch = self._launch("20261230000001")
+        self._ended(path, desmume_screens_layout="top only")
+        # The order the end of a game runs them in (runtime_manager).
+        launch.keep_screen_layout(self.cfg.core_options)
+        launch.write_back()
+        launch.keep_user_changes(self.cfg.retroarch_user)
+        self.assertFalse(self.cfg.retroarch_user.has_changes(ROM))
+        self.assertEqual(
+            self.cfg.core_options.get_for_rom(ROM, "NDS", self.DESMUME)["desmume_screens_layout"], "top only")
 
     def test_a_layer_alone_still_writes_the_file(self):
         self.cfg.retroarch_user.merge(ROM, "NDS", layer.CORE_OPTIONS, {"desmume_cpu_mode": "jit"})

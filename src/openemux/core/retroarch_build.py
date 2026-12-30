@@ -114,3 +114,14 @@ def version_of(prefix, run=_run, env=None):
 def is_openemux_build(version):
     """Whether ``version`` (from :func:`version_of`) is one of our builds."""
     return bool(version and OPENEMUX_VERSION.fullmatch(version))
+
+
+#: The first of our builds with the ``screen_layout_next`` hotkey (issue 1574).
+SCREEN_LAYOUT_REVISION = 3
+
+
+def has_screen_layout_hotkey(version):
+    """Whether ``version`` is one of our builds with ``screen_layout_next``."""
+    if not is_openemux_build(version):
+        return False
+    return int(version.rsplit(".", 1)[1]) >= SCREEN_LAYOUT_REVISION
