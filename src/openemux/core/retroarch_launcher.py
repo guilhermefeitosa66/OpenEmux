@@ -7,7 +7,7 @@ from pathlib import Path
 import logging
 
 from openemux.core import bezels, cheats, core_options, gc_ipl, hw_driver, overlay_bar, retroachievements, retroarch_build
-from openemux.core import port_remap, retroarch_user_layer, rom_patches, save_states, system_packs, wii_controllers
+from openemux.core import port_remap, retroarch_user_layer, rom_patches, system_packs, wii_controllers
 from openemux.core.appimage_env import host_env
 from openemux.core.arcade import is_arcade
 from openemux.core.audio_driver import resolve_audio_driver
@@ -196,20 +196,6 @@ class RetroArchLauncher:
         #: Set while the window is in Big Picture (issue 914): a game opened
         #: from the couch fills the screen whatever the desktop setting says.
         self.force_fullscreen = False
-        #: The window mode of the next launch, over both of those, or
-        #: ``None``: a relaunch after RetroArch's fullscreen toggle comes back
-        #: in the mode the player toggled to (issue 1530). Set and cleared
-        #: around that one launch by the game session.
-        self.next_fullscreen = None
-        #: The next launch loads the automatic state the one before saved on
-        #: exit: it is a relaunch carrying the game across (issue 1530). Set
-        #: and cleared around that one launch, like ``next_fullscreen``.
-        self.next_auto_load = False
-        #: What the last launch does with the automatic state, or ``None``:
-        #: ``{"states_dir", "rom_path", "held"}`` when it saves one on exit
-        #: (``_auto_state_carry``). Handed to the process as
-        #: ``_openemux_auto_state``.
-        self.last_auto_state = None
         #: The user's ``retroarch.cfg`` as last read, with the file's stamp:
         #: the override note re-reads it only when the file changed (issue 904).
         self._user_cfg_cache = None
@@ -461,8 +447,6 @@ class RetroArchLauncher:
 
     def _start_fullscreen(self):
         """Whether games open filling the screen rather than windowed (#505)."""
-        if self.next_fullscreen is not None:
-            return bool(self.next_fullscreen)
         return self.force_fullscreen or self._ui_flag("start_games_fullscreen")
 
     def _launch_mode_overrides(self):
@@ -473,16 +457,8 @@ class RetroArchLauncher:
         bar's overrides keep ``video_windowed_fullscreen`` on, since exclusive
         fullscreen loses its clicks -- and the fullscreen hotkey still toggles
         it in-game.
-
-        The fullscreen size is the screen's own (0 x 0): it is what windowed
-        fullscreen fills anyway, and with it RetroArch logs the build as
-        "fullscreen", which is how a toggle is told from a resize (issue 1530).
         """
-        return {
-            "video_fullscreen": '"true"' if self._start_fullscreen() else '"false"',
-            "video_fullscreen_x": '"0"',
-            "video_fullscreen_y": '"0"',
-        }
+        return {"video_fullscreen": '"true"' if self._start_fullscreen() else '"false"'}
 
     def _rewind_overrides(self, console):
         """Turn rewind on, so the rewind hotkey (W by default) does something.
@@ -584,7 +560,6 @@ class RetroArchLauncher:
         runtime_dir = self.config_manager.get_runtime_dir()
         runtime_dir.mkdir(parents=True, exist_ok=True)
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-        self.last_auto_state = None
 
         # Save states live in OpenEmux's own per-console tree (issue #73), so
         # the app can list and manage them.
@@ -619,15 +594,8 @@ class RetroArchLauncher:
         auto_resume = bool(
             getattr(self.config_manager, "get_auto_resume", lambda: False)()
         )
-        carry, carry_load = self._auto_state_carry(
-            console, core_filename, states_dir, rom_path, auto_resume,
-            netplay=netplay, entry=entry, bench=bench,
-        )
         overrides.update(
-            self._savestate_overrides(
-                states_dir, state_slot, auto_resume=auto_resume, resume=resume,
-                carry=carry, carry_load=carry_load,
-            )
+            self._savestate_overrides(states_dir, state_slot, auto_resume=auto_resume, resume=resume)
         )
         if patch_save_dir is not None:
             overrides.update(self._patch_save_overrides(patch_save_dir))
@@ -1321,7 +1289,7 @@ class RetroArchLauncher:
         return getter() if callable(getter) else VIDEO_DRIVER_AUTO
 
     @staticmethod
-    def _savestate_overrides(states_dir, state_slot, auto_resume=False, resume=True, carry=False, carry_load=False):
+    def _savestate_overrides(states_dir, state_slot, auto_resume=False, resume=True):
         """Park the states in OpenEmux's own tree, on the asked-for slot.
 
         Thumbnails give the state manager something to show. The slot is the
@@ -1334,70 +1302,16 @@ class RetroArchLauncher:
         910): RetroArch saves a ``.state.auto`` on exit and loads it on the
         next start. ``resume=False`` is "Start fresh": the state is still
         saved on exit, but not loaded now.
-
-        ``carry`` saves that state on exit whatever the setting says: it is
-        how the game is carried across a relaunch (issue 1530), since the
-        RetroArch we ship has no command that saves into a named slot.
-        ``carry_load`` is the relaunch itself, which loads it back.
         """
         overrides = {
             "savestate_directory": f'"{cfg_path(states_dir)}"',
             "savestate_thumbnail_enable": '"true"',
             "state_slot": f'"{int(state_slot or 0)}"',
         }
-        if auto_resume or carry or carry_load:
+        if auto_resume:
             overrides["savestate_auto_save"] = '"true"'
-            load = carry_load or (auto_resume and resume)
-            overrides["savestate_auto_load"] = '"true"' if load else '"false"'
+            overrides["savestate_auto_load"] = '"true"' if resume else '"false"'
         return overrides
-
-    def _auto_state_carry(self, console, core_filename, states_dir, rom_path, auto_resume, netplay=None, entry=None, bench=None):
-        """Whether this launch saves an automatic state to carry the game across.
-
-        ``(carry, carry_load)``. A relaunch is how a running game takes in
-        what only a new process reads: a remap, a Graphics setting, the
-        window mode after RetroArch's fullscreen toggle rebuilt a 3D core's
-        context (issue 1530). Its state goes across as the automatic state
-        RetroArch saves on exit and loads on start -- the one way into a known
-        file that RetroArch 1.22.2 has, ours included (``SAVE_STATE_SLOT``
-        came after it) -- so a launch that may need that turns the save on:
-        every one of a core with Graphics settings, which are the ones
-        relaunched for them. ``next_auto_load`` is the relaunch, which loads
-        it back: the launch before it's ``last_auto_state``, whose hold it
-        takes over. Those cores all save states; a launch of any other core,
-        "Resume" on or not, is carried by a scratch slot.
-
-        Never a session, a starting point or a test run, which are never
-        relaunched. With the setting off, the user's own automatic state is
-        set aside for the session (``save_states.hold_auto_state``) and the
-        end of the game puts it back; if it cannot be, nothing is saved over
-        it. ``last_auto_state`` says what the launch did, for the process.
-        """
-        previous = self.next_auto_load
-        carry_load = bool(previous)
-        if rom_path and not carry_load:
-            # A hold the app was killed in the middle of (issue 1530).
-            save_states.recover_held_auto_state(states_dir, rom_path)
-        if netplay is not None or entry is not None or bench is not None or not rom_path:
-            return False, False
-        carry = carry_load or bool(
-            core_filename and core_options.graphics_options(core_filename, console)
-        )
-        if not carry:
-            return False, False
-        if isinstance(previous, dict):
-            # The session's hold goes on, whatever the setting says now.
-            held = bool(previous.get("held"))
-        else:
-            held = not auto_resume
-        if held and not carry_load and not save_states.hold_auto_state(states_dir, rom_path):
-            return False, False
-        self.last_auto_state = {
-            "states_dir": str(states_dir),
-            "rom_path": rom_path,
-            "held": held,
-        }
-        return True, carry_load
 
     @staticmethod
     def _patch_save_overrides(save_dir):
@@ -1754,8 +1668,6 @@ class RetroArchLauncher:
 
         ``entry`` (an :class:`EntryLaunch`) starts the game in a save state,
         loaded by RetroArch before the first frame (issue 1215)."""
-        # This launch's alone, even one that fails before writing it (issue 1530).
-        self.last_auto_state = None
         system_id = resolve_system_id(console)
         launch_prefix, prefix_error = self._launch_prefix(force_extract=force_extract)
         if prefix_error:
@@ -1997,10 +1909,7 @@ class RetroArchLauncher:
             # The options file RetroArch saves to, so the end of the game can
             # keep what the user changed in it (issue 1434).
             proc._openemux_core_options = self.last_core_options
-            # Whether a quit saves the game to carry it across a relaunch, and
-            # whose automatic state is set aside meanwhile (issue 1530).
-            proc._openemux_auto_state = self.last_auto_state
-            # ...and the copy of retroarch.cfg it saves into (issue 1567).
+            # The copy of retroarch.cfg the end of the game saves into (issue 1567).
             proc._openemux_config_capture = config_capture
             logger.info(
                 "retroarch launch started: console=%s core=%s rom=%s log=%s cmd_file=%s",

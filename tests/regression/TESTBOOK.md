@@ -21387,6 +21387,28 @@ the date.
 - **Check:** `tests/test_metadata_ui.py` (`DetailsPageTests`, `DialogTests`).
 - **Restore:** Clear the region and save.
 
+### RT-3082 — A relaunch keeps the player's own automatic state with "Resume" off
+- **Retired:** 2026-12-30 (issue 1530).
+- **Reason:** OpenEmux no longer relaunches a game on the fullscreen toggle (maintainer's
+  review of issue 1530): with OpenEmux's RetroArch the toggle resizes the window in place, see
+  RT-3050. The id was also given, the same day, to RT-3082 "Every action in the selection bar
+  has an icon beside its label" and RT-3082 "A setting changed in RetroArch's menu is kept for
+  that game (desktop)"; this entry only records that this one is gone.
+- **Area:** Graphics, Save states
+- **Mode:** MANUAL
+- **Preconditions:** "Resume where I left off" off; a Wii or GameCube game of your own with its own
+  "Resolution" (3x or more) and an automatic state from earlier (it shows in the game's states as
+  the automatic one, from a time "Resume" was on); hardcore off.
+- **Steps:**
+  1. Note the date of the game's automatic state in its states list.
+  2. Start the game; play a little; press F twice (fullscreen and back).
+  3. Quit the game; open its states list again.
+- **Expected:** 2: each toggle restarts the game where it was, at the chosen resolution. 3: the
+  automatic state is still there with the date noted in step 1: the one the restarts used is gone,
+  and nothing named `.held` is left in `~/.openemux/states/<console>/` or its core folder.
+- **Check (as it was):** `.venv/bin/python scripts/run_tests.py tests.test_save_states tests.test_retroarch_launcher`
+  (`HoldingTheAutomaticStateTests`, `AutoStateCarryTests`).
+
 ## Android — Pause sheet on a phone in portrait
 
 On a phone held upright, the Android app's in-game menu (`game/PauseSheet.kt` in the
@@ -34251,43 +34273,32 @@ Android is issue 1529's other part.
 - **Check:** `.venv/bin/python scripts/run_tests.py tests.test_retroarch_launcher tests.test_core_options`
   (`GraphicsLaunchTests`, `OwningAKeyTests`).
 
-### RT-3050 — Fullscreen and back keeps the game's graphics settings
+### RT-3050 — Fullscreen and back keeps the game running and its graphics settings
 - **Area:** Graphics, Launching
 - **Mode:** MANUAL
-- **Preconditions:** a Wii or GameCube game of your own on Dolphin with its own "Resolution" (3x or more),
-  started windowed; RetroAchievements hardcore off.
+- **Preconditions:** OpenEmux's own RetroArch (Settings > System names "RetroArch 1.22.2 with
+  OpenEmux patches", version `1.22.2-openemux.2` or later); a Wii or GameCube game of your own on
+  Dolphin with its own "Resolution" (3x or more), started windowed; also a PS2, PSP or N64 game with
+  its own Graphics settings.
 - **Steps:**
-  1. In the game, press F (or the in-game bar's fullscreen button, or Select + L1).
+  1. In the game, press F (then the in-game bar's fullscreen button, then Select + L1).
   2. Press F again to go back to the window.
-  3. Repeat 1 and 2 twice more, then do the same once from a game started with "Start games in
+  3. Repeat 1 and 2 several times, then once more from a game started with "Start games in
      fullscreen" on.
-  4. Do the same with a game of that console left on the console's default ("Console default"
-     with no change).
-- **Expected:** 1: a toast says "Restarting the game to keep its graphics settings…", the game
-  closes while RetroArch saves it (a few seconds for a Wii game) and comes back fullscreen at the
-  same moment and at the chosen resolution, not the console's native one. 2: the same, back in the
-  window. 3: every toggle keeps the resolution, filters and widescreen; the app log has no "no
-  state to carry the game across" line, and the game's RetroArch log no `Unrecognized command`.
-  4: the toggle is RetroArch's own, instant, with no restart.
-- **Check:** `make devbox-tests CMD=tests.test_game_session` (`AFullscreenToggleTests`,
-  `CarryingTheGameByItsAutomaticStateTests`) and
-  `.venv/bin/python scripts/run_tests.py tests.test_video_mode tests.test_runtime_manager`.
-
-### RT-3082 — A relaunch keeps the player's own automatic state with "Resume" off
-- **Area:** Graphics, Save states
-- **Mode:** MANUAL
-- **Preconditions:** "Resume where I left off" off; a Wii or GameCube game of your own with its own
-  "Resolution" (3x or more) and an automatic state from earlier (it shows in the game's states as
-  the automatic one, from a time "Resume" was on); hardcore off.
-- **Steps:**
-  1. Note the date of the game's automatic state in its states list.
-  2. Start the game; play a little; press F twice (fullscreen and back).
-  3. Quit the game; open its states list again.
-- **Expected:** 2: each toggle restarts the game where it was, at the chosen resolution. 3: the
-  automatic state is still there with the date noted in step 1: the one the restarts used is gone,
-  and nothing named `.held` is left in `~/.openemux/states/<console>/` or its core folder.
-- **Check:** `.venv/bin/python scripts/run_tests.py tests.test_save_states tests.test_retroarch_launcher`
-  (`HoldingTheAutomaticStateTests`, `AutoStateCarryTests`).
+  4. Do the same with the other console's game.
+  5. With a RetroArch that is not OpenEmux's (`runtime.retroarch.binary` pointed at a system
+     RetroArch), do step 1 once.
+- **Expected:** 1: the window goes fullscreen at once. The game never closes or restarts, nothing
+  is toasted, and the picture keeps the chosen resolution, filters and widescreen. The game's
+  RetroArch log says `[Video] Fullscreen toggled in place (fullscreen)` (then `(windowed)`)
+  for each toggle, and no `context_reset`/new context follows it.
+  2-4: the same each time, both ways. 5: the window goes fullscreen and the game keeps running, but
+  the core may come back on its own defaults (Dolphin at native resolution). That is the documented
+  limitation of a RetroArch without OpenEmux's patches: nothing is relaunched for it.
+- **Check:** human only; the patch is the fork's (`openemux-retroarch`, `CHANGES-openemux.md`
+  item 5). `.venv/bin/python scripts/run_tests.py tests.test_vendor_manifest`
+  (`OurBuildKeepsTheGameOnTheToggleTests`) checks that every platform and the Flatpak pin
+  `-openemux.2` or later.
 
 ## Android — Graphics settings for the 3D consoles (issue 1531)
 

@@ -14,9 +14,7 @@ from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.hw_driver import HwDriverMemory
 from openemux.core.retroarch_command import StdinCommandClient
 from openemux.core.runtime_manager import (
-    AUTO_SAVE_QUIT_GRACE_SECONDS,
     HOT_APPLY_STATE_SLOT,
-    QUIT_GRACE_SECONDS,
     STARTUP_FAILURE_SECONDS,
     RuntimeManager,
 )
@@ -385,9 +383,9 @@ class StopActiveTests(unittest.TestCase):
             started = threading.Event()
             original = manager._escalate_stop
 
-            def _watched(proc, *args):
+            def _watched(proc):
                 started.set()
-                return original(proc, *args)
+                return original(proc)
 
             manager._escalate_stop = _watched
             success, error = manager.stop_active()
@@ -877,7 +875,7 @@ class CrashTests(unittest.TestCase):
             manager, proc = self._running(tmp_dir, clock)
             if stop:
                 # The escalation itself is covered above; only the mark matters here.
-                manager._escalate_stop = lambda _proc, *_grace: True
+                manager._escalate_stop = lambda _proc: True
                 manager.stop_active()
             clock.advance(30.0)
             proc.exit_code = exit_code
@@ -1294,137 +1292,6 @@ class ARelaunchThatCannotStartTests(unittest.TestCase):
 
             with self.assertLogs("openemux.core.runtime_manager", level="WARNING"):
                 self.assertFalse(manager._retry_unpacked(log_path))
-
-
-class AutoStateCarryTests(unittest.TestCase):
-    """Issue 1530: a game is carried across a relaunch by the automatic state
-    its stop saves, on a RetroArch with no SAVE_STATE_SLOT (1.22.2)."""
-
-    ROM = "/roms/WII/Game.iso"
-
-    def _running(self, tmp_dir, held=True):
-        manager, config = _manager(tmp_dir)
-        process = _FakeProcess()
-        states = config.get_console_states_dir("WII")
-        states.mkdir(parents=True)
-        process._openemux_auto_state = {"states_dir": str(states), "rom_path": self.ROM, "held": held}
-        manager.active_process = process
-        manager.active_rom = {"path": self.ROM, "console": "WII"}
-        manager._command_client_cache = _FakeClient()
-        return manager, process, states
-
-    def test_the_marker_is_the_state_newer_than_what_is_on_disk_now(self):
-        with TemporaryDirectory() as tmp_dir:
-            manager, _process, states = self._running(tmp_dir)
-            self.assertTrue(manager.carries_by_auto_state())
-            auto = states / "Game.state.auto"
-            auto.write_bytes(b"earlier session")
-            os.utime(auto, ns=(1_000_000_000, 1_000_000_000))
-            marker = manager.auto_state_snapshot()
-            self.assertTrue(marker["auto"])
-            self.assertEqual(marker["baseline_mtime"], 1_000_000_000)
-            self.assertFalse(manager.auto_snapshot_ready(marker))
-            # The stop wrote it.
-            os.utime(auto, ns=(2_000_000_000, 2_000_000_000))
-            self.assertTrue(manager.auto_snapshot_ready(marker))
-
-    def test_with_none_before_any_state_written_is_the_one(self):
-        with TemporaryDirectory() as tmp_dir:
-            manager, _process, states = self._running(tmp_dir)
-            marker = manager.auto_state_snapshot()
-            self.assertIsNone(marker["baseline_mtime"])
-            self.assertFalse(manager.auto_snapshot_ready(marker))
-            (states / "Game.state.auto").write_bytes(b"session")
-            self.assertTrue(manager.auto_snapshot_ready(marker))
-            self.assertFalse(manager.auto_snapshot_ready(None))
-
-    def test_a_state_that_cannot_be_read_counts_as_none(self):
-        self.assertIsNone(RuntimeManager._mtime(None))
-        missing = mock.Mock()
-        missing.stat.side_effect = OSError("gone")
-        self.assertIsNone(RuntimeManager._mtime(missing))
-
-    def test_no_marker_without_a_game_or_without_the_save_on_exit(self):
-        with TemporaryDirectory() as tmp_dir:
-            manager, _config = _manager(tmp_dir)
-            self.assertFalse(manager.carries_by_auto_state())
-            self.assertIsNone(manager.auto_state_snapshot())
-            manager.active_process = _FakeProcess()
-            self.assertFalse(manager.carries_by_auto_state())
-            self.assertIsNone(manager.auto_state_snapshot())
-
-    def test_quit_waits_longer_for_a_game_that_saves_on_exit(self):
-        with TemporaryDirectory() as tmp_dir:
-            manager, process, _states = self._running(tmp_dir)
-            self.assertEqual(manager._quit_grace(process), AUTO_SAVE_QUIT_GRACE_SECONDS)
-            self.assertEqual(manager._quit_grace(_FakeProcess()), QUIT_GRACE_SECONDS)
-            waits = []
-            with mock.patch.object(manager, "_wait_for_exit", side_effect=lambda proc, timeout: waits.append(timeout) or True):
-                manager.stop_active(block=True)
-            self.assertEqual(waits, [AUTO_SAVE_QUIT_GRACE_SECONDS])
-
-    def test_the_result_says_whose_state_is_held_and_release_puts_it_back(self):
-        with TemporaryDirectory() as tmp_dir:
-            manager, process, states = self._running(tmp_dir)
-            (states / "Game.state.auto.held").write_bytes(b"mine")
-            (states / "Game.state.auto").write_bytes(b"session")
-            process.exit_code = 0
-            manager._launched_at = 0
-            result = manager.poll_active()
-            self.assertEqual(result["auto_state"], process._openemux_auto_state)
-            self.assertTrue(manager.release_auto_state(result["auto_state"]))
-            self.assertEqual((states / "Game.state.auto").read_bytes(), b"mine")
-            self.assertFalse(manager.release_auto_state(None))
-            self.assertFalse(manager.release_auto_state({"held": False}))
-
-    def test_a_launch_that_never_started_puts_the_users_state_back(self):
-        with TemporaryDirectory() as tmp_dir:
-            manager, config = _manager(tmp_dir)
-            states = config.get_console_states_dir("WII")
-            states.mkdir(parents=True)
-            (states / "Game.state.auto.held").write_bytes(b"mine")
-            launcher = manager.retroarch_launcher
-
-            def _fails(*_args, **_kwargs):
-                launcher.last_auto_state = {"states_dir": str(states), "rom_path": self.ROM, "held": True}
-                return None, "RetroArch was not found."
-
-            launcher.launch_process = _fails
-            self.assertEqual(manager.launch(self.ROM, "WII"), (False, "RetroArch was not found."))
-            self.assertEqual((states / "Game.state.auto").read_bytes(), b"mine")
-
-            # A relaunch that fails leaves it to the end of its session.
-            launcher.last_auto_state = None
-            (states / "Game.state.auto").rename(states / "Game.state.auto.held")
-            launcher.next_auto_load = True
-            manager.launch(self.ROM, "WII")
-            self.assertTrue((states / "Game.state.auto.held").exists())
-
-
-class AnUnpackedRetryOfARelaunchTests(unittest.TestCase):
-    def test_the_retry_loads_the_carried_state_too(self):
-        # Issue 1530: the relaunch's flag is gone by the time the poll retries.
-        with TemporaryDirectory() as tmp_dir:
-            log_path = Path(tmp_dir) / "launch.log"
-            log_path.write_text("dlopen(): error loading libfuse.so.2\n", encoding="utf-8")
-            manager, _config = _manager(tmp_dir)
-            launcher = manager.retroarch_launcher
-            launcher.launches_an_appimage = lambda: True
-            carried = {"held": True}
-            seen = []
-
-            def _launch(*_args, **_kwargs):
-                seen.append(launcher.next_auto_load)
-                return _FakeProcess(), None
-
-            launcher.launch_process = _launch
-            launcher.next_auto_load = carried
-            self.assertEqual(manager.launch("/roms/WII/Game.iso", "WII"), (True, None))
-            launcher.next_auto_load = False
-            manager.active_process = None
-            self.assertTrue(manager._retry_unpacked(log_path))
-        self.assertEqual(seen, [carried, carried])
-        self.assertFalse(launcher.next_auto_load)
 
 
 class _DreamcastConfig(_DummyConfig):

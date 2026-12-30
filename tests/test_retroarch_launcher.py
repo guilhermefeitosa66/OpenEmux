@@ -740,23 +740,13 @@ class RetroArchLauncherTests(unittest.TestCase):
             # Big Picture (issue 914) forces it on over a windowed setting.
             launcher.force_fullscreen = True
             self.assertTrue(launcher._start_fullscreen())
-            # A relaunch after the fullscreen toggle (issue 1530) wins over both.
-            launcher.next_fullscreen = False
-            self.assertFalse(launcher._start_fullscreen())
             launcher.force_fullscreen = False
-            launcher.next_fullscreen = True
-            self.assertTrue(launcher._start_fullscreen())
-            launcher.next_fullscreen = None
             windowed = Path(launcher._write_runtime_override("GBA")).read_text(encoding="utf-8").splitlines()
             cfg.get_ui_settings = lambda: {"start_games_fullscreen": True}
             self.assertTrue(launcher._start_fullscreen())
             full = Path(launcher._write_runtime_override("GBA")).read_text(encoding="utf-8").splitlines()
         self.assertIn('video_fullscreen = "false"', windowed)
         self.assertIn('video_fullscreen = "true"', full)
-        # The screen's own size, so RetroArch logs a toggle as "fullscreen" (issue 1530).
-        for lines in (windowed, full):
-            self.assertIn('video_fullscreen_x = "0"', lines)
-            self.assertIn('video_fullscreen_y = "0"', lines)
         for lines in (windowed, full):
             self.assertIn('video_windowed_fullscreen = "true"', lines)
             self.assertIn('config_save_on_exit = "false"', lines)
@@ -3082,129 +3072,6 @@ class QuickMenuCoreOptionsTests(unittest.TestCase):
         _proc, error, _cmd, _cfg = RomPatchLaunchTests()._launch(self.base, str(rom))
         self.assertIsNone(error)
         self.assertIsNone(_proc._openemux_core_options)
-
-
-class AutoStateCarryTests(unittest.TestCase):
-    """Issue 1530: a launch that may be relaunched saves its automatic state on
-    exit, since RetroArch 1.22.2 has no command that saves into a named slot."""
-
-    GRAPHICS_CORE = f"mednafen_psx_hw_libretro{CORE_SUFFIX}"
-    PLAIN_CORE = f"mgba_libretro{CORE_SUFFIX}"
-    ROM = "/g/Game (USA).cue"
-
-    def setUp(self):
-        self._tmp = TemporaryDirectory()
-        self.base = Path(self._tmp.name)
-        self.cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / self.GRAPHICS_CORE)
-        self.launcher = RetroArchLauncher(self.base, self.cfg)
-        self.states = self.base / "states" / "PS"
-
-    def tearDown(self):
-        self._tmp.cleanup()
-
-    def _lines(self, core=None, console="PS", **kwargs):
-        kwargs.setdefault("rom_path", self.ROM)
-        path = self.launcher._write_runtime_override(
-            console, core_filename=core or self.GRAPHICS_CORE, **kwargs)
-        return Path(path).read_text(encoding="utf-8").splitlines()
-
-    def test_a_core_with_graphics_settings_saves_on_exit_and_holds_the_users_state(self):
-        self.states.mkdir(parents=True)
-        mine = self.states / "Game (USA).state.auto"
-        mine.write_bytes(b"mine")
-        lines = self._lines()
-        self.assertIn('savestate_auto_save = "true"', lines)
-        self.assertIn('savestate_auto_load = "false"', lines)
-        self.assertFalse(mine.exists())
-        self.assertTrue((self.states / "Game (USA).state.auto.held").exists())
-        self.assertEqual(
-            self.launcher.last_auto_state,
-            {"states_dir": str(self.states), "rom_path": self.ROM, "held": True},
-        )
-
-    def test_the_relaunch_loads_it_back_and_holds_nothing_more(self):
-        self.states.mkdir(parents=True)
-        carried = self.states / "Game (USA).state.auto"
-        carried.write_bytes(b"carried")
-        self.launcher.next_auto_load = True
-        lines = self._lines()
-        self.assertIn('savestate_auto_save = "true"', lines)
-        self.assertIn('savestate_auto_load = "true"', lines)
-        self.assertEqual(carried.read_bytes(), b"carried")
-        self.assertTrue(self.launcher.last_auto_state["held"])
-
-    def test_with_resume_on_the_state_is_the_resume_point_and_nothing_is_held(self):
-        self.cfg.get_auto_resume = lambda: True
-        self.states.mkdir(parents=True)
-        (self.states / "Game (USA).state.auto").write_bytes(b"resume")
-        lines = self._lines()
-        self.assertIn('savestate_auto_save = "true"', lines)
-        self.assertFalse(self.launcher.last_auto_state["held"])
-        # A core with no Graphics settings saves for Resume, but is carried
-        # by a scratch slot: not every core can save states.
-        self._lines(core=self.PLAIN_CORE, console="GBA")
-        self.assertIsNone(self.launcher.last_auto_state)
-        # "Start fresh" then a relaunch still loads what the relaunch saved.
-        self.launcher.next_auto_load = True
-        self.assertIn('savestate_auto_load = "true"', self._lines(resume=False))
-        self.assertTrue((self.states / "Game (USA).state.auto").exists())
-
-    def test_a_relaunch_takes_over_its_sessions_hold_whatever_the_setting_says_now(self):
-        self.states.mkdir(parents=True)
-        held = self.states / "Game (USA).state.auto.held"
-        held.write_bytes(b"mine")
-        # "Resume" turned on mid-session: the hold is still the session's.
-        self.cfg.get_auto_resume = lambda: True
-        self.launcher.next_auto_load = {"states_dir": str(self.states), "rom_path": self.ROM, "held": True}
-        self._lines()
-        self.assertTrue(self.launcher.last_auto_state["held"])
-        # And the relaunch never settles it as a leftover.
-        self.assertTrue(held.exists())
-
-    def test_a_leftover_hold_is_settled_before_any_other_launch_of_the_game(self):
-        self.states.mkdir(parents=True)
-        (self.states / "Game (USA).state.auto.held").write_bytes(b"mine")
-        self.cfg.get_auto_resume = lambda: True
-        self._lines(core=self.PLAIN_CORE, console="PS")
-        self.assertEqual((self.states / "Game (USA).state.auto").read_bytes(), b"mine")
-        self.assertFalse((self.states / "Game (USA).state.auto.held").exists())
-
-    def test_a_launch_that_fails_early_says_nothing_of_the_last_ones_hold(self):
-        self.launcher.last_auto_state = {"held": True}
-        with patch.object(self.launcher, "_launch_prefix", return_value=(None, "no RetroArch")):
-            self.assertEqual(self.launcher.launch_process(self.ROM, "PS"), (None, "no RetroArch"))
-        self.assertIsNone(self.launcher.last_auto_state)
-
-    def test_a_core_without_graphics_settings_saves_nothing(self):
-        lines = self._lines(core=self.PLAIN_CORE, console="GBA")
-        self.assertFalse(any(line.startswith("savestate_auto_") for line in lines))
-        self.assertIsNone(self.launcher.last_auto_state)
-
-    def test_never_a_session_a_starting_point_a_test_run_or_a_launch_with_no_game(self):
-        for kwargs in ({"netplay": object()}, {"entry": object()}, {"bench": object()}, {"rom_path": None}):
-            with self.subTest(kwargs=sorted(kwargs)):
-                self.assertEqual(
-                    self.launcher._auto_state_carry(
-                        "PS", self.GRAPHICS_CORE, self.states, kwargs.pop("rom_path", self.ROM),
-                        False, **kwargs),
-                    (False, False),
-                )
-                self.assertIsNone(self.launcher.last_auto_state)
-
-    def test_a_state_that_cannot_be_held_is_never_saved_over(self):
-        with patch("openemux.core.retroarch_launcher.save_states.hold_auto_state", return_value=False):
-            lines = self._lines()
-        self.assertFalse(any(line.startswith("savestate_auto_") for line in lines))
-        self.assertIsNone(self.launcher.last_auto_state)
-
-    def test_the_game_process_carries_it(self):
-        rom = self.base / "Game.sfc"
-        rom.write_bytes(b"rom")
-        proc, error, _cmd, _cfg = RomPatchLaunchTests()._launch(self.base, str(rom))
-        self.assertIsNone(error)
-        # The SNES cores have Graphics settings too (Mode 7's resolution).
-        self.assertEqual(proc._openemux_auto_state["rom_path"], str(rom))
-        self.assertTrue(proc._openemux_auto_state["held"])
 
 
 class GraphicsLaunchTests(unittest.TestCase):

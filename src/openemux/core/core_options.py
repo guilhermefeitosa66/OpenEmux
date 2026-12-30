@@ -752,20 +752,6 @@ def option_prefix(core_filename):
     return os.path.commonprefix([option.key for option in options])
 
 
-def changes_graphics(core_filename, chosen, console):
-    """Whether ``chosen`` sets a Graphics setting away from the core's default.
-
-    Such a game is relaunched when RetroArch toggles fullscreen, since some
-    cores lose their graphics options when the toggle rebuilds their context
-    (issue 1530); a game on the core's defaults has nothing to lose.
-    """
-    for key, value in (chosen or {}).items():
-        option = option_for_key(core_filename, key, console)
-        if option is not None and option.graphics and value != option.default:
-            return True
-    return False
-
-
 def option_for_key(core_filename, key, console):
     for option in options_for_core(core_filename, console):
         if option.key == key:
