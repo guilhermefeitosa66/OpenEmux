@@ -526,6 +526,16 @@ button.controller-target.current.lit {
     background-color: alpha(@success_color, 0.9);
 }
 
+/* Game details: this game keeps settings the user changed inside RetroArch
+   (issue 1567). A pill in the warning colour, beside Discard changes. */
+.retroarch-changes-badge {
+    color: @warning_fg_color;
+    background-color: @warning_bg_color;
+    border-radius: 999px;
+    padding: 4px 12px;
+    font-weight: bold;
+}
+
 .status-badge.status-dropped {
     color: alpha(white, 0.8);
     background-color: alpha(black, 0.55);

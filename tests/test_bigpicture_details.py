@@ -1319,3 +1319,62 @@ class TheGraphicsRowTests(_DetailsCase):
                 mock.patch.object(self.shell, "confirm") as confirm:
             page._open_graphics()
         self.assertIn(page.t("context.core.none"), confirm.call_args[0][1])
+
+
+@needs_display
+class TheRetroArchChanges(_DetailsCase):
+    """The badge and Discard changes, with the pad (issue 1567)."""
+
+    def layer(self):
+        return self.win.config_manager.retroarch_user
+
+    def changed(self):
+        self.layer().merge(self.game["path"], self.game["console"], "config", {"rewind_granularity": "4"})
+
+    def test_nothing_shown_without_changes(self):
+        page = self.open()
+        self.assertFalse(page.changes_badge.get_visible())
+        self.assertFalse(page.discard_changes_button.get_visible())
+
+    def test_discard_asks_then_throws_them_away(self):
+        self.changed()
+        page = self.open()
+        self.assertTrue(page.changes_badge.get_visible())
+        page.discard_changes_button.grab_focus()
+        with mock.patch.object(self.shell, "confirm") as confirm:
+            page.discard_changes_button.emit("clicked")
+        heading, body, label, on_confirm = confirm.call_args[0]
+        self.assertEqual(heading, self.said("details.retroarch_changes.heading"))
+        self.assertEqual(label, self.said("details.retroarch_changes.confirm"))
+        with mock.patch.object(self.win, "_toast") as toast:
+            on_confirm()
+        self.assertFalse(self.layer().has_changes(self.game["path"]))
+        self.assertFalse(page.discard_changes_button.get_visible())
+        # The focus does not vanish with the button.
+        self.assertIs(self.win.get_focus(), page.play_button)
+        toast.assert_called_once_with(self.said("details.retroarch_changes.discarded"), timeout=4)
+
+    def test_the_question_is_the_shells(self):
+        self.changed()
+        page = self.open()
+        dialog = page.ask_discard_changes()
+        self.addCleanup(dialog.force_close)
+        self.assertEqual(dialog.get_default_response(), "cancel")
+
+    def test_a_layer_that_cannot_be_written_says_so(self):
+        self.changed()
+        page = self.open()
+        with mock.patch.object(self.layer(), "discard", side_effect=OSError("read-only")), \
+                mock.patch.object(self.win, "_toast") as toast, \
+                self.assertLogs("openemux.ui.bigpicture.details", level="WARNING"):
+            page._discard_changes()
+        toast.assert_called_once_with(self.said("details.retroarch_changes.failed"), timeout=5)
+
+    def test_no_store_nothing_to_show_or_discard(self):
+        page = self.open()
+        with mock.patch.object(self.win.config_manager, "retroarch_user", None):
+            page._sync_retroarch_changes()
+            self.assertFalse(page.changes_badge.get_visible())
+            with mock.patch.object(self.win, "_toast") as toast:
+                page._discard_changes()
+        toast.assert_not_called()

@@ -216,6 +216,8 @@ ACCENT_TEXT = "#B79CFF"
 ACCENT_SOFT = "#3B2A6B"
 ACCENT_ON_SOFT = "#D4C4FF"
 DANGER = "#FF8A80"
+#: A game that keeps changes made inside RetroArch (issue 1567).
+WARNING = "#F6D32D"
 STAR = "#F5C543"
 
 #: The controller focus of issue 951 (``Theme.kt``, ``FocusTones``): the
@@ -265,6 +267,7 @@ DEFAULT_PALETTE = {
     # Text on the accent (Play, Import ROMs, the A key, a primary row).
     "on_accent": "#ffffff",
     "danger": DANGER,
+    "warning": WARNING,
     "star": STAR,
     "focus_fill": FOCUS_FILL,
     "focus_accent": FOCUS_ACCENT,
@@ -475,6 +478,7 @@ def palette_for(values, base):
         "accent_on_soft": readable_on(text, accent_soft, TEXT_MIN_CONTRAST),
         "on_accent": on_accent,
         "danger": readable_on_all(DANGER, (bg, surface)),
+        "warning": readable_on_all(WARNING, (bg, surface)),
         "star": readable_on_all(STAR, (surface,), ICON_MIN_CONTRAST),
         "focus_fill": fill,
         "focus_accent": focus_accent,
@@ -1502,6 +1506,13 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 }}
 .big-picture .bp-netplay-field {{
     padding: {s('row_padding')}px {s('gap') * 2}px;
+}}
+.big-picture .bp-changes-badge {{
+    color: {p['warning']};
+    border: 2px solid {p['warning']};
+    border-radius: 999px;
+    padding: {max(2, s('gap') // 3)}px {s('gap')}px;
+    font-weight: 600;
 }}
 .big-picture .bp-netplay-notice {{
     color: {p['danger']};
