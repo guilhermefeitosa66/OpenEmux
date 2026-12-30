@@ -754,7 +754,6 @@ TRANSLATIONS = {
     "toast.running": "{name} läuft ({console})",
     "toast.relaunching": "Spiel wird neu gestartet…",
     "toast.relaunch_failed": "Das Spiel wurde nicht rechtzeitig beendet. Bitte erneut versuchen.",
-    "toast.relaunch_state_lost": "Das Spiel konnte vor dem Neustart nicht gespeichert werden, der letzte Fortschritt ist verloren.",
     "toast.input_apply.saving": "Steuerung wird auf das laufende Spiel angewendet …",
     "toast.input_apply.no_state": "Der Spielstand konnte nicht gesichert werden – Änderungen greifen beim nächsten Start.",
     "toast.launch_failed": "Das Spiel konnte nicht gestartet werden: {error}",

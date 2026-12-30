@@ -754,7 +754,6 @@ TRANSLATIONS = {
     "toast.running": "{name} en cours ({console})",
     "toast.relaunching": "Relancement du jeu…",
     "toast.relaunch_failed": "Le jeu ne s’est pas fermé à temps. Réessayez.",
-    "toast.relaunch_state_lost": "Le jeu n’a pas pu être sauvegardé avant de redémarrer : la progression la plus récente est perdue.",
     "toast.input_apply.saving": "Application des contrôles au jeu en cours…",
     "toast.input_apply.no_state": "Impossible de sauvegarder l’état du jeu — les modifications s’appliqueront au prochain démarrage.",
     "toast.launch_failed": "Impossible de démarrer le jeu : {error}",

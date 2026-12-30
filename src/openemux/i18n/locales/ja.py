@@ -754,7 +754,6 @@ TRANSLATIONS = {
     "toast.running": "{name} を実行中 ({console})",
     "toast.relaunching": "ゲームを開き直しています…",
     "toast.relaunch_failed": "ゲームが時間内に終了しませんでした。もう一度お試しください。",
-    "toast.relaunch_state_lost": "再起動の前にゲームを保存できなかったため、直近の進行状況は失われました。",
     "toast.input_apply.saving": "実行中のゲームにコントロール設定を適用しています…",
     "toast.input_apply.no_state": "ゲームの状態を保存できませんでした。変更は次回起動時に反映されます。",
     "toast.launch_failed": "ゲームを開始できませんでした: {error}",

@@ -148,125 +148,6 @@ def auto_state_path(states_dir, rom_path):
     return None
 
 
-#: Added to a held automatic state's name (see :func:`hold_auto_state`). Not
-#: a state-family name, so nothing lists, loads or renames it while held.
-HELD_SUFFIX = ".held"
-
-
-def _with_thumbnail(path):
-    """``path`` and its ``.png`` companion, the pair a state is made of."""
-    path = Path(path)
-    return [path, path.with_name(path.name + ".png")]
-
-
-def _held_auto_states(states_dir, rom_path):
-    """The automatic states set aside for ``rom_path``, wherever they are."""
-    directory = Path(states_dir)
-    if not _is_dir(directory):
-        return []
-    name = f"{rom_state_stem(rom_path)}.state.auto{HELD_SUFFIX}"
-    held = []
-    for scan_dir in _scan_dirs(directory):
-        candidate = scan_dir / name
-        try:
-            if candidate.is_file():
-                held.append(candidate)
-        except OSError:
-            continue
-    return held
-
-
-def _drop_auto_state(states_dir, rom_path):
-    """Delete ``rom_path``'s automatic state and its thumbnail, if any."""
-    current = auto_state_path(states_dir, rom_path)
-    if current is None:
-        return True
-    gone = True
-    for path in _with_thumbnail(current):
-        if path.is_file():
-            gone = _unlink(path) and gone
-    return gone
-
-
-def _mtime(path):
-    try:
-        return path.stat().st_mtime_ns
-    except OSError:
-        return None
-
-
-def recover_held_auto_state(states_dir, rom_path):
-    """Settle a hold no session will release: the app was killed mid-game.
-
-    Called before every launch of the game but a relaunch. Of the held state
-    and the automatic state there now -- the dead session's, or one a later
-    "Resume" session saved -- the newer is the game's latest progress, and
-    is the one kept as its automatic state; the older goes. Returns False
-    when something could not be removed or moved back.
-    """
-    recovered = True
-    for held in _held_auto_states(states_dir, rom_path):
-        current = auto_state_path(states_dir, rom_path)
-        held_mtime = _mtime(held)
-        current_mtime = _mtime(current) if current is not None else None
-        if current_mtime is not None and (held_mtime is None or current_mtime >= held_mtime):
-            for path in _with_thumbnail(held.with_name(held.name[: -len(HELD_SUFFIX)])):
-                path = path.with_name(path.name + HELD_SUFFIX)
-                if path.is_file():
-                    recovered = _unlink(path) and recovered
-        else:
-            recovered = release_auto_state(states_dir, rom_path) and recovered
-    return recovered
-
-
-def hold_auto_state(states_dir, rom_path):
-    """Set ``rom_path``'s automatic state aside for one session (issue 1530).
-
-    A session can save an automatic state on exit only to carry the game
-    across a relaunch, with "Resume where I left off" off: the state the
-    user has from before (it is listed with their saves) must not be
-    overwritten by that. It is renamed with :data:`HELD_SUFFIX`, thumbnail
-    and all, until :func:`release_auto_state` puts it back.
-
-    Returns False when the state could not be moved, or a held one is still
-    there (see :func:`recover_held_auto_state`), so the caller does not let
-    a session overwrite it.
-    """
-    if _held_auto_states(states_dir, rom_path):
-        return False
-    current = auto_state_path(states_dir, rom_path)
-    if current is None:
-        return True
-    try:
-        for path in _with_thumbnail(current):
-            if path.is_file():
-                path.rename(path.with_name(path.name + HELD_SUFFIX))
-    except OSError as exc:
-        logger.warning("automatic state not set aside: path=%s error=%s", current, exc)
-        return False
-    return True
-
-
-def release_auto_state(states_dir, rom_path):
-    """End :func:`hold_auto_state`: the session's state goes, the user's comes back.
-
-    Returns False when something could not be removed or moved back.
-    """
-    released = _drop_auto_state(states_dir, rom_path)
-    for held in _held_auto_states(states_dir, rom_path):
-        state = held.with_name(held.name[: -len(HELD_SUFFIX)])
-        for target in _with_thumbnail(state):
-            path = target.with_name(target.name + HELD_SUFFIX)
-            if not path.is_file():
-                continue
-            try:
-                path.rename(target)
-            except OSError as exc:
-                logger.warning("automatic state not put back: path=%s error=%s", path, exc)
-                released = False
-    return released
-
-
 def stems_with_states(states_dir):
     """Every content stem that has at least one user slot in ``states_dir``.
 
@@ -298,9 +179,8 @@ def slot_entries(states_dir, rom_path, max_slot=9):
 
 
 #: What may follow the stem in a state-family filename: ``.state``,
-#: ``.state<N>``, ``.state.auto``, each optionally with a ``.png`` thumbnail,
-#: and a held automatic state's ``.held`` (issue 1530).
-_STATE_FAMILY_RE = re.compile(r"^\.state(?:\d*|\.auto)(?:\.png)?(?:\.held)?$")
+#: ``.state<N>``, ``.state.auto``, each optionally with a ``.png`` thumbnail.
+_STATE_FAMILY_RE = re.compile(r"^\.state(?:\d*|\.auto)(?:\.png)?$")
 
 
 def rename_states(states_dir, old_stem, new_stem):

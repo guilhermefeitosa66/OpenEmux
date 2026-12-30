@@ -754,7 +754,6 @@ TRANSLATIONS = {
     "toast.running": "正在运行 {name}（{console}）",
     "toast.relaunching": "正在重新打开游戏…",
     "toast.relaunch_failed": "游戏未能及时关闭，请重试。",
-    "toast.relaunch_state_lost": "重启前未能保存游戏，最近的进度已丢失。",
     "toast.input_apply.saving": "正在将控制设置应用到运行中的游戏…",
     "toast.input_apply.no_state": "无法保存游戏状态——更改将在下次启动时生效。",
     "toast.launch_failed": "无法启动游戏：{error}",

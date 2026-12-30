@@ -25,11 +25,6 @@ HOT_APPLY_STATE_SLOT = 100
 #: the window that launched it, whichever step it takes.
 QUIT_GRACE_SECONDS = 2.0
 TERM_GRACE_SECONDS = 2.0
-#: QUIT's grace for a game that saves its automatic state on exit (issue
-#: 1530): RetroArch writes it before it goes, and a 3D console's is large --
-#: a Wii state is some 240 MB -- so the signals must not cut it short.
-#: RetroArch leaves as soon as it is written; this is only the ceiling.
-AUTO_SAVE_QUIT_GRACE_SECONDS = 15.0
 STOP_POLL_INTERVAL = 0.05
 
 #: Under this many seconds, a nonzero exit is a launch that never got off the
@@ -83,7 +78,6 @@ class RuntimeManager:
         # launch()'s arguments exactly as given, not normalized: "console"
         # may be an alias ("SNES", not "SFC"), so resolve it before comparing.
         self._launch_request = None
-        self._launch_auto_load = False
         self._fuse_retry_done = False
         #: The running game's side of a two-player session, and what reads
         #: its log for the other player joining and leaving (issue 1075).
@@ -152,10 +146,6 @@ class RuntimeManager:
             if not proc:
                 if vmu_session is not None:
                     self._vmu_cards().abandon(vmu_session)
-                if not getattr(self.retroarch_launcher, "next_auto_load", False):
-                    # Set aside for a game that never started (issue 1530).
-                    # A relaunch's is put back when its session ends.
-                    self.release_auto_state(getattr(self.retroarch_launcher, "last_auto_state", None))
                 return False, error_msg
             self._vmu_session = vmu_session
             # A launch that started but has something to say. Not an error --
@@ -177,8 +167,6 @@ class RuntimeManager:
             # fresh launch re-arms it; the retry itself does not, so a game
             # that cannot start gets exactly one second attempt.
             self._launch_request = request
-            # A relaunch's carried state, which the retry must load too (issue 1530).
-            self._launch_auto_load = getattr(self.retroarch_launcher, "next_auto_load", False)
             self._fuse_retry_done = force_extract
             self._launched_at = self._clock()
             self._started_at = self._wall_clock()
@@ -249,31 +237,23 @@ class RuntimeManager:
         # Sent from here rather than the worker: it is a single command, and
         # a game that honours it is gone before the first grace period is up.
         self.send_command("QUIT")
-        quit_grace = self._quit_grace(proc)
         if block:
             # The app's own shutdown: no poll comes after this one, so the
             # finished game's log is read here or never (issue 939).
-            if self._escalate_stop(proc, quit_grace):
+            if self._escalate_stop(proc):
                 self._remember_finished(proc)
         else:
             threading.Thread(
                 target=self._escalate_stop,
-                args=(proc, quit_grace),
+                args=(proc,),
                 name="openemux-stop-game",
                 daemon=True,
             ).start()
         return True, None
 
-    @staticmethod
-    def _quit_grace(proc):
-        """How long QUIT gets before SIGTERM: longer while a state is saved on exit."""
-        if getattr(proc, "_openemux_auto_state", None):
-            return AUTO_SAVE_QUIT_GRACE_SECONDS
-        return QUIT_GRACE_SECONDS
-
-    def _escalate_stop(self, proc, quit_grace=QUIT_GRACE_SECONDS):
+    def _escalate_stop(self, proc):
         """SIGTERM then SIGKILL, each only if the game is still there."""
-        if self._wait_for_exit(proc, quit_grace):
+        if self._wait_for_exit(proc, QUIT_GRACE_SECONDS):
             return True
         logger.info("game ignored QUIT; terminating the process")
         self.retroarch_launcher.terminate_process(proc)
@@ -344,74 +324,11 @@ class RuntimeManager:
         return self._command_client().send(command)
 
     # -- live input apply (issue #129) -------------------------------------
-    # The command interface has no config-write or remap-reload verb, so
-    # "apply while running" is a relaunch that carries the gameplay across.
-    # Two ways, by what the running launch can do:
-    #
-    # * the automatic state (issue 1530): a launch that saves one on exit
-    #   (``_openemux_auto_state``) is stopped, RetroArch writes the state as
-    #   it goes, and the relaunch loads it on start. Works on every
-    #   RetroArch -- RetroArch 1.22.2, the one we ship with or without our
-    #   patches, has LOAD_STATE_SLOT but no SAVE_STATE_SLOT, and rejects it
-    #   as an unrecognized command;
-    # * a scratch slot: SAVE_STATE_SLOT, restart, LOAD_STATE_SLOT -- for any
-    #   other launch, on a RetroArch new enough to have the command.
-
-    def carries_by_auto_state(self):
-        """Whether the running game is carried across by its automatic state."""
-        proc = self.active_process
-        return bool(proc is not None and getattr(proc, "_openemux_auto_state", None))
-
-    def auto_state_snapshot(self):
-        """The marker of a carry by the automatic state, or ``None``.
-
-        Taken before the stop: the state is the one newer than what is on
-        disk now, which is how ``auto_snapshot_ready`` tells the state this
-        exit wrote from one an earlier session left.
-        """
-        if not self.is_running():
-            return None
-        info = getattr(self.active_process, "_openemux_auto_state", None)
-        if not info:
-            return None
-        existing = save_states.auto_state_path(info["states_dir"], info["rom_path"])
-        return {
-            "auto": True,
-            "info": info,
-            "states_dir": info["states_dir"],
-            "rom_path": info["rom_path"],
-            "baseline_mtime": self._mtime(existing),
-        }
-
-    @staticmethod
-    def _mtime(path):
-        if path is None:
-            return None
-        try:
-            return path.stat().st_mtime_ns
-        except OSError:
-            return None
-
-    def auto_snapshot_ready(self, marker):
-        """True once the stopped game's automatic state is on disk."""
-        if not marker:
-            return False
-        mtime = self._mtime(save_states.auto_state_path(marker["states_dir"], marker["rom_path"]))
-        if mtime is None:
-            return False
-        baseline = marker.get("baseline_mtime")
-        return baseline is None or mtime > baseline
-
-    @staticmethod
-    def release_auto_state(info):
-        """Put back the automatic state a session set aside (issue 1530).
-
-        ``info`` is the launch's ``_openemux_auto_state`` (a result's
-        ``auto_state``); nothing to do unless it held one.
-        """
-        if not info or not info.get("held"):
-            return False
-        return save_states.release_auto_state(info["states_dir"], info["rom_path"])
+    # The command interface has no config-write or remap-reload verb (checked
+    # against the vendored RetroArch 1.22: SAVE/LOAD_STATE_SLOT exist,
+    # SET_CONFIG_PARAM does not), so "apply while running" is a relaunch that
+    # carries the gameplay across: snapshot to a scratch slot, restart with
+    # the regenerated override, load the snapshot back.
 
     def snapshot_active(self, slot=HOT_APPLY_STATE_SLOT):
         """Ask the running game to save a scratch state; a marker or ``None``.
@@ -577,8 +494,6 @@ class RuntimeManager:
             "ran_for": ran_for,
             "started_at": self._started_at,
             "log_path": log_path,
-            # Whose automatic state is set aside until the session ends (issue 1530).
-            "auto_state": getattr(proc, "_openemux_auto_state", None),
         }
         if self._died_on_startup(exit_code, ran_for):
             # An AppImage that could not mount itself never reached
@@ -750,12 +665,7 @@ class RuntimeManager:
             "the RetroArch AppImage could not mount itself; retrying unpacked: log=%s",
             log_path,
         )
-        launcher = self.retroarch_launcher
-        launcher.next_auto_load = self._launch_auto_load
-        try:
-            started, error = self.launch(**{**request, "force_extract": True})
-        finally:
-            launcher.next_auto_load = False
+        started, error = self.launch(**{**request, "force_extract": True})
         if not started:
             logger.warning("unpacked retry did not start: %s", error)
         return bool(started)
