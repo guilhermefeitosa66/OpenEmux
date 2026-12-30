@@ -748,6 +748,7 @@ TRANSLATIONS = {
     "toast.running": "Running {name} ({console})",
     "toast.relaunching": "Relaunching the game…",
     "toast.relaunch_failed": "The game did not close in time. Try again.",
+    "toast.relaunch_state_lost": "The game could not be saved before restarting, so its latest progress is lost.",
     "toast.input_apply.saving": "Applying controls to the running game…",
     "toast.input_apply.no_state": "Couldn't snapshot the game — changes apply the next time it starts.",
     "toast.launch_failed": "Could not start the game: {error}",

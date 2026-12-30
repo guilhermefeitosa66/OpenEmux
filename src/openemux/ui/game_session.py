@@ -67,6 +67,10 @@ _ARCADE_PROBLEM_KEYS = {
 #: (issues #129, #267).
 RELAUNCH_POLL_INTERVAL_MS = 200
 RELAUNCH_MAX_POLLS = 40
+#: The same for a game that saves its automatic state on exit (issue 1530),
+#: whose QUIT is given ``AUTO_SAVE_QUIT_GRACE_SECONDS``: 200 ms x 110 is 22 s,
+#: past its 19 s walk.
+AUTO_SAVE_RELAUNCH_MAX_POLLS = 110
 
 #: Applying a remap to a running game waits for the scratch save state to hit
 #: the disk before relaunching (issue #129). 200 ms x 25 gives a slow core
@@ -712,7 +716,11 @@ class GameSession:
         With ``resume_marker`` (a confirmed snapshot from
         ``RuntimeManager.snapshot_active``), the scratch state is loaded back
         once the new process has had time to boot, so the relaunch carries
-        the gameplay across instead of starting the game over.
+        the gameplay across instead of starting the game over. A marker from
+        ``auto_state_snapshot`` is the automatic state the stop itself saves
+        (issue 1530): once the old process is gone and the state is on disk,
+        the new one loads it on start; if it never landed, the game starts
+        without it and the player is told.
 
         ``fullscreen`` (``True``/``False``) is the window mode the game comes
         back in, over the app's setting; ``None`` keeps the setting. A
@@ -729,6 +737,8 @@ class GameSession:
             # A relaunch would come back on the real saves (issue 1215).
             logger.info("relaunch skipped: a starting point is running")
             return False
+        # Read before the stop, which may clear the process.
+        auto_save = runtime.carries_by_auto_state()
         rom, error_msg = runtime.relaunch_active()
         if rom is None:
             if error_msg:
@@ -740,7 +750,8 @@ class GameSession:
         # finishing.
         self._relaunch_in_flight = True
         self.win._toast(self.win.t("toast.relaunching"))
-        remaining = [RELAUNCH_MAX_POLLS]
+        remaining = [AUTO_SAVE_RELAUNCH_MAX_POLLS if auto_save else RELAUNCH_MAX_POLLS]
+        by_auto_state = bool(resume_marker and resume_marker.get("auto"))
 
         def _discard_scratch():
             runtime.discard_snapshot(resume_marker)
@@ -766,13 +777,20 @@ class GameSession:
             # Taken before the launch, which starts the clock again.
             ended = self._take_ended()
             launcher = getattr(runtime, "retroarch_launcher", None)
+            carried = by_auto_state and runtime.auto_snapshot_ready(resume_marker)
+            if by_auto_state and not carried:
+                logger.warning("relaunch: the automatic state was not saved, starting without it")
+                self.win._toast(self.win.t("toast.relaunch_state_lost"), timeout=6)
             if launcher is not None:
                 launcher.next_fullscreen = fullscreen() if callable(fullscreen) else fullscreen
+                # The old launch's hold, which the new one takes over.
+                launcher.next_auto_load = (resume_marker.get("info") or True) if carried else False
             try:
                 success, launch_error = runtime.relaunch_rom(rom)
             finally:
                 if launcher is not None:
                     launcher.next_fullscreen = None
+                    launcher.next_auto_load = False
             if not success and launch_error:
                 self.win._toast(launch_error, timeout=5)
             if ended is not None:
@@ -784,7 +802,7 @@ class GameSession:
                 else:
                     # Nothing came back: the game ended when it was stopped.
                     self._game_ended(ended)
-            if success and resume_marker is not None:
+            if success and resume_marker is not None and not by_auto_state:
                 GLib.timeout_add_seconds(RESUME_LOAD_DELAY_S, _resume_when_up)
             return False
 
@@ -823,6 +841,20 @@ class GameSession:
         if self._starting_point is not None:
             # Nor a starting point's sandbox (issue 1215).
             return False
+        if runtime.carries_by_auto_state() and not self.hardcore_in_effect():
+            # Saved by the stop itself, on any RetroArch (issue 1530). Not
+            # in hardcore, where RetroArch loads no state: the game would
+            # come back from its start.
+            marker = runtime.auto_state_snapshot()
+            if marker is None:
+                _abandon()
+                return False
+            self.win._toast(self.win.t(saving_key))
+            if not self.relaunch(resume_marker=marker, fullscreen=fullscreen):
+                if on_abandoned is not None:
+                    on_abandoned()
+                return False
+            return True
         marker = runtime.snapshot_active()
         if marker is None:
             _abandon()
@@ -974,6 +1006,9 @@ class GameSession:
         played, with the part before a relaunch.
         """
         rom = result.get("rom") or {}
+        # The user's automatic state comes back, before the saves are copied
+        # (issue 1530).
+        self.win.runtime_manager.release_auto_state(result.get("auto_state"))
         carried, self._carried_seconds = self._carried_seconds, 0.0
         started = self._carried_since if carried else result.get("started_at")
         # Whole seconds, the unit of the session log, so a game's sessions
