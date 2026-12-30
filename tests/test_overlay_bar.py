@@ -695,6 +695,60 @@ class BezelOverlayTests(unittest.TestCase):
         self.assertEqual(Path(overrides["input_overlay"].strip('"')), path)
 
 
+class StaticEyeTests(unittest.TestCase):
+    """The eye that only swaps pages, where the shader swap is no use (issue 1573)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.staged = overlay_bar.stage_assets(Path(self._tmp.name) / "runtime")
+
+    def test_the_swap_is_kept_only_for_the_margin_pass(self):
+        self.assertTrue(overlay_bar.swaps_shader("/pair", True))
+        self.assertFalse(overlay_bar.swaps_shader("/pair", False))
+        self.assertFalse(overlay_bar.swaps_shader(None, True))
+        self.assertFalse(overlay_bar.swaps_shader(None, False))
+
+    def test_every_bar_loses_only_the_shader_swap(self):
+        for cfg in (overlay_bar.OVERLAY_CFG, overlay_bar.TRANSLUCENT_CFG):
+            with self.subTest(cfg=cfg.name):
+                source = self.staged / cfg.name
+                out = overlay_bar.write_without_shader_swap(source)
+                self.assertEqual(out, self.staged / overlay_bar.STATIC_CFG_NAME)
+                text = out.read_text(encoding="utf-8")
+                original = source.read_text(encoding="utf-8")
+                self.assertIn("shader_next", original)
+                self.assertNotIn("shader_next", text)
+                # The eye still swaps pages, and nothing else moved: page
+                # names, targets, images and the reserve are the same.
+                self.assertEqual(text, original.replace("overlay_next|shader_next", "overlay_next"))
+                self.assertEqual(_page_keys(out).keys(), _page_keys(source).keys())
+
+    def test_the_bezel_and_netplay_bars_lose_it_too(self):
+        image = Path(self._tmp.name) / "frame.png"
+        image.write_bytes(b"\x89PNG fake bezel")
+        bezel = overlay_bar.write_bezel_overlay(self.staged, image)
+        netplay = overlay_bar.write_netplay_overlay(bezel, client=True)
+        for source in (bezel, netplay):
+            with self.subTest(source=source.name):
+                text = overlay_bar.write_without_shader_swap(source).read_text(encoding="utf-8")
+                self.assertNotIn("shader_next", text)
+                self.assertIn("bezel.png", text)
+
+    def test_a_shader_swap_alone_becomes_an_inert_button(self):
+        source = Path(self._tmp.name) / "bar.cfg"
+        source.write_text('overlay0_desc0 = "shader_next,0.5,0.5,rect,0.1,0.1"\n'
+                          'overlay0_desc1 = "reset|shader_next,0.5,0.5,rect,0.1,0.1"\n',
+                          encoding="utf-8")
+        lines = overlay_bar.write_without_shader_swap(source).read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines, ['overlay0_desc0 = "nul,0.5,0.5,rect,0.1,0.1"',
+                                 'overlay0_desc1 = "reset,0.5,0.5,rect,0.1,0.1"'])
+
+    def test_an_unreadable_bar_is_left_as_it_was(self):
+        with self.assertLogs("openemux.core.overlay_bar", level="WARNING"):
+            self.assertIsNone(overlay_bar.write_without_shader_swap(Path(self._tmp.name) / "none.cfg"))
+
+
 class ScreenLayoutBarTests(unittest.TestCase):
     """Issue 1574: the DS and 3DS bar, with the "Screen layout" button."""
 

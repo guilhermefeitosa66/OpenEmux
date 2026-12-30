@@ -30,6 +30,7 @@ from openemux.ui.context_menu import (
     SEPARATOR,
     Submenu,
     build_context_popover,
+    pointing_rect,
     present_context_popover,
     unparent_when_idle,
 )
@@ -573,7 +574,7 @@ class ConsoleSidebar:
                 ),
             ])
             popover.set_parent(lb)
-            popover.set_pointing_to(Gdk.Rectangle(x=int(_x), y=int(y), width=1, height=1))
+            popover.set_pointing_to(pointing_rect(_x, y))
             popover.connect("closed", unparent_when_idle)
             present_context_popover(popover)
 
@@ -759,7 +760,7 @@ class ConsoleSidebar:
 
     def _present(self, popover, row, x, y):
         popover.set_parent(row)
-        popover.set_pointing_to(Gdk.Rectangle(x=int(x), y=int(y), width=1, height=1))
+        popover.set_pointing_to(pointing_rect(x, y))
         self._menu_row = row
         popover.connect("closed", lambda p, r=row: self._on_popover_closed(p, r))
         present_context_popover(popover)

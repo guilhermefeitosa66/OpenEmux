@@ -547,15 +547,30 @@ class RetroArchLauncher:
             overlay_dir, image, translucent=translucent, margin_active=margin_active, source=source
         )
 
+    def _bar_source(self, overlay_dir, overlay_cfg):
+        """The bar file this launch loads so far, or ``None`` if nothing can be written beside it."""
+        if overlay_cfg is not None:
+            return overlay_cfg
+        if Path(overlay_dir) == overlay_bar.OVERLAY_DIR:
+            # The package's own folder: nothing is written there.
+            return None
+        name = (overlay_bar.TRANSLUCENT_CFG if self._translucent_bar() else overlay_bar.OVERLAY_CFG).name
+        return Path(overlay_dir) / name
+
     def _netplay_overlay(self, overlay_dir, overlay_cfg, netplay):
         """The launch's bar without the buttons a session forbids, or ``None``."""
-        if overlay_cfg is None:
-            if Path(overlay_dir) == overlay_bar.OVERLAY_DIR:
-                # The package's own folder: nothing is written there.
-                return None
-            name = (overlay_bar.TRANSLUCENT_CFG if self._translucent_bar() else overlay_bar.OVERLAY_CFG).name
-            overlay_cfg = Path(overlay_dir) / name
-        return overlay_bar.write_netplay_overlay(overlay_cfg, client=netplay.is_client)
+        source = self._bar_source(overlay_dir, overlay_cfg)
+        if source is None:
+            return None
+        return overlay_bar.write_netplay_overlay(source, client=netplay.is_client)
+
+    def _static_overlay(self, overlay_dir, overlay_cfg):
+        """The launch's bar with an eye that only swaps pages, or ``None`` (issue 1573)."""
+        source = self._bar_source(overlay_dir, overlay_cfg)
+        if source is None:
+            logger.info("in-game bar: package folder in use; the eye keeps its shader swap")
+            return None
+        return overlay_bar.write_without_shader_swap(source)
 
     def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None, patch_save_dir=None, entry=None, bench=None, capture=False):
         """Assemble this launch's ``--appendconfig`` file and return its path.
@@ -1794,14 +1809,15 @@ class RetroArchLauncher:
         # viewport the pointer is mapped to: no margin pass, and no console
         # left out of it (issue 1557).
         reserve = self._reserves_viewport(launch_prefix)
+        # A touchscreen needs the picture where the pointer maps to it,
+        # which the margin pass breaks.
+        keep_strip = overlay_bar.keeps_strip(system_id) and not reserve
         shader_path, shader_dir = overlay_bar.prepare_shaders(
             console_preset,
             video_driver,
             self.config_manager.get_runtime_dir(),
             overlay_dir,
-            # A touchscreen needs the picture where the pointer maps to it,
-            # which the margin pass breaks.
-            keep_strip=overlay_bar.keeps_strip(system_id) and not reserve,
+            keep_strip=keep_strip,
         )
         layout_cfg = self._layout_overlay(
             system_id, core_filename, overlay_dir,
@@ -1812,6 +1828,10 @@ class RetroArchLauncher:
         ) or layout_cfg
         if netplay is not None:
             overlay_cfg = self._netplay_overlay(overlay_dir, overlay_cfg, netplay) or overlay_cfg
+        if not overlay_bar.swaps_shader(shader_dir, keep_strip):
+            # Nothing to swap: the eye only changes pages, and RetroArch
+            # prints no "Shader: ..." notice over the game (issue 1573).
+            overlay_cfg = self._static_overlay(overlay_dir, overlay_cfg) or overlay_cfg
 
         extra_flags = list(self.config_manager.get_retroarch_extra_flags())
         capture_base = self._capture_base(system_id, launch_prefix, extra_flags, rom_path, netplay, bench)

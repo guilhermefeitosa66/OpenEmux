@@ -3274,8 +3274,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   1. Pause the game and mute it, then click the bar's rightmost button, an eye with a slash.
   2. Click the faded eye that appears in the bottom-right corner.
 - **Expected:** Hidden, the bar is gone, the game grows to the full height of the window, and only
-  a small faded button with a plain eye remains in the bottom-right corner (RetroArch says
-  `Shader: "Controls hidden.glslp"`). Neither button is a chevron any more: the eye-slash hides,
+  a small faded button with a plain eye remains in the bottom-right corner, and RetroArch prints no
+  `Shader: ...` notice either way (RT-3087). Neither button is a chevron any more: the eye-slash hides,
   the eye shows, as in the Android app (issue #938). Shown again, the bar returns with its state
   intact — still paused (blue play), still muted (red) — and the game shrinks back above it.
 - **Check:** human only; the preset pair in `tests/test_overlay_bar.py` (`PrepareShadersTests`)
@@ -34824,9 +34824,59 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   `tests/test_retroarch_launcher.py` (`test_the_bezel_only_shrinks_where_the_margin_pass_runs`).
 - **Restore:** turn "Semi-transparent control bar" off.
 
+## Desktop — Hiding the bar prints no shader notice (issue 1573)
+
+### RT-3087 — Hiding or showing the bar prints no "Shader: ..." notice
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** The packages' own RetroArch (the default); a GBA and a DS game in the library;
+  "Settings" → "Video" → "Shaders": GBA on "None".
+- **Steps:**
+  1. Launch the GBA game. Hide the bar with its eye-slash button, then show it with the faded eye in
+     the bottom-right corner; do it twice.
+  2. Toggle fullscreen with the bar's button and repeat step 1; leave fullscreen.
+  3. Save a state and turn fast forward on and off from the bar.
+  4. Quit; set GBA to `dot`, turn "Semi-transparent control bar" on, pick a bezel for GBA, and
+     repeat steps 1-2.
+  5. Quit; launch the DS game and repeat step 1, then click near the top of the touchscreen.
+- **Expected:** No `Shader: "Controls hidden..."` or `Shader: "Controls shown..."` message appears
+  over the game, in either direction, windowed or fullscreen. The bar still hides and shows, the
+  game takes the full height while it is hidden, and the shader and bezel look as before shown and
+  hidden (RT-3058). The save-state and fast-forward notices of step 3 still appear. On a RetroArch
+  that is not the packages' own, with the margin pass, the notice remains (`docs/DEVELOPMENT.md`).
+- **Check:** human only; after a launch, `grep -c shader_next
+  "$HOME/.openemux/runtime/overlay/openemux-bar-static.cfg"` prints 0 and the app log has no
+  "keeps its shader swap" line. Suite files `tests/test_overlay_bar.py` (`StaticEyeTests`) and
+  `tests/test_retroarch_launcher.py`
+  (`test_the_eye_only_swaps_pages_where_the_shader_swap_does_nothing`).
+- **Restore:** GBA's shader back to "None", "Semi-transparent control bar" off, GBA's bezel off.
+
+## Desktop — A row's "⋯" menu opens at the button (issue 1575)
+
+### RT-3088 — In the Table view, "⋯" opens the game's menu at the button, also on an ultrawide window
+- **Area:** Library — Table view, context menu
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox's demo library; View mode "Table".
+- **Steps:**
+  1. Hover a row and click its "⋯" button (at the far right end of the row).
+  2. Escape. `make devbox-res RES=3440x1440` (the window maximised), hover a row and click "⋯".
+  3. Escape. `make devbox-res RES=5120x1440`, scroll down a screen, hover a row and click "⋯".
+  4. Escape. Right-click in the middle of a row, over an empty column.
+  5. Escape. Select a row and press Shift+F10.
+- **Expected:** 1–3: the menu ("Game details…", "Add to favorites", …) opens right under the
+  "⋯" button, fully on screen (at the window's right edge it ends at the button rather than
+  starting there), never at the start of the row by the cover. 4: the menu opens at the pointer.
+  5: the menu opens under the selected row.
+- **Check:** `make devbox-shot` after each step: the menu's top edge is just under the button (1–3)
+  or the pointer (4). Suite files `tests/test_context_menu.py` (`PointingRectTests`),
+  `tests/test_rom_card_widget.py`
+  (`test_the_more_button_opens_the_menu_at_itself_not_at_the_row_start`,
+  `test_a_right_click_opens_the_menu_at_the_pointer`) and `tests/test_console_sidebar.py`
+  (`test_a_row_menu_points_where_it_was_asked_to`).
+
 ## Desktop — Switch the DS and 3DS screen layout while playing (issue 1574)
 
-### RT-3087 — "Screen layout" on the bar steps through the six layouts, live
+### RT-3089 — "Screen layout" on the bar steps through the six layouts, live
 - **Area:** In-game bar
 - **Mode:** MANUAL
 - **Preconditions:** The packages' own RetroArch (`1.22.2-openemux.3` or later), a Nintendo DS
@@ -34847,7 +34897,7 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   `tests/test_retroarch_launcher.py` (`test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only`).
 - **Restore:** "Screen layout" back to "Top and bottom" in the game's "Graphics".
 
-### RT-3088 — "Next screen layout" is a control, on F7 by default, and can be rebound
+### RT-3090 — "Next screen layout" is a control, on F7 by default, and can be rebound
 - **Area:** Input
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app running, English.
@@ -34857,17 +34907,17 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   3. Back on "Nintendo DS", bind "Next screen layout" to F3, then reset it.
 - **Expected:** Step 1: "Next screen layout" is listed, on F7. Step 2: it is not listed. Step 3:
   the row shows F3, then F7 again. With the packages' RetroArch, F7 (or the bound key or pad
-  button) in a DS or 3DS game does what the bar's button does (RT-3087). A DS or 3DS profile saved
+  button) in a DS or 3DS game does what the bar's button does (RT-3089). A DS or 3DS profile saved
   before this version gets F7 unless another action already holds it.
 - **Check:** one `make devbox-shot` per step; suite files `tests/test_input_actions.py`
   (`test_the_screen_layout_hotkey_is_the_ds_and_3dss_only`), `tests/test_input_profiles.py`
   (`ScreenLayoutHotkeyMigrationTests`).
 - **Restore:** step 3 does it.
 
-### RT-3089 — The layout a game ends on is that game's, and shows in its Graphics
+### RT-3091 — The layout a game ends on is that game's, and shows in its Graphics
 - **Area:** In-game bar
 - **Mode:** MANUAL
-- **Preconditions:** As RT-3087, two DS games A and B.
+- **Preconditions:** As RT-3089, two DS games A and B.
 - **Steps:**
   1. Launch A, switch to "Side by side" with the bar or F7, quit.
   2. Open A's details → "Graphics", then launch A again.
@@ -34881,10 +34931,10 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   `tests/test_retroarch_user_layer.py`
   (`test_the_screen_layout_the_game_ended_on_is_the_games_setting_not_the_layer`).
 
-### RT-3090 — Big Picture's pause menu changes the layout live
+### RT-3092 — Big Picture's pause menu changes the layout live
 - **Area:** Big Picture
 - **Mode:** MANUAL
-- **Preconditions:** As RT-3087, in Big Picture, with a pad.
+- **Preconditions:** As RT-3089, in Big Picture, with a pad.
 - **Steps:**
   1. Launch the DS game, open the pause menu → "Graphics", press A on "Screen layout" until it
      shows "Top screen large", and resume.
@@ -34892,10 +34942,10 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   is in "Top screen large" (the bottom screen small beside it), and the game keeps it next time.
 - **Check:** human only; suite file `tests/test_bigpicture_pause.py`.
 
-### RT-3091 — The mouse touches under the pointer in every layout
+### RT-3093 — The mouse touches under the pointer in every layout
 - **Area:** In-game bar
 - **Mode:** MANUAL
-- **Preconditions:** As RT-3087, a DS game with buttons on the bottom screen.
+- **Preconditions:** As RT-3089, a DS game with buttons on the bottom screen.
 - **Steps:**
   1. In each layout that shows the bottom screen ("Top and bottom", "Side by side", "Bottom screen
      only", "Top screen large", "Bottom screen large"), click a button drawn on the bottom screen,
@@ -34904,7 +34954,7 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   screen is the small one.
 - **Check:** human only.
 
-### RT-3092 — Another RetroArch keeps the plain bar
+### RT-3094 — Another RetroArch keeps the plain bar
 - **Area:** In-game bar
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.

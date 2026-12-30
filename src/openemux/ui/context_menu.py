@@ -104,6 +104,23 @@ _guard_closing = False
 _closing_submenus = False
 
 
+def pointing_rect(x, y, width=1, height=1):
+    """The rectangle a popover points at, ``width`` x ``height`` at ``x, y``.
+
+    Built field by field on purpose: PyGObject ignores keyword arguments to a
+    boxed type's constructor, so ``Gdk.Rectangle(x=..., y=...)`` is an empty
+    rectangle at ``0, 0`` -- every menu then opened at the corner of the widget
+    it hangs off, which on a table row of a maximised ultrawide window is
+    thousands of pixels from the "more" button that was clicked (issue 1575).
+    """
+    rect = Gdk.Rectangle()
+    rect.x = int(x)
+    rect.y = int(y)
+    rect.width = int(width)
+    rect.height = int(height)
+    return rect
+
+
 def present_context_popover(popover):
     """Pop ``popover`` up as *the* context menu, closing whatever was open."""
     global _open_popover
