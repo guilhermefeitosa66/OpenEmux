@@ -123,6 +123,13 @@ DRAWING_MOVES = {
 }
 
 
+def drawing_varies(console):
+    """Whether `console`'s drawing depends on its controller type: only the
+    Wii's does. The input page asks before reading the type, which loads the
+    console's input profile from disk (and writes it the first time)."""
+    return resolve_system_id(console) == "WII"
+
+
 def drawing_folder(console, controller_type=None):
     """The folder of `console`'s drawing for its `controller_type`, or None
     for a console id that does not resolve. Only the Wii has more than one."""

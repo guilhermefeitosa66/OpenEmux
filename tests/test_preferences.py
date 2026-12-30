@@ -2055,6 +2055,16 @@ class TheControllerDrawingTests(_PreferencesCase):
         self.prefs.select_input_console("WII")
         self.assertEqual(self.prefs._drawing_shown, "WII_REMOTE")
 
+    def test_the_drawing_reads_no_profile_where_it_does_not_vary(self):
+        # Reading the controller type loads the profile from disk; only the
+        # Wii's drawing needs it, so other consoles never pay for it (these
+        # three have no "Controller" row, which reads it for its own sake).
+        with mock.patch.object(self.config.input_profiles, "get_controller_type") as read:
+            for console in ("GB", "N64", "DC"):
+                self.prefs.select_input_console(console)
+                self.assertIsNotNone(self.prefs._drawing)
+        read.assert_not_called()
+
     def test_a_device_change_keeps_the_drawing(self):
         drawing = self.prefs._drawing
         self.prefs._device_combo.set_selected(self.prefs._device_ids.index("gamepad_p1"))

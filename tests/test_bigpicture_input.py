@@ -610,6 +610,14 @@ class TheDrawing(InputSectionCase):
         self.assertEqual(section._drawing_shown, "WII")
         self.assertIn("l_up", section._drawing.buttons)
 
+    def test_the_drawing_reads_no_profile_where_it_does_not_vary(self):
+        section = self.section
+        with mock.patch.object(self.config.input_profiles, "get_controller_type") as read:
+            for console in ("GB", "N64", "DC"):
+                section.select_console(console)
+                self.assertIsNotNone(section._drawing)
+        read.assert_not_called()
+
     def test_a_device_change_keeps_the_drawing_and_a_console_change_replaces_it(self):
         section = self.section
         before = section._drawing

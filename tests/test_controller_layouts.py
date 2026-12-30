@@ -81,6 +81,12 @@ class SkinBindsTableTests(unittest.TestCase):
     def test_aliases_resolve(self):
         self.assertEqual(cl.bind_to_retropad("md", "a"), "y")
 
+    def test_only_the_wii_drawing_varies(self):
+        self.assertTrue(cl.drawing_varies("WII"))
+        self.assertTrue(cl.drawing_varies("wii"))
+        self.assertFalse(cl.drawing_varies("PS"))
+        self.assertFalse(cl.drawing_varies(None))
+
     def test_drawing_folder(self):
         for controller_type, folder in WII_DRAWINGS_EXPECTED.items():
             self.assertEqual(cl.drawing_folder("WII", controller_type), folder)

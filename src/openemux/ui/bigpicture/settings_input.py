@@ -24,7 +24,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Gdk, GLib, Gtk, Pango
 
-from openemux.core.controller_layouts import drawing_folder, layout_for
+from openemux.core.controller_layouts import drawing_folder, drawing_varies, layout_for
 from openemux.core.gamepad_backend import list_gamepads, make_capture_reader, make_held_reader
 from openemux.core.gamepad_reader import GAMEPAD_ERROR_KEYS, describe_token
 from openemux.core.input_actions import (
@@ -695,17 +695,23 @@ class InputSection:
             self._set_binding(action, "")
 
     # -- the controller drawing (issue 815) ------------------------------------------
+    def _drawing_controller_type(self, console_id):
+        """The controller type the console's drawing depends on: on the Wii, the
+        chosen controller (issue 1576); elsewhere None, without reading the profile."""
+        if not drawing_varies(console_id):
+            return None
+        return self.config.input_profiles.get_controller_type(console_id)
+
     def _drawing_folder(self, console_id):
-        """Which drawing the console shows: on the Wii, the chosen controller's (issue 1576)."""
-        return drawing_folder(console_id, self.config.input_profiles.get_controller_type(console_id))
+        """Which drawing the console shows."""
+        return drawing_folder(console_id, self._drawing_controller_type(console_id))
 
     def _controller_layout(self, console_id):
         """The console's drawing, read once per section (None: it has none)."""
-        folder = self._drawing_folder(console_id)
+        controller_type = self._drawing_controller_type(console_id)
+        folder = drawing_folder(console_id, controller_type)
         if folder not in self._controller_layouts:
-            self._controller_layouts[folder] = layout_for(
-                console_id, controller_type=self.config.input_profiles.get_controller_type(console_id)
-            )
+            self._controller_layouts[folder] = layout_for(console_id, controller_type=controller_type)
         return self._controller_layouts[folder]
 
     def _rebuild_drawing(self, console_id):
