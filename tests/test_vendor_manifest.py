@@ -163,18 +163,39 @@ class WindowsArtifactTests(unittest.TestCase):
 
 
 class MacosArtifactTests(unittest.TestCase):
-    """The RetroArch both macOS .dmg files carry (issue 1110)."""
+    """The RetroArch both macOS .dmg files carry (issues 1110 and 1560)."""
 
     def setUp(self):
         self.entry = _artifacts()["macos-universal"]
 
-    def test_it_is_libretros_universal_app(self):
-        # One bundle for Apple Silicon and Intel: the apple/osx tree has no
-        # arm64 build, and its x86_64 one is an older non-Metal build.
+    def test_it_is_openemuxs_universal_build_from_the_fork(self):
+        # One bundle for Apple Silicon and Intel (issue 1110): libretro's
+        # universal RetroArch_Metal.app with OpenEmux's universal binary in it,
+        # re-signed ad hoc, in a .dmg the vendor script unpacks like libretro's.
+        version = self.entry["version"]
+        self.assertRegex(version, r"^\d+\.\d+\.\d+-openemux\.\d+$")
         self.assertEqual(self.entry["kind"], "app-in-dmg")
-        self.assertTrue(self.entry["url"].startswith("https://buildbot.libretro.com/stable/"))
-        self.assertIn("/apple/osx/universal/", self.entry["url"])
+        self.assertEqual(
+            self.entry["url"],
+            f"{FORK}/releases/download/v{version}/RetroArch-macOS-openemux.dmg",
+        )
         self.assertEqual(self.entry["license"], "GPL-3.0-or-later")
+        self.assertIn("with OpenEmux patches", self.entry["description"])
+
+    def test_it_names_its_corresponding_source(self):
+        # GPLv3 section 6: the tag's tree, the workflow that built it, pinned
+        # to its commit, and libretro's prebuilt Apple dependencies it links
+        # statically, pinned to theirs.
+        tag = f"v{self.entry['version']}"
+        self.assertEqual(self.entry["source"], f"{FORK}/tree/{tag}")
+        self.assertRegex(self.entry["build_recipe"], rf"^{FORK}/blob/[0-9a-f]{{40}}/")
+        self.assertTrue(
+            self.entry["build_recipe"].endswith("/.github/workflows/openemux-macos.yml")
+        )
+        self.assertRegex(
+            self.entry["build_deps"],
+            r"^https://github\.com/libretro/retroarch-apple-deps/tree/[0-9a-f]{40}$",
+        )
 
     def test_it_is_the_same_version_as_the_other_platforms(self):
         # The same upstream release everywhere, patched or not (issue 1557).

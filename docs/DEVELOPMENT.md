@@ -363,10 +363,12 @@ What differs from Linux, all decided in `core/platform.py`:
 - **RetroArch** is an app bundle. The order is the configured binary, `PATH`,
   the vendored `vendors/RetroArch-macOS/RetroArch.app`, then
   `/Applications/RetroArch.app` or `~/Applications/RetroArch.app`.
-  `make vendor-retroarch` fetches libretro's universal `RetroArch_Metal.dmg`
-  (the `macos-universal` entry of `vendors/manifest.json`, one bundle for
-  Apple Silicon and Intel) and unpacks its `RetroArch.app` with `hdiutil` and
-  `ditto`, checked against both recorded hashes. The launch override names the
+  `make vendor-retroarch` fetches `RetroArch-macOS-openemux.dmg`, RetroArch
+  1.22.2 with OpenEmux patches (the `macos-universal` entry of
+  `vendors/manifest.json`, one bundle for Apple Silicon and Intel: libretro's
+  universal `RetroArch_Metal.app` with the binary the fork's
+  `openemux-macos.yml` builds, issue 1560), and unpacks its `RetroArch.app`
+  with `hdiutil` and `ditto`, checked against both recorded hashes. The launch override names the
   `glcore` video driver, so shader presets resolve to `.slangp`: with `metal`,
   RetroArch 1.22 stalls in fullscreen (`core/video_driver.py`).
 - **Gamepads** are read through SDL2 (`brew install sdl2`), as on Windows.
@@ -820,8 +822,9 @@ back to `/Applications/RetroArch.app`; the release build sets
 - **Unsigned** apart from the ad-hoc signature Apple Silicon requires. Without
   a Developer ID and notarization, Gatekeeper refuses the first open; users
   allow it once in System Settings → Privacy & Security → "Open Anyway".
-  `RetroArch.app` keeps libretro's own signature (the outer app is re-sealed
-  without `--deep`).
+  `RetroArch.app` keeps the ad-hoc signature the fork's workflow gave it when
+  it put OpenEmux's binary in (the outer app is re-sealed without `--deep`), so
+  macOS may ask for "Open Anyway" once more, for RetroArch.
 - **Releases only, by hand.** `.github/workflows/macos.yml` has no trigger but
   `workflow_dispatch`, and no other workflow starts a macOS runner. Dispatched
   with `release_tag`, it builds both `.dmg` files from that tag and a separate

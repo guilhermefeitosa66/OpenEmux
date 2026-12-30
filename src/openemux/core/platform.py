@@ -98,8 +98,9 @@ BUILDBOT_TREES = (
 #: and the launcher has a fallback chain for the case where none is vendored
 #: (retroarch_launcher._resolve_retroarch_binary).
 #:
-#: On macOS it is the executable inside the universal ``RetroArch.app`` that
-#: libretro publishes as ``RetroArch_Metal.dmg`` (one bundle, both arches).
+#: On macOS it is the executable inside the universal ``RetroArch.app`` of
+#: ``RetroArch-macOS-openemux.dmg`` (one bundle, both arches): libretro's
+#: ``RetroArch_Metal.app`` with OpenEmux's build of the binary (issue 1560).
 VENDORED_RETROARCH = (
     "vendors/RetroArch-Win64/retroarch.exe"
     if IS_WINDOWS

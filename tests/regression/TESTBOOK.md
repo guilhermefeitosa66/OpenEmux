@@ -29722,11 +29722,51 @@ are the "Pick another match…" and "Adjust…" dialogs. Suggested by mtesseract
      ▸ "Show Package Contents").
 - **Expected:** 1: the game starts; no "RetroArch was not found" message. If macOS blocks
   RetroArch the first time, "Open Anyway" in Privacy & Security lets it run. 2: the log was written
-  by `/Applications/OpenEmux.app/Contents/Resources/vendors/RetroArch-macOS/RetroArch.app`.
-  3: the folder holds `RetroArch-macOS/RetroArch.app` and `RetroArch-COPYING`.
+  by `/Applications/OpenEmux.app/Contents/Resources/vendors/RetroArch-macOS/RetroArch.app`, and
+  its version line says `1.22.2-openemux.1` (OpenEmux's build of it, RT-3081).
+  3: the folder holds `RetroArch-macOS/RetroArch.app`, `RetroArch-COPYING` and
+  `RetroArch-README-OpenEmux.txt` (RT-3080).
 - **Check:** `MANUAL`; suite files `tests/test_vendor_manifest.py` (`MacosArtifactTests`),
-  `tests/test_ci_workflows.py` (`test_the_build_fetches_retroarch_and_requires_it`).
+  `tests/test_ci_workflows.py` (`test_the_build_fetches_retroarch_and_requires_it`),
+  `tests/test_macos_retroarch_notice.py`.
 - **Restore:** move `RetroArch.app` back to Applications, if it was there.
+
+### RT-3080 — The macOS app says which RetroArch it carries and where its source is
+- **Area:** Packaging (macOS)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A checkout of OpenEmux (the notice is written from `vendors/manifest.json`;
+  `packaging/macos/build.sh` runs the same script on a Mac).
+- **Steps:**
+  1. Write the notice: `python3 packaging/macos/retroarch_notice.py /tmp/RetroArch-README-OpenEmux.txt`.
+  2. Read it.
+- **Expected:** The notice names "RetroArch 1.22.2 with OpenEmux patches (1.22.2-openemux.1)",
+  says it is signed ad hoc and is not an official libretro build, points at `RetroArch-COPYING`
+  beside it, and gives the fork's tag as the corresponding source, its `openemux-macos.yml` as the
+  build recipe and libretro's `retroarch-apple-deps` commit as the prebuilt dependencies (issue
+  1560). `build.sh` writes it to `Contents/Resources/vendors/` and stops when it is missing.
+- **Check:** `python3 packaging/macos/retroarch_notice.py /tmp/rt3080.txt > /dev/null && grep -q 'with OpenEmux patches (1.22.2-openemux.' /tmp/rt3080.txt && grep -q 'openemux-retroarch/tree/v1.22.2-openemux.' /tmp/rt3080.txt && grep -q 'openemux-macos.yml' /tmp/rt3080.txt && grep -q 'retroarch-apple-deps' /tmp/rt3080.txt && rm /tmp/rt3080.txt`
+
+### RT-3081 — On macOS, games run on OpenEmux's RetroArch build
+- **Area:** Packaging (macOS)
+- **Mode:** MANUAL
+- **Preconditions:** A Mac on macOS 15 or newer (Apple Silicon for the arm64 `.dmg`, Intel for the
+  x86_64 one); `OpenEmux-<version>-macos-<arch>.dmg` from the release, or from
+  `gh workflow run macos.yml --ref <branch>` (artifacts only); a game of your own; a gamepad.
+- **Steps:**
+  1. Open the `.dmg`, drag "OpenEmux" onto "Applications", open it and click "Open Anyway" in
+     System Settings → Privacy & Security when macOS refuses it.
+  2. Finish the first boot and start a game. If macOS blocks RetroArch, "Open Anyway" again.
+  3. Open the newest `~/.openemux/runtime/retroarch_*.log` and look for the version line.
+  4. Play a few seconds with the gamepad.
+  5. Set RetroArch's video driver to "metal" (RetroArch menu, Settings > Drivers > Video), restart
+     the game; then back to "glcore".
+- **Expected:** The log says `1.22.2-openemux.1`. The game runs and the gamepad drives it, on
+  glcore (OpenEmux's default on macOS) and on metal alike. With the Linux part of issue 1556
+  merged, a DS game with the control bar shown and hidden takes taps where they are drawn.
+- **Check:** `MANUAL` (no Mac on the project: community testers of the beta). The fork's
+  `openemux-macos.yml` already ran both slices of the binary on Apple Silicon and Intel runners
+  (`--version`, `--features` against libretro's app, signature) before publishing it.
+- **Restore:** drag OpenEmux from Applications to the Bin; remove `~/.openemux`.
 
 ### RT-1465 — Only a manual dispatch builds the macOS .dmg files
 - **Area:** Packaging
