@@ -242,6 +242,13 @@ scene("desktop/selection", state="selection")(_selection)
 scene("patterns/selection-bar", state="selection", themes=("dark",))(_selection)
 
 
+@scene("desktop/selection-narrow", state="selection, narrow", size=(520, 800), themes=("dark",))
+def selection_narrow(ctx):
+    # The labels ellipsize before the bar outgrows the window (issue 1568).
+    _selection(ctx)
+    ctx.win.split_view.set_show_content(True)
+
+
 @scene("desktop/context-menu", state="open", settle=1.0)
 def context_menu(ctx):
     from gi.repository import Gtk

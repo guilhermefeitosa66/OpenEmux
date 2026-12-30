@@ -139,10 +139,12 @@ The key tips are worded for the shipped bindings, which hold no hotkey modifier:
 
 ### Selection bar
 **For:** actions on several selected games at once. **Use when / not when:** only while a selection exists; it belongs to the page's selection, not to the window, so it is not in the header.
-**Built from:** a `Gtk.Revealer` bottom bar holding a `.toolbar` box (spacing 12, margins 6/12): a `.heading` count ("{count} selected"), "Select all", "Sync covers", "Edit" (bulk metadata), "Share" (`.raised`, `Adw.ButtonContent`), "Delete" (`.destructive-action`) and a flat `window-close-symbolic` "Clear selection" (`window.py` `_build_selection_bar`, line 1785).
-**States:** revealed while at least one game is selected; the count ellipsizes first in a narrow window.
+**Built from:** a `Gtk.Revealer` bottom bar holding a `.toolbar` box (spacing 12, margins 6/12): a `.heading` count ("{count} selected"), then one button per action, each an `Adw.ButtonContent` (symbolic icon beside its label, `can-shrink`) on a `.raised` button (a toolbar draws icon-and-label buttons flat): "Select all" (`edit-select-all-symbolic`), "Sync covers" (`folder-download-symbolic`, the glyph of Preferences' "Sync covers" row), "Edit" (`document-edit-symbolic`, bulk metadata), "Share" (`openemux-share-symbolic`, tooltip "Share Nearby") and "Delete" (`user-trash-symbolic`, `.destructive-action`); last a flat `window-close-symbolic` "Clear selection" (`window.py` `_build_selection_bar` and `_selection_button`, line 2073). The icon names are constants in `icons.py`; every label and tooltip is registered with `_translatable`.
+**States:** revealed while at least one game is selected; the count ellipsizes first, then the labels; below the 550sp breakpoint (collapsed window) the buttons keep only their icons and the tooltip names each one (issue 1568).
 
 ![Rubber-band selection with the selection bar](img/desktop/selection.webp)
+
+![The selection bar in a narrow window: icons only](img/desktop/selection-narrow.webp)
 
 ---
 

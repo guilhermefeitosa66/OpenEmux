@@ -141,7 +141,9 @@ from openemux.ui.scene_background import SceneBackground
 from openemux.ui.smart_playlists import SmartPlaylists
 from openemux.ui.theme_crossfade import ThemeCrossfade
 from openemux.ui.console_icons import console_icon
-from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
+from openemux.ui.icons import (
+    DELETE_ICON, EDIT_ICON, MOON_ICON, SELECT_ALL_ICON, SHARE_ICON, SUN_ICON, SYNC_COVERS_ICON,
+)
 from openemux.ui.captures import SUBTITLE_KEYS as CAPTURE_SUBTITLE_KEYS, CaptureActions, CapturesPage
 from openemux.ui.starting_points import StartingPointActions
 from openemux.ui.statistics_page import StatisticsPage
@@ -462,6 +464,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # breakpoint only flags the width and the same sync decides.
         breakpoint.connect("apply", lambda _b: self._set_header_narrow(True))
         breakpoint.connect("unapply", lambda _b: self._set_header_narrow(False))
+        # The selection bar keeps its icons and drops its labels (issue 1568).
+        breakpoint.connect("apply", lambda _b: self._set_selection_bar_narrow(True))
+        breakpoint.connect("unapply", lambda _b: self._set_selection_bar_narrow(False))
         breakpoint.add_setter(self.big_picture_btn, "visible", False)
         breakpoint.add_setter(self.theme_btn, "visible", False)
         self.add_breakpoint(breakpoint)
@@ -2072,6 +2077,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         it belongs to what is selected on the page, not to the window.
         """
         self._selected_roms = []
+        self._selection_actions = []
+        self._selection_bar_narrow = False
 
         self.selection_label = Gtk.Label()
         self.selection_label.add_css_class("heading")
@@ -2080,37 +2087,34 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Narrow windows give up the count before the buttons' labels.
         self.selection_label.set_ellipsize(Pango.EllipsizeMode.END)
 
-        select_all_button = Gtk.Button(label=self.t("selection.select_all"))
+        select_all_button = self._selection_button(SELECT_ALL_ICON, "selection.select_all")
         select_all_button.connect("clicked", lambda _b: self._select_all_visible())
 
-        sync_button = Gtk.Button(label=self.t("selection.sync_covers"))
+        sync_button = self._selection_button(SYNC_COVERS_ICON, "selection.sync_covers")
         sync_button.connect("clicked", lambda _b: self._sync_covers_for_selection())
 
         # Many games at once (issue 1029); one game gets its own dialog.
-        self.selection_metadata_button = Gtk.Button(label=self.t("selection.edit_metadata"))
+        self.selection_metadata_button = self._selection_button(
+            EDIT_ICON, "selection.edit_metadata"
+        )
         self.selection_metadata_button.connect(
             "clicked", lambda _b: self.metadata.edit_games(self._selected_roms)
         )
 
-        self.selection_share_button = Gtk.Button()
-        share_content = Adw.ButtonContent(icon_name=SHARE_ICON)
-        self._translatable(lambda: share_content.set_label(self.t("share.selection.label")))
-        self.selection_share_button.set_child(share_content)
-        # "raised": a toolbar draws icon buttons flat, and this one sits among
-        # text buttons that keep their background.
-        self.selection_share_button.add_css_class("raised")
-        self._translatable(
-            lambda: self.selection_share_button.set_tooltip_text(self.t("share.selection.tooltip"))
+        self.selection_share_button = self._selection_button(
+            SHARE_ICON, "share.selection.label", tooltip_key="share.selection.tooltip"
         )
         self.selection_share_button.connect("clicked", lambda _b: self.share_roms(self._selected_roms))
 
-        delete_button = Gtk.Button(label=self.t("selection.delete"))
-        delete_button.add_css_class("destructive-action")
-        delete_button.connect("clicked", lambda _b: self._confirm_delete_roms(self._selected_roms))
+        self.selection_delete_button = self._selection_button(DELETE_ICON, "selection.delete")
+        self.selection_delete_button.add_css_class("destructive-action")
+        self.selection_delete_button.connect(
+            "clicked", lambda _b: self._confirm_delete_roms(self._selected_roms)
+        )
 
         clear_button = Gtk.Button.new_from_icon_name("window-close-symbolic")
         clear_button.add_css_class("flat")
-        clear_button.set_tooltip_text(self.t("selection.clear"))
+        self._translatable(lambda: clear_button.set_tooltip_text(self.t("selection.clear")))
         clear_button.connect("clicked", lambda _b: self._clear_selection())
 
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -2121,8 +2125,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         box.set_margin_end(12)
         for child in (
             self.selection_label, select_all_button, sync_button, self.selection_metadata_button,
-            self.selection_share_button,
-            delete_button, clear_button,
+            self.selection_share_button, self.selection_delete_button, clear_button,
         ):
             box.append(child)
 
@@ -2130,6 +2133,40 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.selection_bar.set_child(box)
         self.selection_bar.set_reveal_child(False)
         return self.selection_bar
+
+    def _selection_button(self, icon_name, label_key, tooltip_key=None):
+        """One action of the selection bar: a symbolic icon beside its label (issue 1568).
+
+        ``raised`` because a toolbar draws an icon-and-label button flat. The
+        content may shrink, ellipsizing its label, so the bar never holds the
+        window wider than it is; below the narrow breakpoint the label goes
+        and the icon stays, named by the tooltip
+        (:meth:`_set_selection_bar_narrow`). ``tooltip_key`` is a tooltip the
+        button keeps at every width.
+        """
+        content = Adw.ButtonContent(icon_name=icon_name, can_shrink=True)
+        button = Gtk.Button(child=content)
+        button.add_css_class("raised")
+        self._selection_actions.append((button, content, label_key, tooltip_key))
+        self._translatable(lambda: self._label_selection_button(button, content, label_key, tooltip_key))
+        return button
+
+    def _label_selection_button(self, button, content, label_key, tooltip_key):
+        label = self.t(label_key)
+        content.set_label("" if self._selection_bar_narrow else label)
+        # A tooltip is only a description: the name a screen reader reads has
+        # to survive the label going away in a narrow window.
+        button.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        if tooltip_key is not None:
+            button.set_tooltip_text(self.t(tooltip_key))
+        else:
+            button.set_tooltip_text(label if self._selection_bar_narrow else None)
+
+    def _set_selection_bar_narrow(self, narrow):
+        """Icons only in the collapsed window, where the labels cannot fit."""
+        self._selection_bar_narrow = narrow
+        for action in self._selection_actions:
+            self._label_selection_button(*action)
 
     def _on_selection_changed(self, roms):
         self._selected_roms = list(roms)
