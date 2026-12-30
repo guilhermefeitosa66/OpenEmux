@@ -1409,6 +1409,7 @@ TRANSLATIONS = {
     "input.action.disk_eject_toggle": "Eject disk",
     "input.action.disk_next": "Next disk",
     "input.action.disk_prev": "Previous disk",
+    "input.action.screen_layout_next": "Next screen layout",
     "tips.fullscreen": "Hold {hotkey} and press {fullscreen_key} to toggle fullscreen",
     "context.reveal": "Show in file manager",
     "context.reveal.missing": "“{name}” is no longer on disk",

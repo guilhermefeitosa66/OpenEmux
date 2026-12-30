@@ -1403,6 +1403,7 @@ TRANSLATIONS = {
     "input.action.disk_eject_toggle": "Éjecter le disque",
     "input.action.disk_next": "Disque suivant",
     "input.action.disk_prev": "Disque précédent",
+    "input.action.screen_layout_next": "Disposition d’écrans suivante",
     "tips.fullscreen": "Maintiens {hotkey} et appuie sur {fullscreen_key} pour le plein écran",
     "context.reveal": "Afficher dans le gestionnaire de fichiers",
     "context.reveal.missing": "« {name} » n'est plus sur le disque",

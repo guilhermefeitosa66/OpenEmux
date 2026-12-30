@@ -14,7 +14,7 @@ from openemux.core import wii_controllers
 from openemux.core.platform import core_stem
 from openemux.core.systems import resolve_system_id
 
-PROFILE_VERSION = 7
+PROFILE_VERSION = 8
 
 #: Lowest pad button index that no common controller exposes. An Xbox-style
 #: pad stops at 10, so anything from here up can never be pressed.
@@ -331,6 +331,24 @@ def _held_by_another(bindings, action, key):
     )
 
 
+#: Keyboard bindings introduced in profile version 8 (issue 1574): filled where
+#: still unset and the key is free, like version 5's.
+V8_KEYBOARD_ACTIONS = ("screen_layout_next",)
+
+
+def apply_v8_keyboard_defaults(bindings, defaults):
+    """Fill the version-8 keyboard bindings that are still unset and free."""
+    if not isinstance(bindings, dict):
+        bindings = {}
+    updated = dict(bindings)
+    for action in V8_KEYBOARD_ACTIONS:
+        new_value = defaults.get(action, "")
+        if (new_value and not str(updated.get(action, "")).strip()
+                and not _held_by_another(updated, action, new_value)):
+            updated[action] = new_value
+    return updated
+
+
 def apply_v5_keyboard_defaults(bindings, defaults):
     """Fill the version-5 keyboard bindings that are still unset."""
     if not isinstance(bindings, dict):
@@ -474,6 +492,8 @@ class InputProfileManager:
                 bindings = apply_v5_keyboard_defaults(bindings, keyboard_defaults)
             if loaded_version < 6 and default_device["type"] == "keyboard":
                 bindings = apply_v6_keyboard_defaults(bindings, keyboard_defaults)
+            if loaded_version < 8 and default_device["type"] == "keyboard":
+                bindings = apply_v8_keyboard_defaults(bindings, keyboard_defaults)
             default_device["bindings"] = normalize_bindings(bindings, default_device["type"], console=system_id)
             if device_id in EXTRA_PORT_DEVICE_IDS:
                 default_device["enabled"] = bool(loaded_device.get("enabled", False))

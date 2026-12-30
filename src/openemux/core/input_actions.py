@@ -49,6 +49,7 @@ ACTION_ORDER = [
     "disk_eject_toggle",
     "disk_next",
     "disk_prev",
+    "screen_layout_next",
 ]
 
 #: Actions that stay unbound unless the user binds them: never auto-filled
@@ -86,6 +87,9 @@ OPTIONAL_ACTIONS = {
     "disk_eject_toggle",
     "disk_next",
     "disk_prev",
+    # The DS and 3DS screen layout (issue 1574): a key on the keyboard, a
+    # pad has no Select combo left.
+    "screen_layout_next",
 }
 
 FALLBACK_KEYS = ["g", "h", "j", "k", "l", "v", "b", "n", "m", "r", "t", "u", "i", "o", "p"]
@@ -111,7 +115,12 @@ GLOBAL_HOTKEY_ACTIONS = [
     "disk_eject_toggle",
     "disk_next",
     "disk_prev",
+    "screen_layout_next",
 ]
+
+#: Consoles with two screens to lay out: the only ones that get
+#: ``screen_layout_next`` (issue 1574).
+SCREEN_LAYOUT_CONSOLES = {"NDS", "N3DS"}
 #: The left stick as four bindable directions (issue #158).
 #:
 #: On a pad the stick is declared as axes (ANALOG_STICK_BINDINGS) and needs no
@@ -328,6 +337,9 @@ DEFAULT_KEYBOARD_BINDINGS = {
     "disk_eject_toggle": "f9",
     "disk_next": "n",          # Next
     "disk_prev": "b",          # Back
+    # The DS and 3DS screen layout (issue 1574): the free F key between
+    # fast forward and screenshot.
+    "screen_layout_next": "f7",
     # Turbo stays unbound on a pad -- an accidental modifier there would
     # corrupt normal play (issue #72) -- but a dedicated key is safe.
     "turbo": "t",
@@ -456,6 +468,10 @@ RETROARCH_GLOBAL_HOTKEY_KEYS = {
     "disk_eject_toggle": "input_disk_eject_toggle",
     "disk_next": "input_disk_next",
     "disk_prev": "input_disk_prev",
+    # The next DS or 3DS screen layout (issue 1574): a hotkey of RetroArch
+    # with OpenEmux patches, which steps through ``openemux_screen_layouts``
+    # (``overlay_bar.screen_layouts_override``). Stock RetroArch ignores it.
+    "screen_layout_next": "input_screen_layout_next",
 }
 
 #: Kept for backwards compatibility: the player-1 view of the key table.
@@ -494,7 +510,11 @@ def get_actions_for_console(console):
         actions += list(RIGHT_STICK_DIRECTION_ACTIONS)
     # Turbo rides along for every console: RetroArch implements it at the
     # frontend level, so it is not a per-console capability.
-    return actions + ["turbo"] + list(GLOBAL_HOTKEY_ACTIONS)
+    hotkeys = [
+        action for action in GLOBAL_HOTKEY_ACTIONS
+        if action != "screen_layout_next" or system_id in SCREEN_LAYOUT_CONSOLES
+    ]
+    return actions + ["turbo"] + hotkeys
 
 
 def default_bindings_for_device(device_type, console=None):

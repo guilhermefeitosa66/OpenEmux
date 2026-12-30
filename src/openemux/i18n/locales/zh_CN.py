@@ -1403,6 +1403,7 @@ TRANSLATIONS = {
     "input.action.disk_eject_toggle": "弹出光盘",
     "input.action.disk_next": "下一张光盘",
     "input.action.disk_prev": "上一张光盘",
+    "input.action.screen_layout_next": "下一个屏幕布局",
     "tips.fullscreen": "按住 {hotkey} 再按 {fullscreen_key} 切换全屏",
     "context.reveal": "在文件管理器中显示",
     "context.reveal.missing": "“{name}”已不在磁盘上",

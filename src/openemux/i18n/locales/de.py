@@ -1403,6 +1403,7 @@ TRANSLATIONS = {
     "input.action.disk_eject_toggle": "Disk auswerfen",
     "input.action.disk_next": "Nächste Disk",
     "input.action.disk_prev": "Vorherige Disk",
+    "input.action.screen_layout_next": "Nächste Bildschirmanordnung",
     "tips.fullscreen": "Halte {hotkey} und drücke {fullscreen_key} für Vollbild",
     "context.reveal": "Im Dateimanager anzeigen",
     "context.reveal.missing": "„{name}“ liegt nicht mehr auf der Festplatte",

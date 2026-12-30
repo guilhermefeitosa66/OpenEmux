@@ -1409,6 +1409,7 @@ TRANSLATIONS = {
     "input.action.disk_eject_toggle": "Ejetar disco",
     "input.action.disk_next": "Próximo disco",
     "input.action.disk_prev": "Disco anterior",
+    "input.action.screen_layout_next": "Próximo layout de tela",
     "tips.fullscreen": "Segure {hotkey} e pressione {fullscreen_key} para tela cheia",
     "context.reveal": "Mostrar no gerenciador de arquivos",
     "context.reveal.missing": "“{name}” não está mais no disco",

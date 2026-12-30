@@ -1409,6 +1409,7 @@ TRANSLATIONS = {
     "input.action.disk_eject_toggle": "வட்டை வெளியேற்று",
     "input.action.disk_next": "அடுத்த வட்டு",
     "input.action.disk_prev": "முந்தைய வட்டு",
+    "input.action.screen_layout_next": "அடுத்த திரை அமைப்பு",
     "tips.fullscreen": "முழுத்திரையை நிலைமாற்ற {hotkey} ஐப் பிடித்து {fullscreen_key} ஐ அழுத்தவும்",
     "context.reveal": "கோப்பு மேலாளரில் காட்டு",
     "context.reveal.missing": "“{name}” இனி வட்டில் இல்லை",

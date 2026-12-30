@@ -1604,20 +1604,26 @@ class ViewportReserveLaunchTests(unittest.TestCase):
                 self.assertTrue(any(words in line for line in logs.output), logs.output)
 
     def test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only(self):
-        # Issue 1574: only our build sets a core option from the bar.
+        # Issue 1574: only our build has the hotkey the button sends.
         cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / f"core{CORE_SUFFIX}")
         launcher = RetroArchLauncher(self.base, cfg)
-        with patch.object(overlay_bar, "write_layout_overlay", return_value="dual") as write:
-            self.assertIsNone(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base))
-            self.assertIsNone(
-                launcher._layout_overlay("NDS", "desmume_libretro.so", overlay_bar.OVERLAY_DIR, reserve=True))
-            write.assert_not_called()
-            self.assertEqual(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base, reserve=True), "dual")
-            self.assertEqual(write.call_args.args, (self.base, "desmume_libretro.so", "NDS"))
-            self.assertFalse(write.call_args.kwargs["translucent"])
-            cfg.get_ui_settings = lambda: {"translucent_game_bar": True}
-            launcher._layout_overlay("N3DS", "azahar_libretro.so", self.base, reserve=True)
-            self.assertTrue(write.call_args.kwargs["translucent"])
+        self.assertIsNone(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base))
+        self.assertIsNone(launcher._layout_overlay("GBA", "mgba_libretro.so", self.base, reserve=True))
+        self.assertEqual(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base, reserve=True),
+                         self.base / "openemux-bar-dual.cfg")
+        cfg.get_ui_settings = lambda: {"translucent_game_bar": True}
+        self.assertEqual(launcher._layout_overlay("N3DS", "azahar_libretro.so", self.base, reserve=True),
+                         self.base / "openemux-bar-dual-translucent.cfg")
+
+    def test_a_ds_launch_lists_its_screen_layouts(self):
+        cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / f"desmume_libretro{CORE_SUFFIX}")
+        launcher = RetroArchLauncher(self.base, cfg)
+        text = Path(launcher._write_runtime_override("NDS", core_filename="desmume_libretro.so")).read_text(
+            encoding="utf-8")
+        self.assertIn('openemux_screen_layouts = "desmume_screens_layout=top/bottom|', text)
+        text = Path(launcher._write_runtime_override("GBA", core_filename="mgba_libretro.so")).read_text(
+            encoding="utf-8")
+        self.assertNotIn("openemux_screen_layouts", text)
 
     def test_the_launch_loads_the_layout_bar_with_the_bezel_over_it(self):
         binary = self.base / "retroarch"

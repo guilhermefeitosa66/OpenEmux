@@ -1403,6 +1403,7 @@ TRANSLATIONS = {
     "input.action.disk_eject_toggle": "ディスクを取り出す",
     "input.action.disk_next": "次のディスク",
     "input.action.disk_prev": "前のディスク",
+    "input.action.screen_layout_next": "次の画面レイアウト",
     "tips.fullscreen": "{hotkey} を押しながら {fullscreen_key} でフルスクリーン切り替え",
     "context.reveal": "ファイルマネージャーで表示",
     "context.reveal.missing": "「{name}」はディスク上にありません",

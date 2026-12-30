@@ -241,9 +241,23 @@ class KeyboardHotkeyModifierTests(unittest.TestCase):
     def test_no_hotkey_is_ever_handed_a_fallback_letter(self):
         from openemux.core.input_actions import FALLBACK_KEYS
 
-        normalized = normalize_bindings({}, "keyboard", console="SFC")
-        for action in GLOBAL_HOTKEY_ACTIONS:
-            self.assertNotIn(normalized[action], FALLBACK_KEYS, action)
+        for console in ("SFC", "NDS"):
+            normalized = normalize_bindings({}, "keyboard", console=console)
+            for action in GLOBAL_HOTKEY_ACTIONS:
+                if action in normalized:
+                    self.assertNotIn(normalized[action], FALLBACK_KEYS, action)
+
+    def test_the_screen_layout_hotkey_is_the_ds_and_3dss_only(self):
+        # Issue 1574: a key on the keyboard, written as our RetroArch's hotkey.
+        from openemux.core.input_actions import get_actions_for_console, retroarch_key_for
+
+        for console in ("NDS", "N3DS"):
+            self.assertIn("screen_layout_next", get_actions_for_console(console))
+            self.assertEqual(default_bindings_for_device("keyboard", console=console)["screen_layout_next"], "f7")
+        self.assertNotIn("screen_layout_next", get_actions_for_console("GBA"))
+        self.assertNotIn("screen_layout_next", normalize_bindings({}, "keyboard", console="GBA"))
+        self.assertEqual(normalize_bindings({}, "gamepad", console="NDS").get("screen_layout_next", ""), "")
+        self.assertEqual(retroarch_key_for("screen_layout_next", player=2), "input_screen_layout_next")
 
     def test_no_keyboard_hotkey_default_collides_with_a_gameplay_key(self):
         # What makes dropping the modifier safe: without one, a hotkey key

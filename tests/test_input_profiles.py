@@ -8,6 +8,7 @@ from openemux.core.input_profiles import (
     apply_v4_keyboard_defaults,
     apply_v5_keyboard_defaults,
     apply_v6_keyboard_defaults,
+    apply_v8_keyboard_defaults,
     ANALOG_DPAD_OFF,
     ANALOG_DPAD_RIGHT_STICK,
     DEVICE_IDS,
@@ -951,3 +952,32 @@ class ReadingOneDevicesProfileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScreenLayoutHotkeyMigrationTests(unittest.TestCase):
+    """Issue 1574: a DS profile saved before version 8 gets F7 for the next layout."""
+
+    def _load(self, tmp_dir, bindings, version=7):
+        path = Path(tmp_dir) / "NDS.config"
+        path.write_text(json.dumps({
+            "version": version, "console": "NDS", "active_device": "keyboard",
+            "devices": {"keyboard": {"type": "keyboard", "bindings": bindings}},
+        }), encoding="utf-8")
+        return InputProfileManager(tmp_dir).load_profile("NDS")["devices"]["keyboard"]["bindings"]
+
+    def test_an_older_profile_gets_the_key(self):
+        with TemporaryDirectory() as tmp_dir:
+            self.assertEqual(self._load(tmp_dir, {"a": "x"})["screen_layout_next"], "f7")
+
+    def test_a_key_another_action_holds_is_not_taken(self):
+        with TemporaryDirectory() as tmp_dir:
+            self.assertEqual(self._load(tmp_dir, {"screenshot": "f7"}).get("screen_layout_next", ""), "")
+
+    def test_a_current_profile_is_left_as_it_is(self):
+        with TemporaryDirectory() as tmp_dir:
+            self.assertEqual(self._load(tmp_dir, {"screen_layout_next": ""}, version=8).get(
+                "screen_layout_next", ""), "")
+
+    def test_bindings_that_are_not_a_mapping_are_tolerated(self):
+        self.assertEqual(apply_v8_keyboard_defaults(None, {"screen_layout_next": "f7"}), {"screen_layout_next": "f7"})
+        self.assertEqual(apply_v8_keyboard_defaults({}, {}), {})

@@ -500,18 +500,14 @@ class RetroArchLauncher:
         }
 
     def _layout_overlay(self, console, core_filename, overlay_dir, reserve=False):
-        """The DS and 3DS bar with the screen layout picker, or ``None`` (issue 1574).
+        """The DS and 3DS bar, with "Screen layout", or ``None`` (issue 1574).
 
-        Only on our RetroArch (``reserve``), the one that sets a core option
-        from an overlay button; and only for a core with a screen layout.
+        Only on our RetroArch (``reserve``), whose ``screen_layout_next``
+        hotkey the button sends, and only for a core with a screen layout.
         """
-        if not reserve or Path(overlay_dir) == overlay_bar.OVERLAY_DIR:
-            # Stock RetroArch, or the package's own folder (stage_assets
-            # could not copy the bar), where nothing is written.
+        if not reserve or core_options.screen_layout_option(core_filename, console) is None:
             return None
-        return overlay_bar.write_layout_overlay(
-            overlay_dir, core_filename, console, translucent=self._translucent_bar()
-        )
+        return overlay_bar.dual_cfg(overlay_dir, translucent=self._translucent_bar())
 
     def _bezel_overlay(self, console, overlay_dir, shader_dir, reserve=False, source=None):
         """The bar with the console's bezel under it, or ``None`` (issue #507).
@@ -629,6 +625,9 @@ class RetroArchLauncher:
         # With a bezel, the bar's pages with it drawn under them (issue #507).
         overrides.update(overlay_bar.runtime_overrides(
             overlay_dir, self._translucent_bar(), overlay_cfg=overlay_cfg))
+        # What the DS and 3DS "next screen layout" hotkey steps through
+        # (issue 1574), from the bar's button or a key.
+        overrides.update(overlay_bar.screen_layouts_override(core_filename, console))
         arcade = self._arcade_overrides(console)
         overrides.update(arcade)
         if shader_dir:

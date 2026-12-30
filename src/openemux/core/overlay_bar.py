@@ -28,10 +28,10 @@ the strip itself, so the pointer maps to the picture where it is drawn and
 no margin pass is needed (``retroarch_build``). Stock RetroArch ignores the key.
 
 DS and 3DS games on RetroArch with OpenEmux patches get the bar with one
-more button, "Screen layout" (issue 1574): ``openemux-bar-dual.cfg`` and its
-picker pages. Its layout buttons name each layout (``@layout:<name>@``), and
-``write_layout_overlay`` writes the launch's copy with the running core's own
-options in their place, which that RetroArch sets when one is clicked.
+more button, "Screen layout" (issue 1574): ``openemux-bar-dual.cfg``. It
+sends that RetroArch's ``screen_layout_next`` hotkey, the same one a key or a
+pad button can be bound to, which steps through the layouts the launch lists
+in ``openemux_screen_layouts`` (``screen_layouts_override``).
 
 A third piece is optional: the bezel (issue #507), a picture framing a 4:3
 game on a wide window. RetroArch shows one overlay only, so it is drawn as
@@ -198,8 +198,7 @@ def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active
     see-through.
 
     ``source`` is the bar to draw it under, when not the plain one: the DS
-    and 3DS bar of ``write_layout_overlay``, whose picker pages (``l...``)
-    keep the strip like the shown ones.
+    and 3DS bar (``dual_cfg``).
 
     The image is copied beside the bar first, for the same reason the bar's
     files are (``stage_assets``). ``None``, with a warning, when anything
@@ -225,7 +224,7 @@ def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active
             count = _DESCS_KEY.match(raw)
             if count:
                 page, descs = count.groups()
-                geometry = shrunk if names.get(page, "").startswith(("b", "l")) else full
+                geometry = shrunk if names.get(page, "").startswith("b") else full
                 cx, cy, hw, hh = geometry
                 out.append(f"overlay{page}_descs = {int(descs) + 1}")
                 out.append(f'overlay{page}_desc0 = "nul,{cx:.5f},{cy:.5f},rect,{hw:.5f},{hh:.5f}"')
@@ -249,39 +248,27 @@ def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active
     return target
 
 
-#: The DS and 3DS bar of one launch, its layouts in the core's own options.
-LAYOUT_CFG_NAME = "openemux-bar-layout.cfg"
-_LAYOUT_TOKEN = re.compile(r"@layout:(\w+)@")
+def dual_cfg(overlay_dir, translucent=False):
+    """The DS and 3DS bar, with its "Screen layout" button, in ``overlay_dir``."""
+    return Path(overlay_dir) / (DUAL_TRANSLUCENT_CFG if translucent else DUAL_CFG).name
 
 
-def write_layout_overlay(overlay_dir, core_filename, console, translucent=False):
-    """The DS and 3DS bar with the running core's layouts in it; return the cfg.
+def screen_layouts_override(core_filename, console):
+    """``{"openemux_screen_layouts": ...}`` for a DS or 3DS core, or ``{}`` (issue 1574).
 
-    Every ``@layout:<name>@`` of the picker becomes the core's own options for
-    that layout, ``key=value;key=value`` (``core_options.layout_writes``),
-    which RetroArch with OpenEmux patches sets when the button is clicked.
-    ``None`` when the core has no screen layout here, and, with a warning,
-    when the bar cannot be read or written: the game then starts with the
-    plain bar.
+    Every layout of ``core_options.SCREEN_LAYOUTS``, in order, as the core's
+    own options, ``key=value;key=value``, one per ``|``: what the
+    ``screen_layout_next`` hotkey of RetroArch with OpenEmux patches steps
+    through. Stock RetroArch ignores the key.
     """
     option = core_options.screen_layout_option(core_filename, console)
     if option is None:
-        return None
-    folder = Path(overlay_dir)
-    source = folder / (DUAL_TRANSLUCENT_CFG if translucent else DUAL_CFG).name
-
-    def options(match):
-        writes = core_options.layout_writes(option, match.group(1))
-        return ";".join(f"{key}={value}" for key, value in writes.items())
-
-    try:
-        text = _LAYOUT_TOKEN.sub(options, source.read_text(encoding="utf-8"))
-        target = folder / LAYOUT_CFG_NAME
-        atomic_write_text(target, text)
-    except (OSError, ValueError) as exc:
-        logger.warning("in-game bar: cannot write the screen layouts beside %s: %s", folder, exc)
-        return None
-    return target
+        return {}
+    layouts = (
+        ";".join(f"{key}={value}" for key, value in core_options.layout_writes(option, name).items())
+        for name in core_options.SCREEN_LAYOUTS
+    )
+    return {"openemux_screen_layouts": '"' + "|".join(layouts) + '"'}
 
 
 #: The bar's file during a netplay session (issue 1075).

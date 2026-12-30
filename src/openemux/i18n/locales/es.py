@@ -1403,6 +1403,7 @@ TRANSLATIONS = {
     "input.action.disk_eject_toggle": "Expulsar disco",
     "input.action.disk_next": "Disco siguiente",
     "input.action.disk_prev": "Disco anterior",
+    "input.action.screen_layout_next": "Siguiente disposición de pantallas",
     "tips.fullscreen": "Mantén {hotkey} y pulsa {fullscreen_key} para pantalla completa",
     "context.reveal": "Mostrar en el gestor de archivos",
     "context.reveal.missing": "“{name}” ya no está en el disco",
