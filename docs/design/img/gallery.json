@@ -1291,6 +1291,42 @@
    "reason": "the Recent screen reads the play history from the app (emulator capture)",
    "surface": "android"
   },
+  "android/retroarch-changes.light.webp": {
+   "component": "RetroArchChanges",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/DetailScreen.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/retroarch-changes.pad.light.webp": {
+   "component": "RetroArchChanges",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/DetailScreen.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/retroarch-changes.pad.webp": {
+   "component": "RetroArchChanges",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/DetailScreen.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/retroarch-changes.webp": {
+   "component": "RetroArchChanges",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/DetailScreen.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
   "android/round-icon-button.light.webp": {
    "component": "RoundIconButton",
    "generator": "compose",
