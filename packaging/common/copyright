@@ -85,9 +85,9 @@ Comment: The emulator OpenEmux drives, run as a separate program:
  upstream AppImage's own contents, unwrapped: the libraries it bundles are
  byte for byte as libretro published them, and usr/bin/retroarch is our
  build of RetroArch 1.22.2 with a small frontend-only patch set (it prints
- "1.22.2-openemux.2"). Provenance and the pinned sha256 of the downloads and
+ "1.22.2-openemux.3"). Provenance and the pinned sha256 of the downloads and
  of the assembled tree are in vendors/manifest.json.
- Corresponding source of the binary: the tag v1.22.2-openemux.2 of
+ Corresponding source of the binary: the tag v1.22.2-openemux.3 of
  https://github.com/guilhermefeitosa66/openemux-retroarch with its build
  workflow (.github/workflows/openemux-linux.yml, pkg/openemux/); the changes
  are listed in its CHANGES-openemux.md.
@@ -98,8 +98,8 @@ Copyright: 2010-2025 The RetroArch team and contributors
  2026 Guilherme Feitoza de Sousa Lima
 License: GPL-3+
 Comment: In the Flatpak only: RetroArch 1.22.2 with OpenEmux patches, built
- by flatpak-builder from the public fork's tag v1.22.2-openemux.2 (commit
- 5f43df81498a31b4e53b9220f41e77b2cc33f560), with its changes listed in the
+ by flatpak-builder from the public fork's tag v1.22.2-openemux.3 (commit
+ b3c0555476e1dbcfe2d8fc2f20f9f481c5c6776a), with its changes listed in the
  fork's CHANGES-openemux.md (issue 1558). The binary is installed as
  /app/bin/retroarch and linked at the vendored path under /app (the .deb and
  .rpm do not carry it). Its licence text ships as

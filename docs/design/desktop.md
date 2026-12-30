@@ -12,7 +12,7 @@ Where the code breaks its own rule, a gap (`D-NN`) says what and recommends a fi
 - [Library](#library): view modes, card sizes and zoom, ROM card, overlays and badges, cartridge grid, Table, grouped pages, selection, drag and drop, capture pages, Statistics
 - [Menus](#menus): context menus, view-mode menu, import menu
 - [Game details](#game-details): the details dialog, the achievements list
-- [Dialogs](#dialogs): alert dialogs, import flow, artwork, share, netplay, cheats, setup import, bulk metadata, cartridge color, smart playlist, bug report, about, shortcuts
+- [Dialogs](#dialogs): alert dialogs, import flow, artwork, share, netplay, Graphics, the in-game bar, cheats, setup import, bulk metadata, cartridge color, smart playlist, bug report, about, shortcuts
 - [Settings](#settings): the preferences dialog, its pages and row types, adding a setting
 - [Themes](#themes): theme picker, ready-made theme cards, wallpaper rows, theme editor and preview, what a user theme may change
 - [Onboarding](#onboarding): first boot window, welcome tour
@@ -391,7 +391,14 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 **States:** console default (no reset arrow), the game's own value (reset arrow, Game details subtitle "Its own: …"); test unavailable (`.dim-label` row: "Close the running game to test."), running (progress row, Find insensitive), answered (result row and buttons), stopped or failed (a toast; nothing saved). Nothing is saved until a value is picked or an answer applied.
 ![A game's Graphics: its own Resolution and a test's answer](img/desktop/graphics-game.webp)
 ![A console's Graphics, from Preferences › Cores](img/desktop/graphics-console.webp)
+![A DS game's Graphics: "Screen layout" first, the game's own layout](img/desktop/graphics-ds.webp)
+For the DS and 3DS, "Screen layout" is the first setting (issue 1574): six values in the same order everywhere ("Top and bottom", "Side by side", "Top screen only", "Bottom screen only", "Top screen large", "Bottom screen large"), whatever the core calls them; the layout a game ends on, changed from the in-game bar or its key, becomes the game's own value here.
 Big Picture: a list on the details page, a group on the console's Settings page and a pause-menu page ([Big Picture](big-picture.md#game-details)). Android: issue 1529's other part.
+
+### In-game bar
+**For:** the controls over a running game (issues 469, 1546), drawn by RetroArch as an input overlay, not by GTK. **Use when / not when:** an action a player needs during play that RetroArch can run as a hotkey; anything that needs a choice or text goes to the pause menu or RetroArch's own menu.
+**Built from:** `scripts/build_overlay.py`, which renders every button (`btn_*.png`, Lucide-style 24-unit icons on a `raised` tile) and writes `src/openemux/data/overlay/openemux-bar.cfg` with one page per combination of toggles (the overlay has no state, so a toggle is a page swap) and its semi-transparent twin; `core/overlay_bar.py` stages and picks them. Each button is a RetroArch hotkey action (`menu_toggle`, `toggle_fast_forward`, ...). Groups, separated by thin dividers: Quit; Menu; Pause, Reset, Slow motion, Fast forward, Rewind; Save and Load state; Volume (mute, -, +); Fullscreen; Hide controls. The DS and 3DS bar (`openemux-bar-dual.cfg`, issue 1574) adds "Screen layout" (two stacked screens) before Hide controls: each press is the `screen_layout_next` hotkey of our RetroArch, the next of the six layouts, live. The same action is a control of its own ("Next screen layout", F7 by default) in Settings › Controls, so a key or a pad button does what the button does.
+**States:** shown, hidden (only the show button); a toggle on (Fast forward, Slow motion, Mute, Pause) is its tile in `accent`; opaque or semi-transparent. The DS/3DS bar only with our RetroArch from `1.22.2-openemux.3`; any other RetroArch gets the plain bar.
 
 ### Setup import and portable import
 **For:** bringing over an old RetroArch or ES-DE setup (issue 1173), and copying the profile into a portable folder (issue 768).

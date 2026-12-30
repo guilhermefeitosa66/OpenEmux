@@ -747,3 +747,61 @@ class StaticEyeTests(unittest.TestCase):
     def test_an_unreadable_bar_is_left_as_it_was(self):
         with self.assertLogs("openemux.core.overlay_bar", level="WARNING"):
             self.assertIsNone(overlay_bar.write_without_shader_swap(Path(self._tmp.name) / "none.cfg"))
+
+
+class ScreenLayoutBarTests(unittest.TestCase):
+    """Issue 1574: the DS and 3DS bar, with the "Screen layout" button."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.staged = overlay_bar.stage_assets(Path(self._tmp.name) / "runtime")
+
+    values = staticmethod(BezelOverlayTests.values)
+
+    def test_the_dual_bar_is_the_plain_one_with_the_layout_button_on_every_shown_page(self):
+        for plain_cfg, dual_cfg in ((overlay_bar.OVERLAY_CFG, overlay_bar.DUAL_CFG),
+                                    (overlay_bar.TRANSLUCENT_CFG, overlay_bar.DUAL_TRANSLUCENT_CFG)):
+            with self.subTest(cfg=dual_cfg.name):
+                plain, dual = self.values(plain_cfg), self.values(dual_cfg)
+                self.assertEqual(dual["overlays"], plain["overlays"])
+                for page in range(int(plain["overlays"])):
+                    actions = [value.split(",")[0] for key, value in dual.items()
+                               if re.fullmatch(rf"overlay{page}_desc\d+", key)]
+                    shown = dual[f"overlay{page}_name"].startswith("b")
+                    self.assertEqual(actions.count("screen_layout_next"), 1 if shown else 0)
+                    self.assertEqual(len(actions), int(plain[f"overlay{page}_descs"]) + (1 if shown else 0))
+        self.assertNotIn("screen_layout_next", overlay_bar.OVERLAY_CFG.read_text(encoding="utf-8"))
+        self.assertTrue((overlay_bar.OVERLAY_DIR / "btn_layout.png").is_file())
+
+    def test_it_is_staged_with_the_rest(self):
+        self.assertEqual(overlay_bar.dual_cfg(self.staged), self.staged / "openemux-bar-dual.cfg")
+        self.assertTrue(overlay_bar.dual_cfg(self.staged).is_file())
+        self.assertEqual(overlay_bar.dual_cfg(self.staged, translucent=True),
+                         self.staged / "openemux-bar-dual-translucent.cfg")
+
+    def test_the_layouts_are_listed_in_the_cores_own_options(self):
+        listed = overlay_bar.screen_layouts_override("desmume_libretro.so", "NDS")["openemux_screen_layouts"]
+        self.assertEqual(listed.strip('"').split("|"), [
+            "desmume_screens_layout=top/bottom",
+            "desmume_screens_layout=left/right",
+            "desmume_screens_layout=top only",
+            "desmume_screens_layout=bottom only",
+            "desmume_screens_layout=hybrid/top;desmume_hybrid_showboth_screens=disabled",
+            "desmume_screens_layout=hybrid/bottom;desmume_hybrid_showboth_screens=disabled",
+        ])
+        azahar = overlay_bar.screen_layouts_override("azahar_libretro.so", "N3DS")["openemux_screen_layouts"]
+        self.assertIn("|citra_layout_option=large_screen;citra_swap_screen=Bottom", azahar)
+        self.assertTrue(azahar.startswith('"citra_layout_option=default;citra_swap_screen=Top|'))
+
+    def test_no_list_for_a_core_without_a_layout(self):
+        self.assertEqual(overlay_bar.screen_layouts_override("mgba_libretro.so", "GBA"), {})
+        self.assertEqual(overlay_bar.screen_layouts_override("melondsds_libretro.so", "NDS"), {})
+
+    def test_a_bezel_goes_under_the_dual_bar_too(self):
+        image = Path(self._tmp.name) / "frame.png"
+        image.write_bytes(b"\x89PNG fake bezel")
+        path = overlay_bar.write_bezel_overlay(self.staged, image, source=overlay_bar.dual_cfg(self.staged))
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("screen_layout_next", text)
+        self.assertIn("bezel.png", text)

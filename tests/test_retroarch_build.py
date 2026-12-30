@@ -163,3 +163,17 @@ class TheRealRunnerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScreenLayoutHotkeyTests(unittest.TestCase):
+    """Issue 1574: the ``screen_layout_next`` hotkey came with our third build."""
+
+    def test_only_our_builds_from_the_third_have_it(self):
+        self.assertTrue(retroarch_build.has_screen_layout_hotkey("1.22.2-openemux.3"))
+        self.assertTrue(retroarch_build.has_screen_layout_hotkey("1.22.2-openemux.12"))
+        self.assertFalse(retroarch_build.has_screen_layout_hotkey("1.22.2-openemux.2"))
+        # A fork rebased on a newer RetroArch starts its count again.
+        self.assertTrue(retroarch_build.has_screen_layout_hotkey("1.23.0-openemux.1"))
+        self.assertFalse(retroarch_build.has_screen_layout_hotkey("1.21.0-openemux.9"))
+        self.assertFalse(retroarch_build.has_screen_layout_hotkey("1.22.2"))
+        self.assertFalse(retroarch_build.has_screen_layout_hotkey(None))

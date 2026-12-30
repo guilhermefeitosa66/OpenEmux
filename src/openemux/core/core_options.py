@@ -89,6 +89,9 @@ class CoreOption:
 #: for every console: each core maps the ones it has to its own keys, and a
 #: console shows only what its current core supports.
 GRAPHICS_LABELS = {
+    # The DS and 3DS screens (issues 1306, 1392, 1574): a Graphics setting
+    # so that a game can have its own, which the in-game bar also sets.
+    "screen_layout": ("core_options.ds_layout", "graphics.screen_layout.description"),
     "resolution": ("graphics.resolution", "graphics.resolution.description"),
     "texture_filter": ("graphics.texture_filter", "graphics.texture_filter.description"),
     "anisotropy": ("graphics.anisotropy", "graphics.anisotropy.description"),
@@ -131,6 +134,16 @@ def _scaled(values, native, factors):
 
 def _numbered(count, start=1):
     return [str(n) for n in range(start, start + count)]
+
+
+#: The DS and 3DS screen layouts (issue 1574), in the in-game bar's order,
+#: by the name of each in ``core_options.ds_layout.*``.
+SCREEN_LAYOUTS = ("top_bottom", "side_by_side", "top_only", "bottom_only", "large_top", "large_bottom")
+
+
+def _layout_labels(*values):
+    """A layout option's ``value_label_keys``: its values in ``SCREEN_LAYOUTS`` order."""
+    return {value: f"core_options.ds_layout.{name}" for value, name in zip(values, SCREEN_LAYOUTS)}
 
 
 # Keys, values, defaults and the cores' own "(Restart)" markings below were
@@ -364,22 +377,25 @@ CORE_OPTIONS = {
         ),
     ],
     # Nintendo DS: how the two screens are laid out (issue 1306), with the
-    # four layouts the Android app offers and their names. Keys, values and
-    # defaults read from the buildbot's desmume_libretro.so and
-    # melonds_libretro.so and from each core's libretro_core_options.h; the
-    # cores also offer the reversed and hybrid layouts, left out.
+    # four layouts the Android app offers and their names, and the two
+    # "large" ones of the in-game bar (issue 1574): one screen large, the
+    # other small beside it at the bottom, the cores' hybrid layouts with
+    # only the other screen small. Keys, values and defaults read from the
+    # buildbot's desmume_libretro.so and melonds_libretro.so and from each
+    # core's libretro_core_options.h; the reversed layouts are left out.
     "desmume": [
         CoreOption(
             "desmume_screens_layout",
             "core_options.ds_layout",
-            ["top/bottom", "left/right", "top only", "bottom only"],
+            ["top/bottom", "left/right", "top only", "bottom only", "hybrid/top", "hybrid/bottom"],
             "top/bottom",
-            value_label_keys={
-                "top/bottom": "core_options.ds_layout.top_bottom",
-                "left/right": "core_options.ds_layout.side_by_side",
-                "top only": "core_options.ds_layout.top_only",
-                "bottom only": "core_options.ds_layout.bottom_only",
+            value_label_keys=_layout_labels(
+                "top/bottom", "left/right", "top only", "bottom only", "hybrid/top", "hybrid/bottom"),
+            writes={
+                value: {"desmume_screens_layout": value, "desmume_hybrid_showboth_screens": "disabled"}
+                for value in ("hybrid/top", "hybrid/bottom")
             },
+            setting="screen_layout",
         ),
         _graphics(
             "desmume_internal_resolution", "resolution", _DESMUME_SIZES, "256x192",
@@ -390,14 +406,15 @@ CORE_OPTIONS = {
         CoreOption(
             "melonds_screen_layout",
             "core_options.ds_layout",
-            ["Top/Bottom", "Left/Right", "Top Only", "Bottom Only"],
+            ["Top/Bottom", "Left/Right", "Top Only", "Bottom Only", "Hybrid Top", "Hybrid Bottom"],
             "Top/Bottom",
-            value_label_keys={
-                "Top/Bottom": "core_options.ds_layout.top_bottom",
-                "Left/Right": "core_options.ds_layout.side_by_side",
-                "Top Only": "core_options.ds_layout.top_only",
-                "Bottom Only": "core_options.ds_layout.bottom_only",
+            value_label_keys=_layout_labels(
+                "Top/Bottom", "Left/Right", "Top Only", "Bottom Only", "Hybrid Top", "Hybrid Bottom"),
+            writes={
+                "Hybrid Top": {"melonds_screen_layout": "Hybrid Top", "melonds_hybrid_small_screen": "Bottom"},
+                "Hybrid Bottom": {"melonds_screen_layout": "Hybrid Bottom", "melonds_hybrid_small_screen": "Top"},
             },
+            setting="screen_layout",
         ),
         # Only its OpenGL renderer draws above 1x, and the renderer is read
         # when the game starts: a resolution above 1x turns it on too.
@@ -410,26 +427,30 @@ CORE_OPTIONS = {
             },
         ),
     ],
-    # Nintendo 3DS (issue 1392): the DS's four choices. Azahar has one option
-    # for the layout and another for which screen a single one shows, so the
-    # two "only" choices write both. Keys, values and defaults read from the
-    # buildbot's azahar_libretro.so; its "large_screen" is left out.
+    # Nintendo 3DS (issue 1392): the DS's six choices. Azahar has one option
+    # for the layout and another for which screen a single or large one is,
+    # so the "only" and "large" choices write both; its "large_screen" puts
+    # the other screen small beside it at the bottom (issue 1574). Keys,
+    # values and defaults read from the buildbot's azahar_libretro.so.
     "azahar": [
         CoreOption(
             "citra_layout_option",
             "core_options.ds_layout",
-            ["default", "side_by_side", "top_only", "bottom_only"],
+            ["default", "side_by_side", "top_only", "bottom_only", "large_top", "large_bottom"],
             "default",
-            value_label_keys={
-                "default": "core_options.ds_layout.top_bottom",
-                "side_by_side": "core_options.ds_layout.side_by_side",
-                "top_only": "core_options.ds_layout.top_only",
-                "bottom_only": "core_options.ds_layout.bottom_only",
-            },
+            value_label_keys=_layout_labels(
+                "default", "side_by_side", "top_only", "bottom_only", "large_top", "large_bottom"),
+            # Every value sets the swap too: stepping on from a bottom layout
+            # must not leave the screens swapped (issue 1574 review).
             writes={
+                "default": {"citra_layout_option": "default", "citra_swap_screen": "Top"},
+                "side_by_side": {"citra_layout_option": "side_by_side", "citra_swap_screen": "Top"},
                 "top_only": {"citra_layout_option": "single_screen", "citra_swap_screen": "Top"},
                 "bottom_only": {"citra_layout_option": "single_screen", "citra_swap_screen": "Bottom"},
+                "large_top": {"citra_layout_option": "large_screen", "citra_swap_screen": "Top"},
+                "large_bottom": {"citra_layout_option": "large_screen", "citra_swap_screen": "Bottom"},
             },
+            setting="screen_layout",
         ),
         _graphics(
             "citra_resolution_factor", "resolution", _AZAHAR_SCALES, "1",
@@ -731,6 +752,45 @@ def resolution_option(core_filename, console):
     return None
 
 
+def screen_layout_option(core_filename, console):
+    """This core's Screen layout for this console (issue 1574), or ``None``."""
+    for option in graphics_options(core_filename, console):
+        if option.setting == "screen_layout":
+            return option
+    return None
+
+
+def layout_writes(option, name):
+    """The core's own options for the layout called ``name`` in ``SCREEN_LAYOUTS``."""
+    value = option.values[SCREEN_LAYOUTS.index(name)]
+    return dict(option.writes.get(value) or {option.key: value})
+
+
+def option_keys(option):
+    """Every key of the core's that ``option``'s values write."""
+    keys = {option.key}
+    for written in option.writes.values():
+        keys.update(written)
+    return keys
+
+
+def collapse(option, values):
+    """The value of ``option`` that the core's ``values`` stand for, or ``None``.
+
+    The reverse of ``expand``: Azahar's ``single_screen`` with ``Top`` is
+    ``top_only``. A value whose every write matches wins; then one of the
+    option's own values on its key alone (DeSmuME's hybrid layout with both
+    small screens, set in RetroArch's menu). A value the option does not
+    offer is ``None``.
+    """
+    for value in option.values:
+        written = option.writes.get(value)
+        if written and all(values.get(key) == want for key, want in written.items()):
+            return value
+    value = values.get(option.key)
+    return value if value in option.values and value not in option.writes else None
+
+
 def description_key(option):
     """The i18n key of the one line under a Graphics setting."""
     return GRAPHICS_LABELS[option.setting][1]
@@ -864,7 +924,8 @@ class LaunchOptionsFile:
     its folder is not known.
     """
 
-    def __init__(self, path, written, owned, opt_path, user_keys=(), baseline=None, rom_path=None, console=None):
+    def __init__(self, path, written, owned, opt_path, user_keys=(), baseline=None, rom_path=None, console=None,
+                 core=None):
         self.path = path
         self.written = dict(written)
         self.owned = frozenset(owned)
@@ -878,6 +939,14 @@ class LaunchOptionsFile:
         self.baseline = dict(baseline or {})
         self.rom_path = rom_path
         self.console = console
+        #: The DS and 3DS screen layout (issue 1574): set in the running game,
+        #: from the in-game bar or RetroArch's menu, it is the game's own
+        #: choice, kept by ``keep_screen_layout`` -- neither carried into the
+        #: core's ``.opt`` nor a change "made in RetroArch".
+        self.layout = screen_layout_option(core, console) if core and rom_path and console else None
+        self.core = core
+        if self.layout is not None:
+            self.own(option_keys(self.layout))
 
     def own(self, keys):
         """Make ``keys`` OpenEmux's: a value set in the running game (issue 1530).
@@ -913,6 +982,30 @@ class LaunchOptionsFile:
             for key, value in ended.items()
             if key in self.user_keys and self.written.get(key) != value
         }
+
+    def keep_screen_layout(self, store, ended=None):
+        """Keep the layout the game ended on as the game's own; returns whether it moved."""
+        if store is None or self.layout is None:
+            return False
+        ended = self._ended() if ended is None else ended
+        if not ended:
+            return False
+        now = collapse(self.layout, ended)
+        # Against what the game would start on now, not what this launch
+        # wrote: the pause menu may have stored another layout since.
+        try:
+            kept = store.effective(self.rom_path, self.console, self.core).get(self.layout.key)
+        except (OSError, ValueError):
+            kept = None
+        if now is None or now == (kept or self.layout.default):
+            return False
+        try:
+            store.set_for_rom(self.rom_path, self.console, self.core, self.layout.key, now)
+        except (OSError, ValueError) as exc:
+            logger.warning("core options: cannot keep the screen layout for %s: %s", self.rom_path, exc)
+            return False
+        logger.info("screen layout kept for the game: %s=%s", self.layout.key, now)
+        return True
 
     def keep_user_changes(self, store, ended=None):
         """Keep the game's own changes in ``store``; returns whether its layer moved."""

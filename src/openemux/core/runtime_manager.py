@@ -608,7 +608,8 @@ class RuntimeManager:
         RetroArch's menu (issue 1434). Called from every path that sees the game gone
         -- the poll, a launch or a stop that finds it already over, the app's
         own blocking stop -- since only the first of them may ever run. And
-        the settings the user changed in RetroArch for the game (issue 1567).
+        the settings the user changed in RetroArch for the game (issue 1567),
+        and the DS or 3DS screen layout it ended on (issue 1574).
         """
         if proc is None or getattr(proc, "_openemux_finished_remembered", False):
             return
@@ -621,6 +622,8 @@ class RuntimeManager:
         self._remember_volume(log_path)
         launch_options = getattr(proc, "_openemux_core_options", None)
         if launch_options is not None:
+            # The DS or 3DS screen layout the game ended on (issue 1574).
+            launch_options.keep_screen_layout(getattr(self.config_manager, "core_options", None))
             launch_options.write_back()
         # What the user changed in RetroArch for this game (issue 1567).
         layer = getattr(self.config_manager, "retroarch_user", None)

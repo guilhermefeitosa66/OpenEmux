@@ -499,7 +499,20 @@ class RetroArchLauncher:
             "libretro_log_level": '"1"',
         }
 
-    def _bezel_overlay(self, console, overlay_dir, shader_dir, reserve=False):
+    def _layout_overlay(self, console, core_filename, overlay_dir, version=None):
+        """The DS and 3DS bar, with "Screen layout", or ``None`` (issue 1574).
+
+        Only on our RetroArch from the build that has the
+        ``screen_layout_next`` hotkey the button sends (``version``, as
+        ``retroarch_build.version_of`` gives it), and only for a core with a
+        screen layout.
+        """
+        if (not retroarch_build.has_screen_layout_hotkey(version)
+                or core_options.screen_layout_option(core_filename, console) is None):
+            return None
+        return overlay_bar.dual_cfg(overlay_dir, translucent=self._translucent_bar())
+
+    def _bezel_overlay(self, console, overlay_dir, shader_dir, reserve=False, source=None):
         """The bar with the console's bezel under it, or ``None`` (issue #507).
 
         The bezel shrinks with the game wherever the game is kept above the
@@ -531,7 +544,7 @@ class RetroArchLauncher:
             margin_active,
         )
         return overlay_bar.write_bezel_overlay(
-            overlay_dir, image, translucent=translucent, margin_active=margin_active
+            overlay_dir, image, translucent=translucent, margin_active=margin_active, source=source
         )
 
     def _bar_source(self, overlay_dir, overlay_cfg):
@@ -630,6 +643,9 @@ class RetroArchLauncher:
         # With a bezel, the bar's pages with it drawn under them (issue #507).
         overrides.update(overlay_bar.runtime_overrides(
             overlay_dir, self._translucent_bar(), overlay_cfg=overlay_cfg))
+        # What the DS and 3DS "next screen layout" hotkey steps through
+        # (issue 1574), from the bar's button or a key.
+        overrides.update(overlay_bar.screen_layouts_override(core_filename, console))
         arcade = self._arcade_overrides(console)
         overrides.update(arcade)
         if shader_dir:
@@ -1568,6 +1584,7 @@ class RetroArchLauncher:
             baseline={key: without_layer[key] for key in user_keys if key in without_layer},
             rom_path=rom_path,
             console=resolve_system_id(console),
+            core=core_filename,
         )
         return str(path)
 
@@ -1802,7 +1819,13 @@ class RetroArchLauncher:
             overlay_dir,
             keep_strip=keep_strip,
         )
-        overlay_cfg = self._bezel_overlay(system_id, overlay_dir, shader_dir, reserve=reserve)
+        layout_cfg = self._layout_overlay(
+            system_id, core_filename, overlay_dir,
+            version=retroarch_build.version_of(launch_prefix, env=host_env(os.environ)),
+        )
+        overlay_cfg = self._bezel_overlay(
+            system_id, overlay_dir, shader_dir, reserve=reserve, source=layout_cfg
+        ) or layout_cfg
         if netplay is not None:
             overlay_cfg = self._netplay_overlay(overlay_dir, overlay_cfg, netplay) or overlay_cfg
         if not overlay_bar.swaps_shader(shader_dir, keep_strip):

@@ -143,8 +143,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/guilhermefeitosa66/openemux-retroarch.git
-        tag: v1.22.2-openemux.2
-        commit: 5f43df81498a31b4e53b9220f41e77b2cc33f560
+        tag: v1.22.2-openemux.3
+        commit: b3c0555476e1dbcfe2d8fc2f20f9f481c5c6776a
 
   - python3-pyyaml.yaml
   - python3-xlib.yaml

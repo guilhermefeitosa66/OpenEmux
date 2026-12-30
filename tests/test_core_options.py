@@ -371,16 +371,24 @@ MELONDS = "melonds_libretro.so"
 
 
 class NintendoDsScreenLayoutTests(unittest.TestCase):
-    """Issue 1306: the two DS cores' screen layout, with Android's four."""
+    """Issue 1306: the two DS cores' screen layout, with Android's four and
+    the in-game bar's two large ones (issue 1574)."""
 
-    def test_both_ds_cores_offer_the_same_four_layouts(self):
-        [desmume] = core_options.advanced_options(DESMUME, "NDS")
-        [melonds] = core_options.advanced_options(MELONDS, "NDS")
+    def test_both_ds_cores_offer_the_same_six_layouts(self):
+        desmume = core_options.screen_layout_option(DESMUME, "NDS")
+        melonds = core_options.screen_layout_option(MELONDS, "NDS")
+        self.assertEqual(core_options.advanced_options(DESMUME, "NDS"), [])
         self.assertEqual(desmume.key, "desmume_screens_layout")
-        self.assertEqual(desmume.values, ["top/bottom", "left/right", "top only", "bottom only"])
+        self.assertEqual(
+            desmume.values,
+            ["top/bottom", "left/right", "top only", "bottom only", "hybrid/top", "hybrid/bottom"],
+        )
         self.assertEqual(desmume.default, "top/bottom")
         self.assertEqual(melonds.key, "melonds_screen_layout")
-        self.assertEqual(melonds.values, ["Top/Bottom", "Left/Right", "Top Only", "Bottom Only"])
+        self.assertEqual(
+            melonds.values,
+            ["Top/Bottom", "Left/Right", "Top Only", "Bottom Only", "Hybrid Top", "Hybrid Bottom"],
+        )
         self.assertEqual(melonds.default, "Top/Bottom")
         self.assertEqual(desmume.label_key, melonds.label_key)
         said = [[core_options.value_label(v, o, lambda key: key) for v in o.values]
@@ -391,7 +399,56 @@ class NintendoDsScreenLayoutTests(unittest.TestCase):
             "core_options.ds_layout.side_by_side",
             "core_options.ds_layout.top_only",
             "core_options.ds_layout.bottom_only",
+            "core_options.ds_layout.large_top",
+            "core_options.ds_layout.large_bottom",
         ])
+
+    def test_it_is_the_first_graphics_setting(self):
+        for core in (DESMUME, MELONDS):
+            first = core_options.graphics_options(core, "NDS")[0]
+            self.assertEqual(first.setting, "screen_layout")
+            self.assertEqual(core_options.description_key(first), "graphics.screen_layout.description")
+        self.assertIsNone(core_options.screen_layout_option("mgba_libretro.so", "GBA"))
+
+    def test_a_large_screen_shows_only_the_other_one_small(self):
+        self.assertEqual(
+            core_options.expand(DESMUME, {"desmume_screens_layout": "hybrid/bottom"}, "NDS"),
+            {"desmume_screens_layout": "hybrid/bottom", "desmume_hybrid_showboth_screens": "disabled"},
+        )
+        self.assertEqual(
+            core_options.expand(MELONDS, {"melonds_screen_layout": "Hybrid Top"}, "NDS"),
+            {"melonds_screen_layout": "Hybrid Top", "melonds_hybrid_small_screen": "Bottom"},
+        )
+        self.assertEqual(
+            core_options.expand(MELONDS, {"melonds_screen_layout": "Hybrid Bottom"}, "NDS"),
+            {"melonds_screen_layout": "Hybrid Bottom", "melonds_hybrid_small_screen": "Top"},
+        )
+
+    def test_layout_writes_are_the_cores_own_options_for_a_name(self):
+        desmume = core_options.screen_layout_option(DESMUME, "NDS")
+        self.assertEqual(core_options.layout_writes(desmume, "top_only"), {"desmume_screens_layout": "top only"})
+        self.assertEqual(
+            core_options.layout_writes(desmume, "large_top"),
+            {"desmume_screens_layout": "hybrid/top", "desmume_hybrid_showboth_screens": "disabled"},
+        )
+        self.assertEqual(
+            core_options.option_keys(desmume), {"desmume_screens_layout", "desmume_hybrid_showboth_screens"}
+        )
+
+    def test_collapse_finds_the_layout_the_cores_options_stand_for(self):
+        melonds = core_options.screen_layout_option(MELONDS, "NDS")
+        self.assertEqual(
+            core_options.collapse(
+                melonds, {"melonds_screen_layout": "Hybrid Bottom", "melonds_hybrid_small_screen": "Top"}),
+            "Hybrid Bottom",
+        )
+        self.assertEqual(core_options.collapse(melonds, {"melonds_screen_layout": "Left/Right"}), "Left/Right")
+        # A hybrid layout with both small screens, chosen in RetroArch's menu,
+        # is not the bar's: nothing to keep.
+        self.assertIsNone(core_options.collapse(
+            melonds, {"melonds_screen_layout": "Hybrid Top", "melonds_hybrid_small_screen": "Duplicate"}))
+        self.assertIsNone(core_options.collapse(melonds, {"melonds_screen_layout": "Bottom/Top"}))
+        self.assertIsNone(core_options.collapse(melonds, {}))
 
     def test_top_and_bottom_is_never_written(self):
         self.assertEqual(core_options.sanitize(DESMUME, {"desmume_screens_layout": "top/bottom"}, "NDS"), {})
@@ -401,7 +458,7 @@ class NintendoDsScreenLayoutTests(unittest.TestCase):
         )
 
     def test_the_layouts_left_out_are_refused(self):
-        for value in ("bottom/top", "right/left", "hybrid/top"):
+        for value in ("bottom/top", "right/left", "quick switch"):
             self.assertEqual(core_options.sanitize(DESMUME, {"desmume_screens_layout": value}, "NDS"), {})
 
     def test_the_option_prefix_finds_each_cores_options_file(self):
@@ -724,3 +781,105 @@ class OwningAKeyTests(unittest.TestCase):
             self.assertEqual(launch.changes(), {"dolphin_efb_scale": "3", "other": "b"})
             launch.own({"dolphin_efb_scale": "3"})
             self.assertEqual(launch.changes(), {"other": "b"})
+
+
+class KeepingTheScreenLayoutTests(unittest.TestCase):
+    """Issue 1574: the layout a DS or 3DS game ended on is the game's own."""
+
+    ROM = "/roms/nds/game.nds"
+
+    def setUp(self):
+        self._dir = TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.base = Path(self._dir.name)
+        self.runtime = self.base / "coreopts_nds_stamp.cfg"
+        self.store = CoreOptionsStore(self.base / "core_options.config")
+
+    def _launch(self, written, core=DESMUME, console="NDS", rom=ROM, owned=(), user_keys=()):
+        self.runtime.write_text(core_options.render_options_file(written), encoding="utf-8")
+        return core_options.LaunchOptionsFile(
+            str(self.runtime), written, owned, None, user_keys=user_keys, rom_path=rom, console=console,
+            core=core)
+
+    def _ended(self, values):
+        self.runtime.write_text(core_options.render_options_file(values), encoding="utf-8")
+
+    def test_the_layout_keys_are_openemuxs(self):
+        launch = self._launch({"desmume_screens_layout": "top/bottom"}, user_keys={"desmume_screens_layout"})
+        self.assertIn("desmume_hybrid_showboth_screens", launch.owned)
+        self.assertNotIn("desmume_screens_layout", launch.user_keys)
+        self._ended({"desmume_screens_layout": "left/right", "desmume_hybrid_showboth_screens": "enabled"})
+        self.assertEqual(launch.changes(), {})
+        self.assertEqual(launch.user_changes(), {})
+
+    def test_a_layout_chosen_in_the_game_is_kept_for_it(self):
+        launch = self._launch({"desmume_screens_layout": "top/bottom"})
+        self._ended({"desmume_screens_layout": "hybrid/bottom", "desmume_hybrid_showboth_screens": "disabled"})
+        with self.assertLogs("openemux.core.core_options", level="INFO"):
+            self.assertTrue(launch.keep_screen_layout(self.store))
+        self.assertEqual(self.store.get_for_rom(self.ROM, "NDS", DESMUME), {"desmume_screens_layout": "hybrid/bottom"})
+
+    def test_a_3ds_layout_is_kept_by_its_own_name(self):
+        launch = self._launch({"citra_layout_option": "default"}, core="azahar_libretro.so", console="N3DS")
+        self._ended({"citra_layout_option": "single_screen", "citra_swap_screen": "Bottom"})
+        self.assertTrue(launch.keep_screen_layout(self.store))
+        self.assertEqual(
+            self.store.get_for_rom(self.ROM, "N3DS", "azahar_libretro.so"), {"citra_layout_option": "bottom_only"})
+
+    def test_the_layout_it_started_on_is_not_kept(self):
+        self.store.set_for_console("NDS", DESMUME, "desmume_screens_layout", "left/right")
+        launch = self._launch({"desmume_screens_layout": "left/right"})
+        self._ended({"desmume_screens_layout": "left/right"})
+        self.assertFalse(launch.keep_screen_layout(self.store))
+        self.assertEqual(self.store.game_values(self.ROM), {})
+
+    def test_the_default_is_not_pinned_on_every_game(self):
+        # Nothing chosen: the launch did not write the key, and the game ends
+        # on the core's default.
+        launch = self._launch({"desmume_pointer_type": "touch"})
+        self._ended({"desmume_pointer_type": "touch", "desmume_screens_layout": "top/bottom"})
+        self.assertFalse(launch.keep_screen_layout(self.store))
+        self.assertEqual(self.store.game_values(self.ROM), {})
+
+    def test_back_to_the_launchs_layout_after_the_pause_menu_chose_another(self):
+        # Review of issue 1574: the pause menu stored Side by side during
+        # play; the bar then went back to Top and bottom, where the game ends.
+        launch = self._launch({"desmume_screens_layout": "top/bottom"})
+        self.store.set_for_rom(self.ROM, "NDS", DESMUME, "desmume_screens_layout", "left/right")
+        self._ended({"desmume_screens_layout": "top/bottom"})
+        self.assertTrue(launch.keep_screen_layout(self.store))
+        self.assertEqual(self.store.get_for_rom(self.ROM, "NDS", DESMUME)["desmume_screens_layout"], "top/bottom")
+
+    def test_a_store_that_cannot_be_read_counts_as_nothing_kept(self):
+        launch = self._launch({"desmume_screens_layout": "top/bottom"})
+        self._ended({"desmume_screens_layout": "left/right"})
+        with mock.patch.object(self.store, "effective", side_effect=ValueError("bad")):
+            self.assertTrue(launch.keep_screen_layout(self.store))
+
+    def test_the_3ds_layouts_after_a_bottom_one_put_the_top_screen_back(self):
+        option = core_options.screen_layout_option("azahar_libretro.so", "N3DS")
+        for name in ("top_bottom", "side_by_side"):
+            self.assertEqual(core_options.layout_writes(option, name)["citra_swap_screen"], "Top")
+
+    def test_a_layout_the_bar_does_not_offer_is_left_alone(self):
+        launch = self._launch({"desmume_screens_layout": "top/bottom"})
+        self._ended({"desmume_screens_layout": "bottom/top"})
+        self.assertFalse(launch.keep_screen_layout(self.store))
+
+    def test_nothing_to_keep_without_a_store_a_file_or_a_layout(self):
+        launch = self._launch({"desmume_screens_layout": "top/bottom"})
+        self.assertFalse(launch.keep_screen_layout(None))
+        self.runtime.unlink()
+        self.assertFalse(launch.keep_screen_layout(self.store))
+        other = self._launch({"gambatte_gb_colorization": "auto"}, core="gambatte_libretro.so", console="GB")
+        self.assertIsNone(other.layout)
+        self.assertFalse(other.keep_screen_layout(self.store))
+        no_game = self._launch({"desmume_screens_layout": "top/bottom"}, rom=None)
+        self.assertIsNone(no_game.layout)
+
+    def test_a_store_that_cannot_be_written_is_reported_not_raised(self):
+        launch = self._launch({"desmume_screens_layout": "top/bottom"})
+        self._ended({"desmume_screens_layout": "top only"})
+        with mock.patch.object(self.store, "set_for_rom", side_effect=OSError("read-only")), \
+                self.assertLogs("openemux.core.core_options", level="WARNING"):
+            self.assertFalse(launch.keep_screen_layout(self.store))

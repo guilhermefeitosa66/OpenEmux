@@ -5960,34 +5960,37 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   human confirms the picture.
 - **Restore:** "Colors" back to "Off" (step 4 does it).
 
-### RT-2615 — "Screen layout" appears under Nintendo DS, and nowhere else
+### RT-2615 — "Screen layout" is a Graphics setting of the DS and 3DS, and nowhere else
 - **Area:** Shaders
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app running (`make devbox-app`), English, "Nintendo DS" on its
   default core, DeSmuME.
 - **Steps:**
   1. Open "Settings" → "Cores" and look at the "Advanced" group.
-  2. Open the "Screen layout" row under "NDS — Nintendo DS" and look at its choices.
-  3. In "Cores per Console", pick melonDS for "Nintendo DS" and look at "Advanced" again.
-- **Expected:** Step 1: "Advanced" has one "Screen layout" row, subtitle "NDS — Nintendo DS", with
-  "Top and bottom" selected; no other console has a "Screen layout" row. Step 2: the choices are
-  "Top and bottom", "Side by side", "Top screen only" and "Bottom screen only", in the app's
-  language. Step 3: the row is still there, with the same four choices (issue 1306).
+  2. Open the "Graphics" row under "NDS — Nintendo DS" and open its "Screen layout" choices.
+  3. In "Cores per Console", pick melonDS for "Nintendo DS" and repeat step 2.
+- **Expected:** Step 1: no "Screen layout" row in "Advanced"; "Nintendo DS" and "Nintendo 3DS"
+  have a "Graphics" row. Step 2: "Screen layout" is the dialog's first setting, on "Top and bottom",
+  with six choices: "Top and bottom", "Side by side", "Top screen only", "Bottom screen only",
+  "Top screen large" and "Bottom screen large", in the app's language. Step 3: the same six
+  (issues 1306, 1574). No other console's Graphics has "Screen layout".
 - **Check:** one `make devbox-shot` per step; suite files `tests/test_core_options.py`
-  (`NintendoDsScreenLayoutTests`), `tests/test_preferences.py` (`TheDsScreenLayoutRowTests`).
+  (`NintendoDsScreenLayoutTests`), `tests/test_preferences.py` (`TheDsScreenLayoutRowTests`),
+  `tests/test_graphics_dialog.py` (`test_a_ds_game_has_the_six_screen_layouts_first`).
 - **Restore:** Put "Nintendo DS" back on its default core.
 
 ### RT-2616 — Big Picture offers the same DS screen layout as the desktop
 - **Area:** Shaders
 - **Mode:** AUTO-UI
-- **Preconditions:** The devbox app running, "Nintendo DS" on DeSmuME, "Screen layout" under
-  "NDS — Nintendo DS" set to "Side by side" in the desktop's "Settings" → "Cores" → "Advanced".
+- **Preconditions:** The devbox app running, "Nintendo DS" on DeSmuME, "Screen layout" in the
+  desktop's "Settings" → "Cores" → "Graphics" of "NDS — Nintendo DS" set to "Side by side".
 - **Steps:**
   1. Open Big Picture, then "Settings" → "Consoles" → "Nintendo DS", and look at "Screen layout".
-  2. Press A on it, pick "Top and bottom", then go back to the desktop's "Advanced" group.
-- **Expected:** Step 1: the row shows "Side by side". Step 2: the chooser lists the same four
+  2. Press A on it, pick "Top and bottom", then go back to the desktop's Graphics dialog of the
+     console.
+- **Expected:** Step 1: the row shows "Side by side". Step 2: the chooser lists the same six
   choices with "Side by side" marked; afterwards the row shows "Top and bottom", and so does the
-  desktop row (issue 1306).
+  desktop (issues 1306, 1574).
 - **Check:** one `make devbox-shot` per step; suite file `tests/test_bigpicture_settings.py`
   (`test_the_ds_screen_layout_is_a_choice_shared_with_the_desktop`).
 - **Restore:** "Screen layout" back to "Top and bottom" (step 2 does it).
@@ -34870,3 +34873,94 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   (`test_the_more_button_opens_the_menu_at_itself_not_at_the_row_start`,
   `test_a_right_click_opens_the_menu_at_the_pointer`) and `tests/test_console_sidebar.py`
   (`test_a_row_menu_points_where_it_was_asked_to`).
+
+## Desktop — Switch the DS and 3DS screen layout while playing (issue 1574)
+
+### RT-3089 — "Screen layout" on the bar steps through the six layouts, live
+- **Area:** In-game bar
+- **Mode:** MANUAL
+- **Preconditions:** The packages' own RetroArch (`1.22.2-openemux.3` or later), a Nintendo DS
+  game on DeSmuME and a Nintendo 3DS game on Azahar, no layout chosen for either.
+- **Steps:**
+  1. Launch the DS game and look at the control bar.
+  2. Click "Screen layout" six times, looking at the game after each click.
+  3. Hide the bar, show it again, and click "Screen layout" once more.
+  4. Repeat steps 1 and 2 with the 3DS game, and with a Game Boy Advance game.
+- **Expected:** Step 1: the bar has a "Screen layout" button (two stacked screens) between
+  "Fullscreen" and "Hide controls". Step 2: without a restart, the game goes through "Side by
+  side", "Top screen only", "Bottom screen only", "Top screen large", "Bottom screen large" and back
+  to "Top and bottom"; the bar stays on the same state (fast forward, mute) through each change.
+  Step 3: the next layout. Step 4: the 3DS behaves the same; the Game Boy Advance bar has no
+  "Screen layout" button.
+- **Check:** human only; the game's log has `[Core Options] Screen layout N of 6.` per click.
+  Suite files `tests/test_overlay_bar.py` (`ScreenLayoutBarTests`) and
+  `tests/test_retroarch_launcher.py` (`test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only`).
+- **Restore:** "Screen layout" back to "Top and bottom" in the game's "Graphics".
+
+### RT-3090 — "Next screen layout" is a control, on F7 by default, and can be rebound
+- **Area:** Input
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running, English.
+- **Steps:**
+  1. Open "Settings" → "Controls", pick "Nintendo DS", keyboard, and look at the hotkeys.
+  2. Pick "Game Boy Advance" and look again.
+  3. Back on "Nintendo DS", bind "Next screen layout" to F3, then reset it.
+- **Expected:** Step 1: "Next screen layout" is listed, on F7. Step 2: it is not listed. Step 3:
+  the row shows F3, then F7 again. With the packages' RetroArch, F7 (or the bound key or pad
+  button) in a DS or 3DS game does what the bar's button does (RT-3089). A DS or 3DS profile saved
+  before this version gets F7 unless another action already holds it.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_input_actions.py`
+  (`test_the_screen_layout_hotkey_is_the_ds_and_3dss_only`), `tests/test_input_profiles.py`
+  (`ScreenLayoutHotkeyMigrationTests`).
+- **Restore:** step 3 does it.
+
+### RT-3091 — The layout a game ends on is that game's, and shows in its Graphics
+- **Area:** In-game bar
+- **Mode:** MANUAL
+- **Preconditions:** As RT-3089, two DS games A and B.
+- **Steps:**
+  1. Launch A, switch to "Side by side" with the bar or F7, quit.
+  2. Open A's details → "Graphics", then launch A again.
+  3. Launch B.
+  4. In A's "Graphics", reset "Screen layout"; launch A.
+- **Expected:** Step 2: "Screen layout" shows "Side by side" as A's own value, and A starts side by
+  side. Step 3: B starts on the console's layout ("Top and bottom"). Step 4: A is back on the
+  console's layout. Ending on the console's layout keeps nothing for the game.
+- **Check:** human only; suite files `tests/test_core_options.py` (`KeepingTheScreenLayoutTests`),
+  `tests/test_runtime_manager.py` (`test_the_screen_layout_the_game_ended_on_is_kept_first`),
+  `tests/test_retroarch_user_layer.py`
+  (`test_the_screen_layout_the_game_ended_on_is_the_games_setting_not_the_layer`).
+
+### RT-3092 — Big Picture's pause menu changes the layout live
+- **Area:** Big Picture
+- **Mode:** MANUAL
+- **Preconditions:** As RT-3089, in Big Picture, with a pad.
+- **Steps:**
+  1. Launch the DS game, open the pause menu → "Graphics", press A on "Screen layout" until it
+     shows "Top screen large", and resume.
+- **Expected:** Each press changes the game's layout at once, without a restart; on resume the game
+  is in "Top screen large" (the bottom screen small beside it), and the game keeps it next time.
+- **Check:** human only; suite file `tests/test_bigpicture_pause.py`.
+
+### RT-3093 — The mouse touches under the pointer in every layout
+- **Area:** In-game bar
+- **Mode:** MANUAL
+- **Preconditions:** As RT-3089, a DS game with buttons on the bottom screen.
+- **Steps:**
+  1. In each layout that shows the bottom screen ("Top and bottom", "Side by side", "Bottom screen
+     only", "Top screen large", "Bottom screen large"), click a button drawn on the bottom screen,
+     with the bar shown and hidden.
+- **Expected:** Every click touches the button under the pointer. In "Top screen large" the touch
+  screen is the small one.
+- **Check:** human only.
+
+### RT-3094 — Another RetroArch keeps the plain bar
+- **Area:** In-game bar
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a DS game with a distribution RetroArch, and with our build
+  `1.22.2-openemux.2`.
+- **Expected:** Both get the plain bar, with no "Screen layout" button (the button needs the hotkey
+  of `1.22.2-openemux.3`); the layout is still chosen in "Graphics", and applies at the next launch.
+- **Check:** suite files `tests/test_retroarch_build.py` (`ScreenLayoutHotkeyTests`),
+  `tests/test_retroarch_launcher.py` (`test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only`).

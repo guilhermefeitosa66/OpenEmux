@@ -2867,6 +2867,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/graphics-ds.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/graphics-ds",
+   "state": "the DS screen layout",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/graphics-ds.webp": {
+   "generator": "gallery",
+   "scene": "desktop/graphics-ds",
+   "state": "the DS screen layout",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/graphics-game.light.webp": {
    "generator": "gallery",
    "scene": "desktop/graphics-game",

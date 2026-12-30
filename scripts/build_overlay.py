@@ -41,6 +41,12 @@ height on the ``b...`` pages and 0 on the ``h...`` ones, and RetroArch fits the
 picture above it -- the pointer and the DS/3DS touchscreen included. The page
 swap the hide button already does is what changes it.
 
+DS and 3DS games get a variant with one more button, "Screen layout" (issue
+1574): ``openemux-bar-dual.cfg`` (and its semi-transparent twin), the same
+pages with a button that sends ``screen_layout_next``, the hotkey of
+RetroArch with OpenEmux patches that steps to the next screen layout. The
+launcher uses this variant only there, and binds the same hotkey to a key.
+
 Output is committed (``src/openemux/data/overlay``): building it needs
 GdkPixbuf's SVG loader, which the app does not. Run it again after changing
 anything here:
@@ -99,13 +105,16 @@ ICON = {
     # ui/Components.kt), so both platforms draw it alike: the eye-slash hides
     # the shown bar, the plain eye brings the hidden one back (issue 938).
     "hide": '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M4 4l16 16"/>',
+    # Two screens, one above the other: the next DS or 3DS screen layout.
+    "layout": '<rect x="6" y="2.5" width="12" height="8.5" rx="1.5"/><rect x="6" y="13" width="12" height="8.5" rx="1.5"/>',
     "show": '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6"/>',
 }
 
 #: RetroArch hotkey per stateless button. The toggles are wired below.
 ACTION = {"close": "exit_emulator", "menu": "menu_toggle", "reset": "reset",
           "save": "save_state", "load": "load_state",
-          "vdown": "volume_down", "vup": "volume_up", "fullscreen": "toggle_fullscreen"}
+          "vdown": "volume_down", "vup": "volume_up", "fullscreen": "toggle_fullscreen",
+          "layout": "screen_layout_next"}
 
 # Dock layout, the artboard's measurements: 44px buttons, 6px gaps, 8px
 # padding, dividers 1px wide with 4px either side.
@@ -114,6 +123,8 @@ ITEMS = [("btn", "close"), ("div",), ("btn", "menu"), ("div",),
          ("btn", "pause"), ("btn", "reset"), ("btn", "slow"), ("btn", "ff"), ("btn", "turbo"), ("div",),
          ("btn", "save"), ("btn", "load"), ("div",), ("vol",), ("div",),
          ("btn", "fullscreen"), ("btn", "hide")]
+#: The DS and 3DS bar: "Screen layout" between fullscreen and hide (issue 1574).
+DUAL_ITEMS = ITEMS[:-1] + [("btn", "layout"), ITEMS[-1]]
 #: The volume pill: mute first, then - and + (volume option A).
 VOL = [("mute", 48), ("sep", 1), ("vdown", 40), ("vup", 40)]
 VOL_W = sum(w for _, w in VOL)
@@ -149,12 +160,13 @@ def item_width(item):
     return {"btn": 44, "div": DIV, "vol": VOL_W}[item[0]]
 
 
-def layout():
+def layout(items=ITEMS):
     """Where every button sits: ({name: (center_x, width)}, divider xs, volume x)."""
-    row = sum(item_width(i) for i in ITEMS) + GAP * (len(ITEMS) - 1)
+    row = sum(item_width(i) for i in items) + GAP * (len(items) - 1)
+    assert row <= W, f"the bar is {row}px wide, more than the {W:.0f}px box"
     slots, dividers, vol_x = {}, [], None
     x = (W - row) / 2
-    for item in ITEMS:
+    for item in items:
         w = item_width(item)
         if item[0] == "btn":
             slots[item[1]] = (x + w / 2, w)
@@ -224,7 +236,6 @@ def page_name(state, hidden):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    slots, dividers, vol_x = layout()
     bar, div, volbg = render_pieces()
     img = {
         "close": tile_png("close", "close", fg="#ff8a80"),
@@ -255,8 +266,20 @@ def main():
         "show_translucent": tile_png("show_translucent", "show", w=40, h=40, bg="#2a2a2a",
                                      icon_px=20, opacity=SHOW_OPACITY / TRANSLUCENT_OPACITY,
                                      border="#ffffff30"),
+        "layout": tile_png("layout", "layout"),
     }
+    for name, items in (("openemux-bar", ITEMS), ("openemux-bar-dual", DUAL_ITEMS)):
+        lines = bar_lines(img, bar, div, volbg, items)
+        (OUT / f"{name}.cfg").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        translucent = [line.replace(f"= {img['show']}", f"= {img['show_translucent']}")
+                       for line in lines]
+        (OUT / f"{name}-translucent.cfg").write_text("\n".join(translucent) + "\n", encoding="utf-8")
+    print(f"{OUT}: 64 pages, margin {STRIP:.0f}px = {STRIP / H:.4f} of the height")
 
+
+def bar_lines(img, bar, div, volbg, items):
+    """The cfg's lines for the bar made of ``items``: every state, shown and hidden."""
+    slots, dividers, vol_x = layout(items)
     states = list(itertools.product((False, True), repeat=len(TOGGLES)))
     pages = [(state, hidden) for hidden in (False, True) for state in states]
     lines = [
@@ -319,12 +342,7 @@ def main():
             if target:
                 lines.append(f'{o}_desc{j}_next_target = "{target}"')
 
-    (OUT / "openemux-bar.cfg").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    translucent = [line.replace(f"= {img['show']}", f"= {img['show_translucent']}")
-                   for line in lines]
-    (OUT / "openemux-bar-translucent.cfg").write_text("\n".join(translucent) + "\n",
-                                                      encoding="utf-8")
-    print(f"{OUT}: {len(pages)} pages, margin {STRIP:.0f}px = {STRIP / H:.4f} of the height")
+    return lines
 
 
 if __name__ == "__main__":

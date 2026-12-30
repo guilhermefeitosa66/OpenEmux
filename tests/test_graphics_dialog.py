@@ -169,6 +169,17 @@ class TheGameSettingsTests(_GraphicsCase):
         self.assertEqual(self.store.game_values(self.game["path"]), {})
         self.assertFalse(row.reset_button.get_visible())
 
+    def test_a_ds_game_has_the_six_screen_layouts_first(self):
+        # Issue 1574: the layout is the game's own Graphics setting.
+        self.core = "desmume_libretro.so"
+        dialog = self.dialog()
+        self.assertEqual(dialog.rows[0].option.setting, "screen_layout")
+        labels = self.labels(dialog.rows[0])
+        self.assertEqual(len(labels), 7)  # the console's, then the six
+        self.assertEqual(labels[5], self.win.t("core_options.ds_layout.large_top"))
+        dialog.rows[0].set_selected(3)
+        self.assertEqual(self.store.game_values(self.game["path"]), {"desmume_screens_layout": "top only"})
+
     def test_an_impossible_index_is_console_default(self):
         dialog = self.dialog()
         row = self.row(dialog, SCALE)
