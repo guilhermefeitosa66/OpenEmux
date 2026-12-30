@@ -222,7 +222,7 @@ No library surface pages its lists; everything scrolls with virtualized views. K
 
 **For:** acting on many games at once. **Use when / not when:** any library grid or list.
 **Built from:**
-- Desktop: click, Ctrl/Shift, rubber band and Ctrl+A over one `SelectionModel` (`grid_selection.py`); a bottom bar revealed while something is selected: count, Select all, Sync covers, Edit (bulk metadata), Share (`.raised`), Delete (`.destructive-action`), clear (`window._build_selection_bar`, `window.py:1785-1849`), built as a `Gtk.Revealer` around a `.toolbar` box.
+- Desktop: click, Ctrl/Shift, rubber band and Ctrl+A over one `SelectionModel` (`grid_selection.py`); a bottom bar revealed while something is selected: count, then Select all, Sync covers, Edit (bulk metadata), Share and Delete (`.destructive-action`), each an icon beside its label on a `.raised` button (icons only in a collapsed window), and clear (`window._build_selection_bar`, `window.py:2073`), built as a `Gtk.Revealer` around a `.toolbar` box.
 - Big Picture: the grid hint "Select" (`bigpicture/games.py:480`) and Share acting on the selection (`bigpicture/shell.py:861-869`).
 - Android: `RomSelection` (long press or Start enters, deselecting the last ends it, `Selection.kt`); `SelectionBar` at the top with Share, Color, Status and a red Trash (`LibraryScreens.kt:1530-1555`); Back clears (`LibraryScreens.kt:1041`).
 **States:** off, some selected (count), all selected.
@@ -230,8 +230,6 @@ No library surface pages its lists; everything scrolls with virtualized views. K
 ![Selection bar with three games selected](img/patterns/selection-bar.webp)
 
 > **Gap P-12.** Big Picture can select but shows no bulk actions: the desktop selection bar is a bottom bar of the window's toolbar (`window.py:1249`), which Big Picture does not borrow (it takes only `content_overlay`, `bigpicture/games.py:159-166`); only Share uses the selection. **Recommended:** a pad bar like Android's `SelectionBar`, its actions on the hint bar.
-
-> **Gap P-13.** Four of the selection bar's labels are set once and never registered for retranslation (`select_all_button`, `sync_button`, `selection_metadata_button`, `delete_button`, `window.py:1800-1825`), while the Share label is (`_translatable`, line 1813). **Recommended:** register them like Share.
 
 ## Large screens and tablets
 

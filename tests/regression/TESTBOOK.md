@@ -2079,6 +2079,33 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   files `tests/test_grid_group.py` and `tests/test_grouped_scroll.py` (`TheAllPageTests`).
 - **Restore:** clear the selection and the search; step 4 leaves nothing behind.
 
+### RT-3082 — Every action in the selection bar has an icon beside its label
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on a console page in cover view, English, window at the default
+  size (wider than 550sp).
+- **Steps:**
+  1. Ctrl+click three games.
+  2. Read the selection bar at the bottom, in the dark theme and then in the light one (the theme
+     toggle in the header).
+  3. In Preferences, switch the language to "Português (Brasil)", close Preferences and read the bar
+     again.
+  4. Narrow the window to 520 px (`make devbox-res RES=520x900`), open a console page and select
+     three games again; hover each button.
+- **Expected:** 2: "3 selected", then "Select all", "Sync covers", "Edit", "Share" and "Delete",
+  each with a symbolic icon left of its label (a dotted selection square, a download arrow, a
+  pencil, three connected dots, a trash can), all on the same raised background; "Delete" and its
+  icon are red; the icons follow the theme's text colour in both themes; then the close button.
+  3: the labels read "Selecionar tudo", "Sincronizar capas", "Editar", "Compartilhar", "Excluir",
+  icons unchanged. 4: only the icons are shown, the count stays readable, and each tooltip names
+  its action (issue 1568).
+- **Check:** a screenshot per step; suite file `tests/test_window.py` (`TheLanguageChangeTests`:
+  `test_every_selection_bar_action_has_an_icon_and_a_label`,
+  `test_the_selection_bar_follows_the_new_locale`,
+  `test_a_narrow_window_keeps_the_icons_and_drops_the_labels`).
+- **Restore:** language back to English, theme back to dark, window size back
+  (`make devbox-res RES=1280x800`), selection cleared.
+
 ### RT-370 — "All" keeps every game on screen in a big library
 - **Area:** Views
 - **Mode:** AUTO-UI

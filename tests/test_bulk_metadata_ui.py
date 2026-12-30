@@ -80,7 +80,9 @@ class EntryTests(_BulkCase):
             other = dict(self.a, path=self.a["path"] + ".other")
             self.win.edit_metadata_for(other)
             self.assertEqual(edit.call_args.args[0], [other])
-        self.assertEqual(self.win.selection_metadata_button.get_label(), self.said("selection.edit_metadata"))
+        self.assertEqual(
+            self.win.selection_metadata_button.get_child().get_label(), self.said("selection.edit_metadata")
+        )
         # "Edit", not "Edit Metadata" (issue 1087): the editor does more now.
         self.assertEqual(self.said("selection.edit_metadata"), "Edit")
 

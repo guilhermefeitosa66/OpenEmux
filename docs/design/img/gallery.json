@@ -3125,6 +3125,13 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/selection-narrow.webp": {
+   "generator": "gallery",
+   "scene": "desktop/selection-narrow",
+   "state": "selection, narrow",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/selection.light.webp": {
    "generator": "gallery",
    "scene": "desktop/selection",

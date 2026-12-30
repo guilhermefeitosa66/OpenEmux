@@ -42,6 +42,14 @@ TROPHY_ICON = "openemux-trophy-symbolic"
 #: The Statistics page (issue 1458): three bars, which Adwaita has no name for.
 STATISTICS_ICON = "openemux-statistics-symbolic"
 
+#: The selection bar's actions (issue 1568), stock Adwaita names. Sync covers
+#: uses the glyph of Preferences' "Sync covers" row, so the action looks the
+#: same wherever it appears.
+SELECT_ALL_ICON = "edit-select-all-symbolic"
+SYNC_COVERS_ICON = "folder-download-symbolic"
+EDIT_ICON = "document-edit-symbolic"
+DELETE_ICON = "user-trash-symbolic"
+
 #: The icon search path: a base directory holding the ``hicolor`` theme.
 ICON_SEARCH_DIR = Path(__file__).resolve().parent / "assets" / "icons" / "symbolic"
 

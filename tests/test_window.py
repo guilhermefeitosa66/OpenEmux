@@ -3563,6 +3563,94 @@ class TheLanguageChangeTests(WindowCase):
         self.assertEqual(button.get_child().get_label(), "Compartilhar")
         self.assertEqual(button.get_tooltip_text(), "Compartilhar por perto")
 
+    def selection_bar_actions(self):
+        """The selection bar's action buttons, in order, without the clear button."""
+        box = self.win.selection_bar.get_child()
+        buttons = []
+        child = box.get_first_child()
+        while child is not None:
+            if isinstance(child, Gtk.Button) and isinstance(child.get_child(), Adw.ButtonContent):
+                buttons.append(child)
+            child = child.get_next_sibling()
+        return buttons
+
+    def test_every_selection_bar_action_has_an_icon_and_a_label(self):
+        # Only Share had one (issue 1568).
+        buttons = self.selection_bar_actions()
+        self.assertEqual(
+            [(b.get_child().get_icon_name(), b.get_child().get_label()) for b in buttons],
+            [
+                (icons.SELECT_ALL_ICON, "Select all"),
+                (icons.SYNC_COVERS_ICON, "Sync covers"),
+                (icons.EDIT_ICON, "Edit"),
+                (icons.SHARE_ICON, "Share"),
+                (icons.DELETE_ICON, "Delete"),
+            ],
+        )
+        for button in buttons:
+            # A toolbar would draw an icon-and-label button flat.
+            self.assertTrue(button.has_css_class("raised"))
+            # A narrow window ellipsizes the labels rather than being held wide.
+            self.assertTrue(button.get_child().get_can_shrink())
+        self.assertIs(buttons[-1], self.win.selection_delete_button)
+        self.assertTrue(self.win.selection_delete_button.has_css_class("destructive-action"))
+        self.assertEqual(
+            [b for b in buttons if b.has_css_class("destructive-action")],
+            [self.win.selection_delete_button],
+        )
+
+    def test_the_selection_bar_follows_the_new_locale(self):
+        # Four of its labels and the clear tooltip were set once (gap P-13).
+        with mock.patch.object(self.win, "refresh_library"):
+            self.win._apply_language_change("pt_BR")
+        buttons = self.selection_bar_actions()
+        self.assertEqual(
+            [b.get_child().get_label() for b in buttons],
+            ["Selecionar tudo", "Sincronizar capas", "Editar", "Compartilhar", "Excluir"],
+        )
+        self.assertEqual(buttons[0].get_child().get_icon_name(), icons.SELECT_ALL_ICON)
+        clear = self.win.selection_bar.get_child().get_last_child()
+        self.assertEqual(clear.get_tooltip_text(), "Limpar seleção")
+
+    def test_a_narrow_window_keeps_the_icons_and_drops_the_labels(self):
+        buttons = self.selection_bar_actions()
+        share = self.win.selection_share_button
+        self.assertIsNone(buttons[0].get_tooltip_text())
+        self.win.narrow_breakpoint.emit("apply")
+        self.assertEqual([b.get_child().get_label() for b in buttons], [""] * 5)
+        self.assertEqual(
+            [b.get_child().get_icon_name() for b in buttons],
+            [icons.SELECT_ALL_ICON, icons.SYNC_COVERS_ICON, icons.EDIT_ICON, icons.SHARE_ICON,
+             icons.DELETE_ICON],
+        )
+        # The tooltip names an icon-only button; Share keeps its own.
+        self.assertEqual(
+            [b.get_tooltip_text() for b in buttons],
+            ["Select all", "Sync covers", "Edit", "Share Nearby", "Delete"],
+        )
+        # A language change while narrow does not bring the labels back.
+        with mock.patch.object(self.win, "refresh_library"):
+            self.win._apply_language_change("pt_BR")
+        self.assertEqual(buttons[0].get_child().get_label(), "")
+        self.assertEqual(buttons[0].get_tooltip_text(), "Selecionar tudo")
+        self.win.narrow_breakpoint.emit("unapply")
+        self.assertEqual(buttons[0].get_child().get_label(), "Selecionar tudo")
+        self.assertIsNone(buttons[0].get_tooltip_text())
+        self.assertEqual(share.get_child().get_label(), "Compartilhar")
+        self.assertEqual(share.get_tooltip_text(), "Compartilhar por perto")
+
+    def test_the_icons_leave_the_selection_bar_narrower_than_before(self):
+        # Before the icons its labels could not shrink at all, so the bar asked
+        # for 601 px in English and 653 px in Portuguese, the longest labels.
+        # With them the labels ellipsize: the icons add nothing to its minimum.
+        with mock.patch.object(self.win, "refresh_library"):
+            self.win._apply_language_change("pt_BR")
+        minimum, natural, _b, _b2 = self.win.selection_bar.get_child().measure(
+            Gtk.Orientation.HORIZONTAL, -1
+        )
+        self.assertLess(minimum, natural)
+        self.assertLess(minimum, 601)
+
     def test_the_translated_strings_follow_the_new_locale(self):
         english = self.win.t("app.title")
         with mock.patch.object(self.win, "refresh_library"):
