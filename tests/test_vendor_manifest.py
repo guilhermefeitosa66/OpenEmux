@@ -54,6 +54,35 @@ def _upstream_version(entry):
     return entry["version"].split("-openemux.")[0]
 
 
+#: The first build of the fork whose fullscreen toggle keeps a hardware core's
+#: context, and with it the core's graphics settings, and that takes
+#: SAVE_STATE_SLOT (issue 1530). OpenEmux never relaunches a game for either.
+FIRST_BUILD_THAT_KEEPS_THE_CONTEXT = 2
+
+
+def _openemux_build_number(entry):
+    """The fork's build number: ``1.22.2-openemux.2`` -> ``2``."""
+    return int(entry["version"].split("-openemux.")[1])
+
+
+class OurBuildKeepsTheGameOnTheToggleTests(unittest.TestCase):
+    def test_every_platform_ships_a_build_that_keeps_the_context(self):
+        for name, entry in _artifacts().items():
+            with self.subTest(artifact=name):
+                self.assertGreaterEqual(
+                    _openemux_build_number(entry), FIRST_BUILD_THAT_KEEPS_THE_CONTEXT
+                )
+
+    def test_the_flatpak_builds_the_same_tag(self):
+        flatpak = (
+            Path(__file__).resolve().parents[1]
+            / "packaging/flatpak/io.github.guilhermefeitosa66.OpenEmux.yaml"
+        ).read_text(encoding="utf-8")
+        versions = {entry["version"] for entry in _artifacts().values()}
+        self.assertEqual(len(versions), 1)
+        self.assertIn(f"tag: v{versions.pop()}\n", flatpak)
+
+
 class ProvenanceTests(unittest.TestCase):
     def test_every_artifact_records_where_it_came_from(self):
         for name, entry in _artifacts().items():
