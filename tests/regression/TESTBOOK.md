@@ -34142,11 +34142,30 @@ Android is issue 1529's other part.
   4. Do the same with a game of that console left on the console's default ("Console default"
      with no change).
 - **Expected:** 1: a toast says "Restarting the game to keep its graphics settings…", the game
-  comes back fullscreen at the same moment and at the chosen resolution, not the console's native
-  one. 2: the same, back in the window. 3: every toggle keeps the resolution, filters and
-  widescreen. 4: the toggle is RetroArch's own, instant, with no restart.
-- **Check:** `make devbox-tests CMD=tests.test_game_session` (`AFullscreenToggleTests`) and
-  `.venv/bin/python scripts/run_tests.py tests.test_video_mode`.
+  closes while RetroArch saves it (a few seconds for a Wii game) and comes back fullscreen at the
+  same moment and at the chosen resolution, not the console's native one. 2: the same, back in the
+  window. 3: every toggle keeps the resolution, filters and widescreen; the app log has no "no
+  state to carry the game across" line, and the game's RetroArch log no `Unrecognized command`.
+  4: the toggle is RetroArch's own, instant, with no restart.
+- **Check:** `make devbox-tests CMD=tests.test_game_session` (`AFullscreenToggleTests`,
+  `CarryingTheGameByItsAutomaticStateTests`) and
+  `.venv/bin/python scripts/run_tests.py tests.test_video_mode tests.test_runtime_manager`.
+
+### RT-3082 — A relaunch keeps the player's own automatic state with "Resume" off
+- **Area:** Graphics, Save states
+- **Mode:** MANUAL
+- **Preconditions:** "Resume where I left off" off; a Wii or GameCube game of your own with its own
+  "Resolution" (3x or more) and an automatic state from earlier (it shows in the game's states as
+  the automatic one, from a time "Resume" was on); hardcore off.
+- **Steps:**
+  1. Note the date of the game's automatic state in its states list.
+  2. Start the game; play a little; press F twice (fullscreen and back).
+  3. Quit the game; open its states list again.
+- **Expected:** 2: each toggle restarts the game where it was, at the chosen resolution. 3: the
+  automatic state is still there with the date noted in step 1: the one the restarts used is gone,
+  and nothing named `.held` is left in `~/.openemux/states/<console>/` or its core folder.
+- **Check:** `.venv/bin/python scripts/run_tests.py tests.test_save_states tests.test_retroarch_launcher`
+  (`HoldingTheAutomaticStateTests`, `AutoStateCarryTests`).
 
 ## Android — Graphics settings for the 3D consoles (issue 1531)
 
