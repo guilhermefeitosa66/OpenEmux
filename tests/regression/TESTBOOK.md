@@ -3130,7 +3130,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   the game is under it (issue #469), with "Semi-transparent control bar" off or on (issue 1546,
   RT-3058). On the packages' own RetroArch (RetroArch 1.22.2 with OpenEmux patches, RT-3066) that
   holds for every console, Nintendo DS and 3DS included (RT-3065, issue 1557). Only on another
-  RetroArch (a distribution's, Flathub's, aarch64) is a DS or 3DS game the exception: its bar is
+  RetroArch (a distribution's, a user's own, aarch64) is a DS or 3DS game the exception: its bar is
   drawn over the game, so a click still touches the screen under the pointer (RT-2617, RT-3059,
   issue 1306).
 - **Check:** human only. The geometry rules themselves: `tests/test_overlay_bar.py`.
@@ -3139,7 +3139,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Launch
 - **Mode:** AUTO-PROBE
 - **Preconditions:** An x86_64 checkout with `make vendor-retroarch` done (or an installed `.deb`,
-  `.rpm`, AppImage or AUR package), and any game that launches.
+  `.rpm`, AppImage or AUR package, or the Flatpak, issue 1558), and any game that launches.
 - **Steps:**
   1. Run the vendored RetroArch with `--version`.
   2. Launch a game, quit it, and read the newest OpenEmux log line that starts with `retroarch:`.
@@ -5971,7 +5971,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** A Nintendo DS game with a button drawn on the bottom screen, DeSmuME, no
   setting changed (bar opaque, "Screen layout" on "Top and bottom"), on a RetroArch that is
   **not** the packages' own (`runtime.retroarch.binary` set to a distribution RetroArch, an
-  aarch64 machine, or the Flatpak until issue 1558 lands). On the packages' own RetroArch the
+  aarch64 machine). On the packages' own RetroArch (the Flatpak's included, issue 1558) the
   picture sits above the bar instead: RT-3065.
 - **Steps:**
   1. Launch the game and look at the bottom of the window.
@@ -34612,7 +34612,7 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 - **Area:** Launch
 - **Mode:** MANUAL
 - **Preconditions:** A DS and a 3DS game in the library, on a RetroArch that is **not** the
-  packages' own (a distribution's, Flathub's, aarch64). On the packages' own RetroArch the picture
+  packages' own (a distribution's, a user's own, aarch64). On the packages' own RetroArch the picture
   sits above the bar instead: RT-3065.
 - **Steps:**
   1. With "Semi-transparent control bar" off, launch the DS game and click near the top and the
