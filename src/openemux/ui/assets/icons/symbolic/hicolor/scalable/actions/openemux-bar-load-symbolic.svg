@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg height="16px" viewBox="0 0 16 16" width="16px" xmlns="http://www.w3.org/2000/svg">
+    <!-- openemux-bar-load-symbolic: OpenEmux's own drawing (issue 1578), MIT.
+         A floppy with an arrow up out of it: load state, as on the in-game bar. -->
+    <path d="M 1 2.5 A 1.5 1.5 0 0 1 2.5 1 L 11 1 L 15 5 L 15 13.5 A 1.5 1.5 0 0 1 13.5 15 L 2.5 15 A 1.5 1.5 0 0 1 1 13.5 z M 2.5 2.5 L 2.5 13.5 L 13.5 13.5 L 13.5 5.621 L 10.379 2.5 z M 4.5 2.5 L 9.5 2.5 L 9.5 5.5 L 4.5 5.5 z M 8 6.94 L 11.03 9.97 L 9.97 11.03 L 8.75 9.81 L 8.75 12.5 L 7.25 12.5 L 7.25 9.81 L 6.03 11.03 L 4.97 9.97 z" fill="#222222" fill-rule="evenodd"/>
+</svg>

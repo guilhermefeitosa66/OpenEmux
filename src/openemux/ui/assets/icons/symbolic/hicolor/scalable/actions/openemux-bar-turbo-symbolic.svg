@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg height="16px" viewBox="0 0 16 16" width="16px" xmlns="http://www.w3.org/2000/svg">
+    <!-- openemux-bar-turbo-symbolic: OpenEmux's own drawing (issue 1578), MIT.
+         A lightning bolt: turbo, the button that fires by itself, as on the in-game bar. -->
+    <path d="M 9.5 0.5 L 2 9.25 L 7.25 9.25 L 6.25 15.5 L 14 6.5 L 8.75 6.5 z" fill="#222222" fill-rule="nonzero"/>
+</svg>

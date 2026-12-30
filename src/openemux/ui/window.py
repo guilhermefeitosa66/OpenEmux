@@ -179,6 +179,7 @@ from openemux.ui.task_banner import TaskBanner
 from openemux.ui.agent_bridge import AgentBridgeHost
 from openemux.ui.navigation import NavigationController
 from openemux.ui.preferences import PLACES as PREFERENCE_PLACES, OpenEmuxPreferences
+from openemux.ui.quick_controller import QuickControllerDialog
 from openemux.ui import theme_css, theming
 from openemux.ui.welcome import WelcomeAssistant
 
@@ -1274,6 +1275,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if view_mode is not None:
             view_mode.set_visible(is_games_scope(self.current_console))
 
+    def _on_console_input_clicked(self):
+        console = self._console_scope_id()
+        if console is not None:
+            self.open_quick_controller(console)
+
     def _set_header_narrow(self, narrow):
         """The narrow breakpoint drops the controller button (issue 1044)."""
         self._header_narrow = narrow
@@ -1352,7 +1358,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.big_picture_btn.set_action_name("win.big-picture")
         header.pack_end(self.big_picture_btn)
 
-        # Straight to this console's controller mapping. Only shown on a
+        # This console's quick controller setup (issue 1578). Only shown on a
         # console's own page: on All, Favourites or a collection there is no
         # single console to configure. The least used button, and the
         # farthest from the edge: coming and going with the page, it moves
@@ -1363,7 +1369,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._translatable(lambda: self.console_input_btn.set_tooltip_text(self.t("header.console_input")))
         self.console_input_btn.set_visible(False)
         self.console_input_btn.connect(
-            "clicked", lambda _b: self._open_preferences(page="input")
+            "clicked", lambda _b: self._on_console_input_clicked()
         )
         header.pack_end(self.console_input_btn)
 
@@ -2846,6 +2852,21 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self._preferences_dialog.show_place(place)
         self._preferences_dialog.present(self)
         return self._preferences_dialog
+
+    def open_quick_controller(self, console):
+        """The quick controller setup for ``console`` (issue 1578).
+
+        Reached from the header's controller button and the console's sidebar
+        entry. Big Picture has no such dialog: its own Settings holds the
+        console's controls, so it goes there as before. Returns the dialog,
+        or None in Big Picture.
+        """
+        if self._big_picture:
+            self._open_preferences(page="input", console=console)
+            return None
+        dialog = QuickControllerDialog(self, console)
+        dialog.present(self)
+        return dialog
 
     def _open_welcome(self):
         WelcomeAssistant(self).present(self)

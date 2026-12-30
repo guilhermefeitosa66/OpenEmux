@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg height="16px" viewBox="0 0 16 16" width="16px" xmlns="http://www.w3.org/2000/svg">
+    <!-- openemux-bar-exit-symbolic: OpenEmux's own drawing (issue 1578), MIT.
+         A door with an arrow walking out of it: quit the game, as on the in-game bar. -->
+    <path d="M 1 1 L 8 1 L 8 4 L 6.5 4 L 6.5 2.5 L 2.5 2.5 L 2.5 13.5 L 6.5 13.5 L 6.5 12 L 8 12 L 8 15 L 1 15 z M 11 4.5 L 14.5 8 L 11 11.5 L 9.94 10.44 L 11.63 8.75 L 5 8.75 L 5 7.25 L 11.63 7.25 L 9.94 5.56 z" fill="#222222" fill-rule="nonzero"/>
+</svg>
