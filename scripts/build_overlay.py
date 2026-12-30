@@ -41,6 +41,15 @@ height on the ``b...`` pages and 0 on the ``h...`` ones, and RetroArch fits the
 picture above it -- the pointer and the DS/3DS touchscreen included. The page
 swap the hide button already does is what changes it.
 
+DS and 3DS games get a variant with one more button, "Screen layout" (issue
+1574): ``openemux-bar-dual.cfg`` (and its semi-transparent twin) adds, per
+shown state, a picker page (``l...``) where the bar's buttons give way to a
+back button and the six screen layouts. Each layout button carries
+``core_options = "@layout:<name>@"``, which the launcher replaces with the
+running core's own ``key=value`` pairs (``overlay_bar.write_layout_overlay``),
+and goes back to the page it came from. Only RetroArch with OpenEmux patches
+reads that key; the launcher uses this variant only there.
+
 Output is committed (``src/openemux/data/overlay``): building it needs
 GdkPixbuf's SVG loader, which the app does not. Run it again after changing
 anything here:
@@ -99,8 +108,44 @@ ICON = {
     # ui/Components.kt), so both platforms draw it alike: the eye-slash hides
     # the shown bar, the plain eye brings the hidden one back (issue 938).
     "hide": '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6M4 4l16 16"/>',
+    # Two screens, one above the other: the DS and 3DS screen layout picker.
+    "layout": '<rect x="6" y="2.5" width="12" height="8.5" rx="1.5"/><rect x="6" y="13" width="12" height="8.5" rx="1.5"/>',
+    "back": '<path d="M15 5l-7 7 7 7"/>',
     "show": '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6"/>',
 }
+
+#: The screen layouts' pictures (issue 1574), in ``core_options.SCREEN_LAYOUTS``
+#: order: the screens shown are filled, a hidden one is dashed, and the bottom
+#: one -- the touchscreen -- has a dot, so "top large" and "bottom large" read
+#: apart. Rectangles as (x, y, w, h, kind) in a 24x24 box.
+SCREEN_LAYOUTS = ("top_bottom", "side_by_side", "top_only", "bottom_only", "large_top", "large_bottom")
+_LAYOUT_SCREENS = {
+    "top_bottom": [(6, 2.5, 12, 8.5, "top"), (6, 13, 12, 8.5, "bottom")],
+    "side_by_side": [(1.5, 7.5, 10, 8, "top"), (12.5, 7.5, 10, 8, "bottom")],
+    "top_only": [(6, 2.5, 12, 8.5, "top"), (6, 13, 12, 8.5, "hidden")],
+    "bottom_only": [(6, 2.5, 12, 8.5, "hidden"), (6, 13, 12, 8.5, "bottom")],
+    "large_top": [(1.5, 4, 15, 12, "top"), (17.5, 12.5, 5, 3.5, "bottom")],
+    "large_bottom": [(1.5, 4, 15, 12, "bottom"), (17.5, 12.5, 5, 3.5, "top")],
+}
+
+
+def _layout_icon(name):
+    parts = []
+    for x, y, w, h, kind in _LAYOUT_SCREENS[name]:
+        if kind == "hidden":
+            parts.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="1.5" stroke-dasharray="2 2" '
+                         f'stroke-opacity="0.6"/>')
+            continue
+        parts.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="1.5" fill="currentColor" '
+                     f'fill-opacity="0.3"/>')
+        if kind == "bottom":
+            r = 1.6 if w > 6 else 0.9
+            parts.append(f'<circle cx="{x + w / 2}" cy="{y + h / 2}" r="{r}" fill="currentColor" stroke="none"/>')
+    return "".join(parts)
+
+
+for _name in SCREEN_LAYOUTS:
+    ICON[f"layout_{_name}"] = _layout_icon(_name)
 
 #: RetroArch hotkey per stateless button. The toggles are wired below.
 ACTION = {"close": "exit_emulator", "menu": "menu_toggle", "reset": "reset",
@@ -114,6 +159,10 @@ ITEMS = [("btn", "close"), ("div",), ("btn", "menu"), ("div",),
          ("btn", "pause"), ("btn", "reset"), ("btn", "slow"), ("btn", "ff"), ("btn", "turbo"), ("div",),
          ("btn", "save"), ("btn", "load"), ("div",), ("vol",), ("div",),
          ("btn", "fullscreen"), ("btn", "hide")]
+#: The DS and 3DS bar: "Screen layout" between fullscreen and hide (issue 1574).
+DUAL_ITEMS = ITEMS[:-1] + [("btn", "layout"), ITEMS[-1]]
+#: The picker page: back, then the layouts.
+PICKER_ITEMS = [("btn", "back"), ("div",)] + [("btn", f"layout_{name}") for name in SCREEN_LAYOUTS]
 #: The volume pill: mute first, then - and + (volume option A).
 VOL = [("mute", 48), ("sep", 1), ("vdown", 40), ("vup", 40)]
 VOL_W = sum(w for _, w in VOL)
@@ -149,12 +198,13 @@ def item_width(item):
     return {"btn": 44, "div": DIV, "vol": VOL_W}[item[0]]
 
 
-def layout():
+def layout(items=ITEMS):
     """Where every button sits: ({name: (center_x, width)}, divider xs, volume x)."""
-    row = sum(item_width(i) for i in ITEMS) + GAP * (len(ITEMS) - 1)
+    row = sum(item_width(i) for i in items) + GAP * (len(items) - 1)
+    assert row <= W, f"the bar is {row}px wide, more than the {W:.0f}px box"
     slots, dividers, vol_x = {}, [], None
     x = (W - row) / 2
-    for item in ITEMS:
+    for item in items:
         w = item_width(item)
         if item[0] == "btn":
             slots[item[1]] = (x + w / 2, w)
@@ -215,11 +265,16 @@ TOGGLES = {
 }
 
 
+#: The third kind of page, beside shown and hidden: the layout picker.
+PICKER = "picker"
+
+
 def page_name(state, hidden):
-    """``b``/``h`` (bar shown/hidden), then one letter per toggle, upper when on."""
+    """``b``/``h``/``l`` (bar shown/hidden/layout picker), then one letter per toggle, upper when on."""
     letters = "".join(name[0].upper() if on else name[0]
                       for name, on in zip(TOGGLES, state))
-    return ("h" if hidden else "b") + letters
+    prefix = "l" if hidden is PICKER else ("h" if hidden else "b")
+    return prefix + letters
 
 
 def main():
@@ -257,8 +312,32 @@ def main():
                                      border="#ffffff30"),
     }
 
+    for name in ("layout", "back", *(f"layout_{n}" for n in SCREEN_LAYOUTS)):
+        img[name] = tile_png(name, name)
+
+    _write(OUT / "openemux-bar.cfg", bar_lines(img, bar, div, volbg, dual=False), img)
+    _write(OUT / "openemux-bar-dual.cfg", bar_lines(img, bar, div, volbg, dual=True), img)
+
+
+def _write(path, lines, img):
+    """The bar at ``path`` and its semi-transparent twin beside it."""
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    translucent = [line.replace(f"= {img['show']}", f"= {img['show_translucent']}")
+                   for line in lines]
+    twin = path.with_name(path.stem.replace("openemux-bar", "openemux-bar-translucent", 1)
+                          if path.stem == "openemux-bar" else path.stem + "-translucent").with_suffix(".cfg")
+    twin.write_text("\n".join(translucent) + "\n", encoding="utf-8")
+    pages = sum(1 for line in lines if line.endswith("_full_screen = true"))
+    print(f"{path.name}: {pages} pages, margin {STRIP:.0f}px = {STRIP / H:.4f} of the height")
+
+
+def bar_lines(img, bar, div, volbg, dual):
+    """The cfg's lines: every state shown and hidden, and the pickers when ``dual``."""
+    slots, dividers, vol_x = layout(DUAL_ITEMS if dual else ITEMS)
     states = list(itertools.product((False, True), repeat=len(TOGGLES)))
     pages = [(state, hidden) for hidden in (False, True) for state in states]
+    if dual:
+        pages += [(state, PICKER) for state in states]
     lines = [
         "# Generated by scripts/build_overlay.py -- edit that, not this.",
         f"overlays = {len(pages)}",
@@ -280,8 +359,8 @@ def main():
                   # the pointer maps to the picture where it is drawn (issue
                   # 1557). Stock RetroArch ignores the key and the launcher
                   # keeps the margin pass there instead.
-                  f"{o}_viewport_reserve_bottom = {0.0 if hidden else STRIP / H:.6f}"]
-        if hidden:
+                  f"{o}_viewport_reserve_bottom = {0.0 if hidden is True else STRIP / H:.6f}"]
+        if hidden is True:
             # The lone "show" button rides the right half's separation out to
             # the window's right edge, wherever that is.
             lines.append(f"{o}_auto_x_separation = true")
@@ -290,10 +369,22 @@ def main():
             # layout and pushes the halves of the buttons apart. The dock is
             # one block: keep it centered and whole.
             lines.append(f"{o}_block_x_separation = true")
-        descs = []  # (spec, image, next_target)
-        if hidden:
+        descs = []  # (spec, image, next_target, core_options)
+        if hidden is True:
             descs.append((desc("overlay_next|shader_next", W - 40, CY, 40, 40), img["show"],
                           page_name(state, False)))
+        elif hidden is PICKER:
+            # The picker (issue 1574): every button goes back to the bar in
+            # the state it left, the layouts setting the core's options on
+            # the way.
+            p_slots, p_dividers, _vol = layout(PICKER_ITEMS)
+            descs.append((desc("nul", W / 2, CY, W * (1 + 2 * BAR_REACH), STRIP), bar, None))
+            for x in p_dividers:
+                descs.append((desc("nul", x, CY, 1, 24), div, None))
+            back = page_name(state, False)
+            for name, (cx, w) in p_slots.items():
+                options = f"@layout:{name[len('layout_'):]}@" if name.startswith("layout_") else None
+                descs.append((desc("overlay_next", cx, CY, w, 44), img[name], back, options))
         else:
             descs.append((desc("nul", W / 2, CY, W * (1 + 2 * BAR_REACH), STRIP), bar, None))
             for x in dividers:
@@ -310,21 +401,20 @@ def main():
                 elif name == "hide":
                     descs.append((desc("overlay_next|shader_next", cx, CY, w, 44), img["hide"],
                                   page_name(state, True)))
+                elif name == "layout":
+                    descs.append((desc("overlay_next", cx, CY, w, 44), img["layout"],
+                                  page_name(state, PICKER)))
                 else:
                     descs.append((desc(ACTION[name], cx, CY, w, 44), img[name], None))
         lines.append(f"{o}_descs = {len(descs)}")
-        for j, (spec, image, target) in enumerate(descs):
+        for j, (spec, image, target, *options) in enumerate(descs):
             lines.append(f"{o}_desc{j} = {spec}")
             lines.append(f"{o}_desc{j}_overlay = {image}")
             if target:
                 lines.append(f'{o}_desc{j}_next_target = "{target}"')
-
-    (OUT / "openemux-bar.cfg").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    translucent = [line.replace(f"= {img['show']}", f"= {img['show_translucent']}")
-                   for line in lines]
-    (OUT / "openemux-bar-translucent.cfg").write_text("\n".join(translucent) + "\n",
-                                                      encoding="utf-8")
-    print(f"{OUT}: {len(pages)} pages, margin {STRIP:.0f}px = {STRIP / H:.4f} of the height")
+            if options and options[0]:
+                lines.append(f'{o}_desc{j}_core_options = "{options[0]}"')
+    return lines
 
 
 if __name__ == "__main__":

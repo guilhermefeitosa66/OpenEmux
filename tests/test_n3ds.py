@@ -125,9 +125,9 @@ class TheRulesOfTheConsoleTests(unittest.TestCase):
 
 
 class TheCoreOptionsTests(unittest.TestCase):
-    def test_the_layouts_are_the_dss_four(self):
-        [option] = core_options.advanced_options(AZAHAR, "N3DS")
-        [desmume] = core_options.advanced_options("desmume_libretro.so", "NDS")
+    def test_the_layouts_are_the_dss_six(self):
+        option = core_options.screen_layout_option(AZAHAR, "N3DS")
+        desmume = core_options.screen_layout_option("desmume_libretro.so", "NDS")
         self.assertEqual(option.key, LAYOUT)
         self.assertEqual(option.label_key, desmume.label_key)
         self.assertEqual(
@@ -144,6 +144,24 @@ class TheCoreOptionsTests(unittest.TestCase):
             core_options.expand(AZAHAR, {LAYOUT: "bottom_only"}, "N3DS"),
             {LAYOUT: "single_screen", "citra_swap_screen": "Bottom"},
         )
+
+    def test_a_large_screen_is_two_of_the_cores_options(self):
+        self.assertEqual(
+            core_options.expand(AZAHAR, {LAYOUT: "large_top"}, "N3DS"),
+            {LAYOUT: "large_screen", "citra_swap_screen": "Top"},
+        )
+        self.assertEqual(
+            core_options.expand(AZAHAR, {LAYOUT: "large_bottom"}, "N3DS"),
+            {LAYOUT: "large_screen", "citra_swap_screen": "Bottom"},
+        )
+
+    def test_collapse_reads_the_layout_back(self):
+        option = core_options.screen_layout_option(AZAHAR, "N3DS")
+        self.assertEqual(core_options.collapse(option, {LAYOUT: "single_screen", "citra_swap_screen": "Top"}), "top_only")
+        self.assertEqual(
+            core_options.collapse(option, {LAYOUT: "large_screen", "citra_swap_screen": "Bottom"}), "large_bottom")
+        # The swap means nothing to the stacked layout.
+        self.assertEqual(core_options.collapse(option, {LAYOUT: "default", "citra_swap_screen": "Bottom"}), "default")
 
     def test_every_other_choice_is_written_as_it_is(self):
         chosen = {LAYOUT: "side_by_side", "citra_graphics_api": "OpenGL"}

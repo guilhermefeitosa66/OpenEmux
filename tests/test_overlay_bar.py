@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from openemux.core import overlay_bar
+from openemux.core import core_options, overlay_bar
 
 
 class RuntimeOverridesTests(unittest.TestCase):
@@ -693,3 +693,85 @@ class BezelOverlayTests(unittest.TestCase):
         path = self.write()
         overrides = overlay_bar.runtime_overrides(self.staged, overlay_cfg=path)
         self.assertEqual(Path(overrides["input_overlay"].strip('"')), path)
+
+
+class ScreenLayoutBarTests(unittest.TestCase):
+    """Issue 1574: the DS and 3DS bar, with the screen layout picker."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.staged = overlay_bar.stage_assets(Path(self._tmp.name) / "runtime")
+
+    values = staticmethod(BezelOverlayTests.values)
+
+    def pages(self, values):
+        return {value: key[len("overlay"):-len("_name")] for key, value in values.items()
+                if key.endswith("_name") and key.startswith("overlay")}
+
+    def test_the_shipped_bar_has_a_picker_per_shown_state(self):
+        for name in ("openemux-bar-dual.cfg", "openemux-bar-dual-translucent.cfg"):
+            with self.subTest(name=name):
+                values = self.values(overlay_bar.OVERLAY_DIR / name)
+                pages = self.pages(values)
+                self.assertEqual(int(values["overlays"]), 96)
+                self.assertEqual(sum(1 for page in pages if page.startswith("l")), 32)
+                for key, value in values.items():
+                    if key.endswith("_next_target"):
+                        self.assertIn(value, pages, key)
+                    if key.endswith("_overlay"):
+                        self.assertTrue((overlay_bar.OVERLAY_DIR / value).is_file(), value)
+                # Every shown page opens its own picker, and every picker
+                # button goes back to the page it came from.
+                for page, index in pages.items():
+                    targets = {value for key, value in values.items()
+                               if key.startswith(f"overlay{index}_desc") and key.endswith("_next_target")}
+                    if page.startswith("b"):
+                        self.assertIn("l" + page[1:], targets)
+                    elif page.startswith("l"):
+                        self.assertEqual(targets, {"b" + page[1:]})
+                        options = [value for key, value in values.items()
+                                   if key.startswith(f"overlay{index}_desc") and key.endswith("_core_options")]
+                        self.assertEqual(options, [f"@layout:{n}@" for n in core_options.SCREEN_LAYOUTS])
+                        self.assertEqual(values[f"overlay{index}_viewport_reserve_bottom"],
+                                         f"{overlay_bar.MARGIN:.6f}")
+
+    def test_the_plain_bar_has_no_layout_button(self):
+        text = overlay_bar.OVERLAY_CFG.read_text(encoding="utf-8")
+        self.assertNotIn("btn_layout", text)
+        self.assertNotIn("core_options", text)
+
+    def test_the_launchs_copy_names_the_cores_own_options(self):
+        path = overlay_bar.write_layout_overlay(self.staged, "desmume_libretro.so", "NDS")
+        self.assertEqual(path, self.staged / overlay_bar.LAYOUT_CFG_NAME)
+        options = [value for key, value in self.values(path).items() if key.endswith("_core_options")]
+        self.assertEqual(len(options), 32 * 6)
+        self.assertIn("desmume_screens_layout=top only", options)
+        self.assertIn("desmume_screens_layout=hybrid/top;desmume_hybrid_showboth_screens=disabled", options)
+        self.assertFalse(any("@" in value for value in options))
+
+    def test_the_3ds_and_the_translucent_bar(self):
+        path = overlay_bar.write_layout_overlay(self.staged, "azahar_libretro.so", "N3DS", translucent=True)
+        text = path.read_text(encoding="utf-8")
+        self.assertIn('core_options = "citra_layout_option=large_screen;citra_swap_screen=Bottom"', text)
+        self.assertIn("btn_show_translucent.png", text)
+
+    def test_a_core_without_a_layout_gets_no_picker(self):
+        self.assertIsNone(overlay_bar.write_layout_overlay(self.staged, "mgba_libretro.so", "GBA"))
+        self.assertIsNone(overlay_bar.write_layout_overlay(self.staged, "melondsds_libretro.so", "NDS"))
+
+    def test_a_bar_that_cannot_be_read_falls_back_to_the_plain_one(self):
+        with self.assertLogs("openemux.core.overlay_bar", level="WARNING"):
+            self.assertIsNone(
+                overlay_bar.write_layout_overlay(Path(self._tmp.name) / "nowhere", "desmume_libretro.so", "NDS"))
+
+    def test_a_bezel_under_it_shrinks_on_the_picker_too(self):
+        image = Path(self._tmp.name) / "frame.png"
+        image.write_bytes(b"\x89PNG fake bezel")
+        source = overlay_bar.write_layout_overlay(self.staged, "desmume_libretro.so", "NDS")
+        values = self.values(overlay_bar.write_bezel_overlay(self.staged, image, source=source))
+        pages = self.pages(values)
+        shown = values[f"overlay{pages['bpmfst']}_desc0"]
+        self.assertEqual(values[f"overlay{pages['lpmfst']}_desc0"], shown)
+        self.assertNotEqual(values[f"overlay{pages['hpmfst']}_desc0"], shown)
+        self.assertIn("desmume_screens_layout=top only", " ".join(values.values()))

@@ -27,6 +27,12 @@ does have that setting, per overlay page: every page of the bar carries
 the strip itself, so the pointer maps to the picture where it is drawn and
 no margin pass is needed (``retroarch_build``). Stock RetroArch ignores the key.
 
+DS and 3DS games on RetroArch with OpenEmux patches get the bar with one
+more button, "Screen layout" (issue 1574): ``openemux-bar-dual.cfg`` and its
+picker pages. Its layout buttons name each layout (``@layout:<name>@``), and
+``write_layout_overlay`` writes the launch's copy with the running core's own
+options in their place, which that RetroArch sets when one is clicked.
+
 A third piece is optional: the bezel (issue #507), a picture framing a 4:3
 game on a wide window. RetroArch shows one overlay only, so it is drawn as
 the first image of every page of the bar's own (``write_bezel_overlay``),
@@ -43,7 +49,7 @@ import shutil
 from pathlib import Path
 
 from openemux import __version__
-from openemux.core import bezels
+from openemux.core import bezels, core_options
 from openemux.core.atomic_write import atomic_write_bytes, atomic_write_text
 from openemux.core.platform import cfg_path
 from openemux.core.systems import resolve_system_id
@@ -56,6 +62,11 @@ OVERLAY_CFG = OVERLAY_DIR / "openemux-bar.cfg"
 #: The same pages for the semi-transparent bar, whose "show" button makes up
 #: for the lower opacity in its own image (issue #477).
 TRANSLUCENT_CFG = OVERLAY_DIR / "openemux-bar-translucent.cfg"
+
+#: The DS and 3DS bar, with the screen layout picker (issue 1574), opaque and
+#: semi-transparent.
+DUAL_CFG = OVERLAY_DIR / "openemux-bar-dual.cfg"
+DUAL_TRANSLUCENT_CFG = OVERLAY_DIR / "openemux-bar-dual-translucent.cfg"
 
 #: RetroArch's overlay opacity for the semi-transparent bar. Must agree with
 #: TRANSLUCENT_OPACITY in scripts/build_overlay.py.
@@ -163,7 +174,7 @@ def _copy_is_current(copy, source):
     return copied.st_size == shipped.st_size and copied.st_mtime_ns >= shipped.st_mtime_ns
 
 
-def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active=True):
+def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active=True, source=None):
     """The bar's pages with ``bezel_png`` drawn under them; return the cfg.
 
     Every page gets the bezel as a new image-only descriptor 0, so it is
@@ -186,12 +197,17 @@ def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active
     shrinks the same way: it is drawn above the game too (issue 1546), only
     see-through.
 
+    ``source`` is the bar to draw it under, when not the plain one: the DS
+    and 3DS bar of ``write_layout_overlay``, whose picker pages (``l...``)
+    keep the strip like the shown ones.
+
     The image is copied beside the bar first, for the same reason the bar's
     files are (``stage_assets``). ``None``, with a warning, when anything
     cannot be read or written: the game then starts with the plain bar.
     """
     folder = Path(overlay_dir)
-    source = folder / (TRANSLUCENT_CFG if translucent else OVERLAY_CFG).name
+    if source is None:
+        source = folder / (TRANSLUCENT_CFG if translucent else OVERLAY_CFG).name
     full = bezels.bezel_desc_geometry()
     shrunk = bezels.bezel_desc_geometry(MARGIN if margin_active else 0.0)
     try:
@@ -209,7 +225,7 @@ def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active
             count = _DESCS_KEY.match(raw)
             if count:
                 page, descs = count.groups()
-                geometry = shrunk if names.get(page, "").startswith("b") else full
+                geometry = shrunk if names.get(page, "").startswith(("b", "l")) else full
                 cx, cy, hw, hh = geometry
                 out.append(f"overlay{page}_descs = {int(descs) + 1}")
                 out.append(f'overlay{page}_desc0 = "nul,{cx:.5f},{cy:.5f},rect,{hw:.5f},{hh:.5f}"')
@@ -229,6 +245,41 @@ def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active
         atomic_write_text(target, "\n".join(out) + "\n")
     except OSError as exc:
         logger.warning("bezel: cannot write it beside the bar in %s: %s", folder, exc)
+        return None
+    return target
+
+
+#: The DS and 3DS bar of one launch, its layouts in the core's own options.
+LAYOUT_CFG_NAME = "openemux-bar-layout.cfg"
+_LAYOUT_TOKEN = re.compile(r"@layout:(\w+)@")
+
+
+def write_layout_overlay(overlay_dir, core_filename, console, translucent=False):
+    """The DS and 3DS bar with the running core's layouts in it; return the cfg.
+
+    Every ``@layout:<name>@`` of the picker becomes the core's own options for
+    that layout, ``key=value;key=value`` (``core_options.layout_writes``),
+    which RetroArch with OpenEmux patches sets when the button is clicked.
+    ``None`` when the core has no screen layout here, and, with a warning,
+    when the bar cannot be read or written: the game then starts with the
+    plain bar.
+    """
+    option = core_options.screen_layout_option(core_filename, console)
+    if option is None:
+        return None
+    folder = Path(overlay_dir)
+    source = folder / (DUAL_TRANSLUCENT_CFG if translucent else DUAL_CFG).name
+
+    def options(match):
+        writes = core_options.layout_writes(option, match.group(1))
+        return ";".join(f"{key}={value}" for key, value in writes.items())
+
+    try:
+        text = _LAYOUT_TOKEN.sub(options, source.read_text(encoding="utf-8"))
+        target = folder / LAYOUT_CFG_NAME
+        atomic_write_text(target, text)
+    except (OSError, ValueError) as exc:
+        logger.warning("in-game bar: cannot write the screen layouts beside %s: %s", folder, exc)
         return None
     return target
 

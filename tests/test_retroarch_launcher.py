@@ -1603,6 +1603,44 @@ class ViewportReserveLaunchTests(unittest.TestCase):
                 self.assertIn("env", version_of.call_args.kwargs)
                 self.assertTrue(any(words in line for line in logs.output), logs.output)
 
+    def test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only(self):
+        # Issue 1574: only our build sets a core option from the bar.
+        cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / f"core{CORE_SUFFIX}")
+        launcher = RetroArchLauncher(self.base, cfg)
+        with patch.object(overlay_bar, "write_layout_overlay", return_value="dual") as write:
+            self.assertIsNone(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base))
+            self.assertIsNone(
+                launcher._layout_overlay("NDS", "desmume_libretro.so", overlay_bar.OVERLAY_DIR, reserve=True))
+            write.assert_not_called()
+            self.assertEqual(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base, reserve=True), "dual")
+            self.assertEqual(write.call_args.args, (self.base, "desmume_libretro.so", "NDS"))
+            self.assertFalse(write.call_args.kwargs["translucent"])
+            cfg.get_ui_settings = lambda: {"translucent_game_bar": True}
+            launcher._layout_overlay("N3DS", "azahar_libretro.so", self.base, reserve=True)
+            self.assertTrue(write.call_args.kwargs["translucent"])
+
+    def test_the_launch_loads_the_layout_bar_with_the_bezel_over_it(self):
+        binary = self.base / "retroarch"
+        core = self.base / f"desmume_libretro{CORE_SUFFIX}"
+        binary.write_text("", encoding="utf-8")
+        core.write_text("", encoding="utf-8")
+        launcher = RetroArchLauncher(self.base, _DummyConfig(self.base, binary, core))
+        for bezel_cfg, expected in ((None, "layout.cfg"), ("bezel.cfg", "bezel.cfg")):
+            with self.subTest(bezel=bezel_cfg), \
+                    patch.object(RetroArchLauncher, "_reserves_viewport", return_value=True), \
+                    patch.object(RetroArchLauncher, "_layout_overlay", return_value="layout.cfg") as layout, \
+                    patch.object(RetroArchLauncher, "_bezel_overlay", return_value=bezel_cfg) as bezel, \
+                    patch.object(RetroArchLauncher, "_write_runtime_override",
+                                 wraps=launcher._write_runtime_override) as override, \
+                    patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen:
+                popen.return_value = Mock()
+                proc, error = launcher.launch_process("/tmp/game.nds", "NDS")
+                _close_log(proc)
+                self.assertIsNone(error)
+                self.assertEqual(layout.call_args.args[:2], ("NDS", core.name))
+                self.assertEqual(bezel.call_args.kwargs["source"], "layout.cfg")
+                self.assertEqual(override.call_args.kwargs["overlay_cfg"], expected)
+
     def test_the_bezel_shrinks_on_every_console_and_bar_with_our_build(self):
         cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / f"core{CORE_SUFFIX}")
         cfg.get_bezel_settings = lambda: {

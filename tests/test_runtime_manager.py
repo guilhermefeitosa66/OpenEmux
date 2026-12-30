@@ -748,6 +748,21 @@ class StartupFailureTests(unittest.TestCase):
             manager.poll_active()
         proc._openemux_core_options.write_back.assert_called_once_with()
 
+    def test_the_screen_layout_the_game_ended_on_is_kept_first(self):
+        # Issue 1574: before write_back, which leaves the layout keys alone.
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock)
+            store = mock.Mock()
+            manager.config_manager.core_options = store
+            launch = proc._openemux_core_options = mock.Mock()
+            clock.advance(600.0)
+            proc.exit_code = 0
+            manager.poll_active()
+        self.assertEqual(
+            [call[0] for call in launch.method_calls[:2]], ["keep_screen_layout", "write_back"])
+        launch.keep_screen_layout.assert_called_once_with(store)
+
     def test_the_settings_changed_in_retroarch_are_kept_for_the_game(self):
         # Issue 1567: the config copy and the game's own core options.
         with TemporaryDirectory() as tmp_dir:

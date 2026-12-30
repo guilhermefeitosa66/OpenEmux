@@ -499,7 +499,21 @@ class RetroArchLauncher:
             "libretro_log_level": '"1"',
         }
 
-    def _bezel_overlay(self, console, overlay_dir, shader_dir, reserve=False):
+    def _layout_overlay(self, console, core_filename, overlay_dir, reserve=False):
+        """The DS and 3DS bar with the screen layout picker, or ``None`` (issue 1574).
+
+        Only on our RetroArch (``reserve``), the one that sets a core option
+        from an overlay button; and only for a core with a screen layout.
+        """
+        if not reserve or Path(overlay_dir) == overlay_bar.OVERLAY_DIR:
+            # Stock RetroArch, or the package's own folder (stage_assets
+            # could not copy the bar), where nothing is written.
+            return None
+        return overlay_bar.write_layout_overlay(
+            overlay_dir, core_filename, console, translucent=self._translucent_bar()
+        )
+
+    def _bezel_overlay(self, console, overlay_dir, shader_dir, reserve=False, source=None):
         """The bar with the console's bezel under it, or ``None`` (issue #507).
 
         The bezel shrinks with the game wherever the game is kept above the
@@ -531,7 +545,7 @@ class RetroArchLauncher:
             margin_active,
         )
         return overlay_bar.write_bezel_overlay(
-            overlay_dir, image, translucent=translucent, margin_active=margin_active
+            overlay_dir, image, translucent=translucent, margin_active=margin_active, source=source
         )
 
     def _netplay_overlay(self, overlay_dir, overlay_cfg, netplay):
@@ -1553,6 +1567,7 @@ class RetroArchLauncher:
             baseline={key: without_layer[key] for key in user_keys if key in without_layer},
             rom_path=rom_path,
             console=resolve_system_id(console),
+            core=core_filename,
         )
         return str(path)
 
@@ -1786,7 +1801,10 @@ class RetroArchLauncher:
             # which the margin pass breaks.
             keep_strip=overlay_bar.keeps_strip(system_id) and not reserve,
         )
-        overlay_cfg = self._bezel_overlay(system_id, overlay_dir, shader_dir, reserve=reserve)
+        layout_cfg = self._layout_overlay(system_id, core_filename, overlay_dir, reserve=reserve)
+        overlay_cfg = self._bezel_overlay(
+            system_id, overlay_dir, shader_dir, reserve=reserve, source=layout_cfg
+        ) or layout_cfg
         if netplay is not None:
             overlay_cfg = self._netplay_overlay(overlay_dir, overlay_cfg, netplay) or overlay_cfg
 
