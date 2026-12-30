@@ -544,10 +544,14 @@ needs windowed fullscreen, which OpenEmux always turns on; on X11, Windows and
 macOS. Under Wayland (only when there is no X11 display) the toggle still
 rebuilds the video. The patches also add the
 `SAVE_STATE_SLOT` command that the Big Picture pause menu and the starting
-points save with. On a RetroArch that is not ours (the distribution's on ARM, or
-a binary the user picks), all three are missing. The toggle there can drop a 3D
-core back to its defaults, and OpenEmux accepts that limitation: it never
-closes and relaunches a game to work around it.
+points save with, and that carries a game across a relaunch the player asks
+for: "Restart and continue" after a Graphics setting that needs a restart, and
+an input remap applied in game. On a RetroArch that is not ours (the
+distribution's on ARM, or a binary the user picks), all of that is missing. The
+toggle there can drop a 3D core back to its defaults, and "Restart and continue"
+or a remap in game says the change applies at the next launch instead. OpenEmux
+accepts those limitations: it never closes and relaunches a game behind the
+player's back to work around them.
 
 ### Tests that do not run on Windows
 
