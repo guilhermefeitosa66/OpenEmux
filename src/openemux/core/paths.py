@@ -66,6 +66,8 @@ STORE_FILENAMES = {
     "online_checks": "online_checks.json",
     "cartridge_colors": "cartridge_colors.config",
     "core_options": "core_options.config",
+    # What the user changed inside RetroArch, per game (issue 1567).
+    "retroarch_user": "retroarch_user.config",
     "achievements": "cheevos.config",
     # The Steam shortcuts OpenEmux made (issue 1164), and the SteamGridDB
     # API key, owner-only, kept apart from everything else.

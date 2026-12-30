@@ -2415,7 +2415,7 @@ class TheLastResortLookupsTests(_ResolutionCase):
         ), patch(
             "openemux.core.retroarch_launcher.overlay_bar.stage_assets",
             return_value=overlay_bar.OVERLAY_DIR,
-        ):
+        ), patch.object(RetroArchLauncher, "_capture_base", return_value=None):
             with self.assertLogs("openemux.core.retroarch_launcher", level="WARNING"):
                 proc, error = self.launcher._launch_process("/roms/SFC/a.sfc", "SFC")
         self.assertIsNone(proc)

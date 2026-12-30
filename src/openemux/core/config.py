@@ -54,6 +54,7 @@ from openemux.core.cores import CoreConfigStore
 from openemux.core.cartridge_colors import CartridgeColorStore
 from openemux.core.cheats import CheatStore
 from openemux.core.core_options import CoreOptionsStore
+from openemux.core.retroarch_user_layer import UserLayerStore
 from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.retroachievements import AchievementsStore
 from openemux.core.retroarch_log import clamp_volume_db
@@ -645,6 +646,8 @@ class ConfigManager:
         # Per-console core options (issue #296), beside the per-console core
         # and shader choices they sit next to in the UI.
         self.core_options = CoreOptionsStore(self.store_path("core_options"))
+        # What the user changed inside RetroArch, per game (issue 1567).
+        self.retroarch_user = UserLayerStore(self.store_path("retroarch_user"))
         # The RetroAchievements account (issue #300). Its own file, owner-only:
         # it holds a token, and config.yaml is not a credential store.
         self.achievements = AchievementsStore(self.store_path("achievements"))

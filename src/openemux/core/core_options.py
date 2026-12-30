@@ -878,11 +878,20 @@ class LaunchOptionsFile:
     its folder is not known.
     """
 
-    def __init__(self, path, written, owned, opt_path):
+    def __init__(self, path, written, owned, opt_path, user_keys=(), baseline=None, rom_path=None, console=None):
         self.path = path
         self.written = dict(written)
         self.owned = frozenset(owned)
         self.opt_path = opt_path
+        # The game's own (issue 1567): keys whose in-game change belongs to
+        # this game's RetroArch layer rather than to the core's ``.opt`` --
+        # the user's choices in OpenEmux, which a change made in RetroArch
+        # now wins over, and what the layer already holds. ``baseline`` is
+        # their value without the layer: a key put back to it leaves it.
+        self.user_keys = frozenset(user_keys) if rom_path else frozenset()
+        self.baseline = dict(baseline or {})
+        self.rom_path = rom_path
+        self.console = console
 
     def own(self, keys):
         """Make ``keys`` OpenEmux's: a value set in the running game (issue 1530).
@@ -892,23 +901,55 @@ class LaunchOptionsFile:
         into the core's ``.opt`` for every other game.
         """
         self.owned = self.owned | frozenset(keys)
+        self.user_keys = self.user_keys - frozenset(keys)
 
-    def changes(self):
+    def _ended(self):
+        try:
+            return read_options_file(self.path)
+        except ValueError as exc:  # the file RetroArch saved is not UTF-8
+            logger.warning("core options: cannot read the game's options in %s: %s", self.path, exc)
+            return None
+
+    def changes(self, ended=None):
         """What the file says now that differs from what the launch wrote."""
-        ended = read_options_file(self.path)
+        ended = read_options_file(self.path) if ended is None else ended
         return {
             key: value
             for key, value in ended.items()
-            if key not in self.owned and self.written.get(key) != value
+            if key not in self.owned and key not in self.user_keys and self.written.get(key) != value
         }
+
+    def user_changes(self, ended=None):
+        """The changes that are the game's own (issue 1567)."""
+        ended = read_options_file(self.path) if ended is None else ended
+        return {
+            key: value
+            for key, value in ended.items()
+            if key in self.user_keys and self.written.get(key) != value
+        }
+
+    def keep_user_changes(self, store, ended=None):
+        """Keep the game's own changes in ``store``; returns whether its layer moved."""
+        if store is None or not self.user_keys:
+            return False
+        ended = self._ended() if ended is None else ended
+        if not ended:
+            return False
+        changed = self.user_changes(ended)
+        kept = {key: value for key, value in changed.items() if self.baseline.get(key) != value}
+        reverted = [key for key in changed if key not in kept]
+        try:
+            return store.merge(self.rom_path, self.console, "core_options", kept, reverted)
+        except (OSError, ValueError) as exc:
+            logger.warning("core options: cannot keep the game's changes for %s: %s", self.rom_path, exc)
+            return False
 
     def write_back(self):
         """Keep the in-game changes in the core's ``.opt``; returns them."""
-        try:
-            changes = self.changes()
-        except ValueError as exc:  # the file RetroArch saved is not UTF-8
-            logger.warning("core options: cannot read the game's options in %s: %s", self.path, exc)
+        ended = self._ended()
+        if ended is None:
             return {}
+        changes = self.changes(ended)
         if not changes:
             return {}
         if self.opt_path is None:

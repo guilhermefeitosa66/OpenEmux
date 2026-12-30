@@ -227,6 +227,7 @@ LEFT_OUT = {
     "starting_points": _SAVES,
     "input": _SETTINGS,
     "core_options": _SETTINGS,
+    "retroarch_user": _SETTINGS,
     "themes": _SETTINGS,
     "wallpapers": _SETTINGS,
     "bezels": _SETTINGS,
