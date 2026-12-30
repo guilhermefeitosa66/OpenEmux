@@ -6445,8 +6445,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   1. "Settings" → "Input", "Console" on "DC — Sega Dreamcast", "Device" on "Keyboard".
 - **Expected:** "Game Controls" lists the D-pad, A, B, X, Y, L2 and R2 (the two analog triggers),
   Start and Select (kept for the hotkeys), and the four "Analog stick" directions; no L1, R1 or
-  right stick. There is no drawing of the controller: the Android app, where the drawings come
-  from, has no Dreamcast skin.
+  right stick. Above them, the drawing of the Dreamcast pad (issue 1576, from the Android app's
+  Dreamcast skin).
 - **Check:**
   ```bash
   PYTHONPATH=src .venv/bin/python -c "
@@ -6457,7 +6457,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
       assert a in actions, a
   for a in ('l1', 'r1', 'r_up'):
       assert a not in actions, a
-  assert layout_for('DC') is None
+  assert {e.id for e in layout_for('DC').elements} >= {'a', 'b', 'x', 'y', 'l', 'r', 'stick', 'dpad'}
   print('RT-1607 OK')"
   ```
 

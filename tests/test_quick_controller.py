@@ -104,8 +104,18 @@ class OpeningTests(_Case):
         dialog = self.open("SFC", device="gamepad_p3")
         self.assertEqual(dialog._device, "keyboard")
 
+    def test_the_wii_draws_the_controller_its_input_page_picked(self):
+        # Issue 1576: the Classic Controller's drawing, with its right stick.
+        self.config.input_profiles.set_controller_type("WII", 1025)
+        dialog = self.open("WII")
+        self.assertIn("r_up", dialog.drawing.buttons)
+        self.assertEqual(dialog._layout.background.parent.name, "WII_CLASSIC")
+
     def test_a_console_with_no_drawing_lists_its_controls(self):
-        dialog = self.open("DC")
+        # Every console has a drawing since issue 1576; one whose layout
+        # cannot be read still falls back to the list.
+        with mock.patch.object(dialog_module, "layout_for", return_value=None):
+            dialog = self.open("DC")
         self.assertIsNone(dialog.drawing)
         self.assertIn("a", dialog._list_buttons)
         self.assertNotIn("save_state", dialog._list_buttons)
