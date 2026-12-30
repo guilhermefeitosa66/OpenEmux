@@ -317,6 +317,12 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 ![Game details on a phone held sideways](img/android/detail-landscape.webp)
 ![StateTile, one save state slot (no thumbnail in the preview)](img/android/state-tile.webp)
 
+### Changed in RetroArch (issue 1567)
+**For:** a game that keeps settings the user changed inside RetroArch's menu (Settings or Quick Menu → Core Options); the app applies them last on every launch. **Use when:** the game has such changes; nothing is shown otherwise.
+**Built from:** `RetroArchChanges` (`ui/DetailScreen.kt`), beside the play buttons: a `Tag` in the warning colours, "Changed in RetroArch" (text only: `Tag` has no icon), and a `SecondaryButton` "Discard changes", pad-focusable. Discard asks with an `OeConfirmDialog` ("Discard RetroArch changes?", confirm "Discard" in `Danger`, dismiss "Cancel") and then shows a toast. The changes come from `data/RetroArchUserLayer.kt`: the engine writes a baseline the first time the RetroArch menu opens in a session, and the end of the session keeps what differs from it, except the keys the app owns (input, shaders, overlay, paths, drivers, netplay, achievements, the pause sheet's Graphics).
+![Changed in RetroArch and Discard changes](img/android/retroarch-changes.webp)
+![The same, Discard changes focused with the pad](img/android/retroarch-changes.pad.webp)
+
 ### Starting points (issue 1261)
 **For:** named copies of save states, a way into the game that never touches its saves. **Use when:** the game has at least one; nothing is shown otherwise.
 **Built from:** `StartingPointsSection` (`ui/StartingPointsUi.kt`): a `Section` title, a `Small` description, a row of tiles shaped like `StateTile` (3:2 picture on black, 10dp radius, the ⋯ button at the top right) with the name under it. Tap plays; ⋯ (or a long press) offers Play, Rename… and Delete (an `OeConfirmDialog`). Placed after achievements, before the save states.

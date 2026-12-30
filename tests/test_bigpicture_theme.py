@@ -29,12 +29,13 @@ from openemux.ui.bigpicture import theme
 #: the console stripes, the Play pair's radius moved to ``.bp-details-actions``)
 #: and the focus lift of issue 1534 (no plate: console cards in the accent,
 #: pictures with a shadow and a scale, ``focus_room`` around the scrollers),
-#: and nothing else.
+#: and the badge of a game changed in RetroArch of issue 1567
+#: (``.bp-changes-badge``), and nothing else.
 FROZEN = {
-    0.6: "1b2471676a54bf08e857f281df9b8cf41a28c986f258702a7f28e2dc1f7229e2",
-    1.0: "97bbb7773603a9501c73f64843df45d0f8b7a7e32731f993cd783b45c264f389",
-    1.333: "05c0e3068f04184a327c398c7641fbbca0bc3706a8839b9536e952b62a005681",
-    2.2: "3f334062f8dd719884d9cf408b7d1dd7730bb12497418a64d65786a8956eab56",
+    0.6: "7a010c7a2617b3693ca0f96ea3c5dfaff21dc5030f883473953a9d752adb56c4",
+    1.0: "ea1970c3ff346dba795a09ab389be10d6b378de1af4722de91cb0337a85491ba",
+    1.333: "fe7724e41a673e6fdcc8f8b9856d834b2b4852da3bc587b4ef8640f1cbb85647",
+    2.2: "a1b6322f890adf2a0925b67846143157b9c5d78847b7320466b7671510b4b162",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST

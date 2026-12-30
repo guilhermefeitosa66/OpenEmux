@@ -578,9 +578,64 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.play_together_button.connect("clicked", self._on_play_together)
         buttons.append(self.play_together_button)
         facts.append(buttons)
+        facts.append(self._build_retroarch_changes())
         row.append(facts)
         self.refresh_hero()
         return row
+
+    # ----- what the user changed inside RetroArch (issue 1567) ---------------
+    def _build_retroarch_changes(self):
+        """The badge saying this game keeps changes made in RetroArch, and Discard."""
+        self.retroarch_changes_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        badge = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        badge.add_css_class("retroarch-changes-badge")
+        badge.set_valign(Gtk.Align.CENTER)
+        badge.set_tooltip_text(self.t("details.retroarch_changes.tooltip"))
+        badge.append(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+        badge.append(Gtk.Label(label=self.t("details.retroarch_changes")))
+        self.retroarch_changes_row.append(badge)
+        self.discard_changes_button = Gtk.Button(label=self.t("details.retroarch_changes.discard"))
+        self.discard_changes_button.add_css_class("flat")
+        self.discard_changes_button.connect("clicked", lambda _b: self.ask_discard_changes())
+        self.retroarch_changes_row.append(self.discard_changes_button)
+        return self.retroarch_changes_row
+
+    def _retroarch_layer(self):
+        return getattr(self.win.config_manager, "retroarch_user", None)
+
+    def _sync_retroarch_changes(self):
+        layer = self._retroarch_layer()
+        self.retroarch_changes_row.set_visible(layer is not None and layer.has_changes(self.path))
+
+    def ask_discard_changes(self):
+        """Confirm, then throw the game's RetroArch changes away. Returns the dialog."""
+        dialog = Adw.AlertDialog(
+            heading=self.t("details.retroarch_changes.heading"),
+            body=self.t("details.retroarch_changes.body"),
+        )
+        dialog.add_response("cancel", self.t("dialog.cancel"))
+        dialog.add_response("discard", self.t("details.retroarch_changes.confirm"))
+        dialog.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+        dialog.connect("response", lambda _d, response: self._on_discard_changes(response))
+        dialog.present(self)
+        return dialog
+
+    def _on_discard_changes(self, response):
+        if response != "discard":
+            return
+        layer = self._retroarch_layer()
+        if layer is None:
+            return
+        try:
+            layer.discard(self.path)
+        except OSError as exc:
+            logger.warning("game details: cannot discard the RetroArch changes of %s: %s", self.path, exc)
+            self.toast(self.t("details.retroarch_changes.failed"))
+            return
+        self._sync_retroarch_changes()
+        self.toast(self.t("details.retroarch_changes.discarded"))
 
     def refresh_box(self):
         """The cartridge from the cartridge view, else the box from the cover
@@ -621,6 +676,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.played_label.set_label(self.win.play_caption(rom) or self.t("details.never_played"))
         self._sync_favorite()
         self.play_together_button.set_visible(self.win.can_play_together(rom))
+        self._sync_retroarch_changes()
 
     def _sync_status_label(self, status):
         self.status_label.set_visible(bool(status))

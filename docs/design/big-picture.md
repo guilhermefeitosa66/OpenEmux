@@ -154,7 +154,7 @@ Default palette (`theme.py` `PALETTE`, `DEFAULT_PALETTE`), copied from the Andro
 | `surface2` | `#24242C` | `accent_text` | `#B79CFF` |
 | `sheet` | `#1A1A20` | `accent_soft` | `#3B2A6B` |
 | `raised` | `#2A2A33` | `accent_on_soft` | `#D4C4FF` |
-| `border`, `divider` | `#2B2B35`, `#2A2A33` | `danger` | `#FF8A80` |
+| `border`, `divider` | `#2B2B35`, `#2A2A33` | `danger` / `warning` | `#FF8A80` / `#F6D32D` |
 | `text` | `#F3F3F6` | `star` | `#F5C543` |
 | `muted` / `faint` / `chevron` | `#A3A3B2` / `#8C8C9A` / `#6E6E7C` | `focus_fill` | `#3B2A6B` |
 | `scrim` | `rgba(11, 11, 14, 0.72)` | `focus_accent` | `#5B21B6` |
@@ -310,6 +310,9 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 ![The card's save states, a slot focused](img/big-picture/details-card-states.webp)
 ![A hidden game, its Unhide row focused](img/big-picture/details-hidden.webp)
 ![A game that plays together: its Play together row focused](img/big-picture/details-play-together.webp)
+![A game changed in RetroArch: the badge under the title, Discard changes focused](img/big-picture/details-retroarch-changes.webp)
+
+A game with settings changed inside RetroArch (issue 1567) shows `.bp-changes-badge` under the title (the `warning` role, a 2 px border in it, radius 999 px, weight 600, `dialog-warning-symbolic` + "Changed in RetroArch") and "Discard changes" (`.bp-plain-button`, `edit-undo-symbolic`) last in the action row; both hidden otherwise, and the focus moves to Play when the button goes. A asks with `shell.confirm(..., destructive=True)`, Cancel focused.
 ![The Graphics list: the test first, then each setting](img/big-picture/graphics.webp)
 > **Gap BP-03.** Two sources for one size: the state tile's picture is sized from `STATE_THUMBNAIL` = 72 × scale in Python (`details.py`) while the stylesheet asks `.bp-state picture` for 120 px min height and `.bp-state` for 160 wide (`state_thumb`); `SIZES["state_tile"]` = 150 is defined and never used; `COVER_SIZE` repeats `cover_w`/`cover_h`; the splash's `ART_SIZE` (420 × 420) sits next to `splash_art_h` = 400. **Recommended:** read every size from `theme.SIZES` through `theme.px()` and delete the unused key.
 

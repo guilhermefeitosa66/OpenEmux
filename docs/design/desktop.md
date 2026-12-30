@@ -305,10 +305,14 @@ The Wii's keep case (issue 1513) is a game case too; the Pokémon Mini's small s
 **States:**
 - Narrow (`max-width: 720sp`, measured against the real tab width): the switcher moves to the bottom bar and the header shows an `Adw.WindowTitle`.
 - Dirty: the save bar is revealed; leaving asks with an `Adw.AlertDialog` ("Discard changes?").
+- Changed in RetroArch (issue 1567): under the Play row, `_build_retroarch_changes` shows a `.retroarch-changes-badge` pill (`@warning_bg_color` / `@warning_fg_color`, radius 999 px, padding 4/12 px, bold, `dialog-warning-symbolic` + "Changed in RetroArch", tooltip saying the changes are kept) and a `.flat` "Discard changes" button. Shown only when `config_manager.retroarch_user.has_changes(path)`; hidden it takes no room. Discard asks with an `Adw.AlertDialog` ("Discard RetroArch changes?", Cancel default, "Discard" destructive) and then toasts "RetroArch changes discarded". Use this pill for a per-game state that changes how the game runs and that the user can undo; not for metadata.
 - Drop over an artwork preview: `.artwork-drop-hover` (2 px dashed `@accent_color`, accent tint 0.15, radius 8 px).
 - Empty sections: a plain `Adw.ActionRow` saying so (no save states, no screenshots with the hotkey to take one).
 
 ![Game details: the Play together pill and its menu](img/desktop/details-play-together.webp)
+
+![Game details: a game changed in RetroArch, its badge and Discard changes](img/desktop/details-retroarch-changes.webp)
+![Discard changes asks first](img/desktop/details-retroarch-discard.webp)
 
 ![Game details, Summary tab](img/desktop/details-summary.webp)
 ![Game details, Summary tab opened from the cartridge view](img/desktop/details-summary-cartridge.webp)

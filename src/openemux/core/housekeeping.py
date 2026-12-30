@@ -52,12 +52,13 @@ CARTRIDGE_CACHE_MAX_BYTES = 512 * 1024 * 1024
 
 #: The per-launch files, keyed by the timestamp they share. Written by
 #: ``RetroArchLauncher``: ``runtime_<console>_<ts>.cfg``,
-#: ``coreopts_<console>_<ts>.cfg``, ``retroarch_<console>_<ts>.log`` and
+#: ``coreopts_<console>_<ts>.cfg``, ``base_<console>_<ts>.cfg`` (issue 1567),
+#: ``retroarch_<console>_<ts>.log`` and
 #: ``retroarch_<console>_<ts>.cmd``. ``input_<console>_<ts>.cfg`` is the same
 #: shape from an older launcher: nothing writes those any more, so a library
 #: that predates the merge into the runtime override still has a pile of them.
 _RUNTIME_FILE_PATTERN = re.compile(
-    r"^(?:runtime|coreopts|input)_[a-z0-9_-]+_(\d{14})\.cfg$"
+    r"^(?:runtime|coreopts|input|base)_[a-z0-9_-]+_(\d{14})\.cfg$"
     r"|^retroarch_[a-z0-9_-]+_(\d{14})\.(?:log|cmd)$"
     # A launch's cheat directory (issue 1042): ``cheats_<console>_<ts>/``.
     r"|^cheats_[a-z0-9_-]+_(\d{14})$",

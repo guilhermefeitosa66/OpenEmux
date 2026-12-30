@@ -355,11 +355,28 @@ class GameDetail(Gtk.Box):
         self.restart_button.connect("clicked", lambda _b: self._on_start_fresh())
         self.favorite_button = icon_button("non-starred-symbolic", t("hints.favorite"), self._toggle_favorite)
         self.options_button = icon_button("view-more-symbolic", t("hints.options"), lambda: self.open_options())
+        # Settings changed inside RetroArch for this game (issue 1567).
+        self.discard_changes_button = Gtk.Button()
+        self.discard_changes_button.add_css_class("bp-plain-button")
+        self.discard_changes_button.set_child(
+            button_content("edit-undo-symbolic", t("details.retroarch_changes.discard"))
+        )
+        self.discard_changes_button.connect("clicked", lambda _b: self.ask_discard_changes())
+        self.changes_badge = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.changes_badge.add_css_class("bp-changes-badge")
+        self.changes_badge.set_halign(Gtk.Align.START)
+        self.changes_badge.set_margin_top(8)
+        self.changes_badge.append(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+        self.changes_badge.append(Gtk.Label(label=t("details.retroarch_changes")))
+        info.append(self.changes_badge)
         self.actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
         self.actions.add_css_class("bp-details-actions")
         self.actions.set_margin_top(8)
         self.actions.set_halign(Gtk.Align.START)
-        for button in (self.play_button, self.restart_button, self.favorite_button, self.options_button):
+        for button in (
+            self.play_button, self.restart_button, self.favorite_button, self.options_button,
+            self.discard_changes_button,
+        ):
             button.set_valign(Gtk.Align.CENTER)
             self.actions.append(button)
         info.append(self.actions)
@@ -560,6 +577,51 @@ class GameDetail(Gtk.Box):
         # Without an automatic state, Play already starts fresh.
         self.restart_button.set_visible(resuming)
         self.play_together_row.set_visible(together)
+        self._sync_retroarch_changes()
+
+    # ----- what the user changed inside RetroArch (issue 1567) ---------------
+    def _retroarch_layer(self):
+        return getattr(self.win.config_manager, "retroarch_user", None)
+
+    def _sync_retroarch_changes(self):
+        layer = self._retroarch_layer()
+        changed = layer is not None and self.rom is not None and layer.has_changes(self.rom["path"])
+        if not changed and self.win.get_focus() is self.discard_changes_button:
+            self.play_button.grab_focus()
+        self.changes_badge.set_visible(changed)
+        self.discard_changes_button.set_visible(changed)
+
+    def ask_discard_changes(self):
+        """Confirm, then throw the game's RetroArch changes away. Returns the dialog."""
+        t = self.t
+        return self.shell.confirm(
+            t("details.retroarch_changes.heading"),
+            t("details.retroarch_changes.body"),
+            t("details.retroarch_changes.confirm"),
+            self._discard_changes,
+        )
+
+    def _discard_changes(self):
+        layer = self._retroarch_layer()
+        if layer is None or self.rom is None:
+            return
+        try:
+            layer.discard(self.rom["path"])
+        except OSError as exc:
+            logger.warning("big picture: cannot discard the RetroArch changes of %s: %s", self.rom["path"], exc)
+            self.win._toast(self.t("details.retroarch_changes.failed"), timeout=5)
+            return
+        self._sync_retroarch_changes()
+        # The question's own focus comes back to the button that is gone
+        # now: Play takes it once the dialog has closed.
+        GLib.idle_add(self._focus_play_after_discard)
+        self.win._toast(self.t("details.retroarch_changes.discarded"), timeout=4)
+
+    def _focus_play_after_discard(self):
+        focus = self.win.get_focus()
+        if focus is None or focus is self.discard_changes_button or not focus.get_mapped():
+            self.play_button.grab_focus()
+        return GLib.SOURCE_REMOVE
 
     def sync_core_row(self):
         """Name the core again after a rescan (issue 1405)."""

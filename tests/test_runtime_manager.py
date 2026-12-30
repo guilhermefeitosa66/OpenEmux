@@ -750,6 +750,21 @@ class StartupFailureTests(unittest.TestCase):
             manager.poll_active()
         proc._openemux_core_options.write_back.assert_called_once_with()
 
+    def test_the_settings_changed_in_retroarch_are_kept_for_the_game(self):
+        # Issue 1567: the config copy and the game's own core options.
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock)
+            layer = mock.Mock()
+            manager.config_manager.retroarch_user = layer
+            proc._openemux_core_options = mock.Mock()
+            proc._openemux_config_capture = mock.Mock()
+            clock.advance(600.0)
+            proc.exit_code = 0
+            manager.poll_active()
+        proc._openemux_core_options.keep_user_changes.assert_called_once_with(layer)
+        proc._openemux_config_capture.collect.assert_called_once_with(layer)
+
     def test_a_game_that_left_the_volume_alone_changes_nothing(self):
         with TemporaryDirectory() as tmp_dir:
             log_path = Path(tmp_dir) / "launch.log"

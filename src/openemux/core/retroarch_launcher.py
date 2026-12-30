@@ -7,7 +7,7 @@ from pathlib import Path
 import logging
 
 from openemux.core import bezels, cheats, core_options, gc_ipl, hw_driver, overlay_bar, retroachievements, retroarch_build
-from openemux.core import port_remap, rom_patches, save_states, system_packs, wii_controllers
+from openemux.core import port_remap, retroarch_user_layer, rom_patches, save_states, system_packs, wii_controllers
 from openemux.core.appimage_env import host_env
 from openemux.core.arcade import is_arcade
 from openemux.core.audio_driver import resolve_audio_driver
@@ -223,6 +223,10 @@ class RetroArchLauncher:
         #: The whole ``--appendconfig`` of the last launch, so its log can name
         #: the user's input keys it overrode (issue #759).
         self.last_runtime_overrides = {}
+        #: Which of them OpenEmux keeps, and the file before the game's own
+        #: RetroArch changes went over it (issue 1567).
+        self.last_runtime_owned = frozenset()
+        self.last_runtime_baseline = {}
         #: The options file the last launch pointed RetroArch at, as a
         #: ``core_options.LaunchOptionsFile``, or ``None``: the end of the game
         #: keeps what the user changed in it (issue 1434).
@@ -564,8 +568,12 @@ class RetroArchLauncher:
             overlay_cfg = Path(overlay_dir) / name
         return overlay_bar.write_netplay_overlay(overlay_cfg, client=netplay.is_client)
 
-    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None, patch_save_dir=None, entry=None, bench=None):
+    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None, patch_save_dir=None, entry=None, bench=None, capture=False):
         """Assemble this launch's ``--appendconfig`` file and return its path.
+
+        ``capture``: RetroArch runs on a copy of the user's ``retroarch.cfg``
+        and saves into it at exit, so the end of the game can keep what the
+        user changed in RetroArch (issue 1567).
 
         Seven concerns, one file. They used to be one 170-line function whose
         every block carried its own comment explaining which concern it was --
@@ -633,12 +641,14 @@ class RetroArchLauncher:
         overrides.update(self._screenshot_overrides(shots_dir))
         overrides.update(self._window_overrides())
         overrides.update(self._launch_mode_overrides())
-        overrides.update(self._rewind_overrides(console))
+        rewind = self._rewind_overrides(console)
+        overrides.update(rewind)
         # The game's controls are drawn by RetroArch itself (issue #469).
         # With a bezel, the bar's pages with it drawn under them (issue #507).
         overrides.update(overlay_bar.runtime_overrides(
             overlay_dir, self._translucent_bar(), overlay_cfg=overlay_cfg))
-        overrides.update(self._arcade_overrides(console))
+        arcade = self._arcade_overrides(console)
+        overrides.update(arcade)
         if shader_dir:
             # Where the bar's hide/show buttons' "next shader" looks.
             overrides["video_shader_dir"] = f'"{cfg_path(shader_dir)}"'
@@ -686,6 +696,16 @@ class RetroArchLauncher:
             # or give back an action that breaks it (issue 1075).
             overrides.update(netplay.runtime_overrides())
 
+        if capture:
+            # Into the launch's own copy, never the user's file (issue 1567).
+            overrides["config_save_on_exit"] = '"true"'
+        # Every key above is OpenEmux's, except rewind and the arcade aspect:
+        # there the user's choice in RetroArch wins (issue 1567).
+        self.last_runtime_owned = frozenset(set(overrides) - (set(rewind) | set(arcade)))
+        self.last_runtime_baseline = dict(overrides)
+        if netplay is None and bench is None:
+            overrides.update(self._user_layer_overrides(rom_path, self.last_runtime_owned))
+
         override_path = runtime_dir / f"runtime_{resolve_system_id(console).lower()}_{timestamp}.cfg"
         if bench is not None:
             bench.files.append(override_path)
@@ -699,6 +719,70 @@ class RetroArchLauncher:
         return str(override_path)
 
     # ----- the pieces of the override file --------------------------------
+
+    def _user_layer(self, rom_path, kind):
+        """The game's values of ``kind`` the user changed in RetroArch (issue 1567)."""
+        store = getattr(self.config_manager, "retroarch_user", None)
+        if store is None or not rom_path:
+            return {}
+        return store.get(rom_path, kind)
+
+    def _user_layer_overrides(self, rom_path, owned):
+        """The game's RetroArch settings, over OpenEmux's where they may be (issue 1567)."""
+        layer = {
+            key: f'"{value}"'
+            for key, value in self._user_layer(rom_path, retroarch_user_layer.CONFIG).items()
+            if key not in owned and not retroarch_user_layer.is_owned_key(key)
+        }
+        if layer:
+            logger.info("retroarch changes applied: rom=%s keys=%s", rom_path, ",".join(sorted(layer)))
+        return layer
+
+    def _capture_base(self, system_id, launch_prefix, extra_flags, rom_path, netplay, bench):
+        """A copy of the user's ``retroarch.cfg`` for RetroArch to save into (issue 1567).
+
+        ``(path, values)``, or ``None`` for a launch that keeps today's way:
+        no game, a netplay session or a measuring run, a ``--config`` the
+        user passes themselves, or no ``retroarch.cfg`` yet -- RetroArch
+        writes a complete one the first time it runs without ``-c``, and the
+        next launch has something to compare against.
+        """
+        if not rom_path or netplay is not None or bench is not None:
+            return None
+        flags = list(extra_flags or [])
+        if any(flag in ("-c", "--config") or flag.startswith("--config=") for flag in flags):
+            return None
+        source = self._user_retroarch_cfg(launch_prefix, flags)
+        if not source.is_file():
+            return None
+        runtime_dir = self.config_manager.get_runtime_dir()
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        copy = runtime_dir / f"base_{system_id.lower()}_{timestamp}.cfg"
+        try:
+            runtime_dir.mkdir(parents=True, exist_ok=True)
+            values = core_options.read_options_file(source)
+            shutil.copyfile(source, copy)
+            # It may hold the user's RetroAchievements token: theirs only.
+            copy.chmod(0o600)
+        except (OSError, ValueError) as exc:
+            logger.warning("retroarch changes: cannot copy %s, not keeping them this time: %s", source, exc)
+            return None
+        return copy, values
+
+    def _config_capture(self, base, rom_path, system_id):
+        """What the end of the game compares the saved copy with (issue 1567)."""
+        copy, values = base
+        unquote = retroarch_user_layer.unquote
+        final = {key: unquote(value) for key, value in self.last_runtime_overrides.items()}
+        without_layer = {key: unquote(value) for key, value in self.last_runtime_baseline.items()}
+        return retroarch_user_layer.ConfigCapture(
+            copy,
+            {**values, **final},
+            {**values, **without_layer},
+            self.last_runtime_owned,
+            rom_path,
+            system_id,
+        )
 
     def _cheat_overrides(self, console, core_filename, rom_path, runtime_dir, timestamp):
         """The cheat file of this launch and the two keys that load it (issue 1042)."""
@@ -1509,24 +1593,31 @@ class RetroArchLauncher:
             store.effective(rom_path, resolve_system_id(console), core_filename)
             if store is not None else {}
         )
-        chosen = {
-            **chosen,
+        # The user's choices in OpenEmux, which a change made in RetroArch
+        # for this game wins over; and OpenEmux's own, which nothing does.
+        users = core_options.expand(core_filename, chosen, console) if rom_path and bench is None else {}
+        pinned = {
             **(bench.options if bench is not None else {}),
             **core_options.fixed_options(core_filename, console),
             **(extra or {}),
         }
-        if not chosen and not core_options.has_launch_defaults(core_filename, console):
+        chosen = {**chosen, **pinned}
+        # The game's own changes made in RetroArch (issue 1567); never in a
+        # measuring run.
+        layer = self._user_layer(rom_path, retroarch_user_layer.CORE_OPTIONS) if bench is None else {}
+        if not chosen and not layer and not core_options.has_launch_defaults(core_filename, console):
             return None
         opt_path, inherited = self._core_options_file(core_filename, launch_prefix)
         # OpenEmux's own: written again on every launch, whatever the game
         # left in the file.
         owned = core_options.expand(core_filename, chosen, console)
+        pinned_keys = set(core_options.expand(core_filename, pinned, console))
+        layer = {key: value for key, value in layer.items() if key not in pinned_keys}
         # The DS touchscreen under the pointer, unless the user chose another
         # mode inside RetroArch (issue 1306).
-        chosen = {
-            **core_options.launch_defaults(core_filename, console, inherited),
-            **owned,
-        }
+        defaults = core_options.launch_defaults(core_filename, console, inherited)
+        without_layer = {**inherited, **defaults, **owned}
+        chosen = {**defaults, **owned, **layer}
         if not chosen:
             return None
         path = runtime_dir / f"coreopts_{resolve_system_id(console).lower()}_{timestamp}.cfg"
@@ -1541,8 +1632,13 @@ class RetroArchLauncher:
             "core options written: console=%s core=%s count=%d path=%s",
             console, core_filename, len(chosen), path,
         )
+        user_keys = (set(users) | set(layer)) - pinned_keys
         self.last_core_options = core_options.LaunchOptionsFile(
-            str(path), {**inherited, **chosen}, owned, opt_path
+            str(path), {**inherited, **chosen}, owned, opt_path,
+            user_keys=user_keys,
+            baseline={key: without_layer[key] for key in user_keys if key in without_layer},
+            rom_path=rom_path,
+            console=resolve_system_id(console),
         )
         return str(path)
 
@@ -1782,7 +1878,12 @@ class RetroArchLauncher:
         if netplay is not None:
             overlay_cfg = self._netplay_overlay(overlay_dir, overlay_cfg, netplay) or overlay_cfg
 
-        cmd = [*launch_prefix, "-L", core_path]
+        extra_flags = list(self.config_manager.get_retroarch_extra_flags())
+        capture_base = self._capture_base(system_id, launch_prefix, extra_flags, rom_path, netplay, bench)
+        cmd = [*launch_prefix]
+        if capture_base is not None:
+            cmd.extend(["-c", str(capture_base[0])])
+        cmd.extend(["-L", core_path])
         runtime_override = self._write_runtime_override(
             system_id,
             core_filename=core_filename,
@@ -1801,6 +1902,10 @@ class RetroArchLauncher:
             patch_save_dir=patch_save_dir,
             entry=entry,
             bench=bench,
+            capture=capture_base is not None,
+        )
+        config_capture = (
+            self._config_capture(capture_base, rom_path, system_id) if capture_base is not None else None
         )
         cmd.extend(["--appendconfig", runtime_override])
         cmd.extend(patch_args)
@@ -1817,7 +1922,6 @@ class RetroArchLauncher:
                 shader_id,
                 video_driver,
             )
-        extra_flags = list(self.config_manager.get_retroarch_extra_flags())
         if "--verbose" not in extra_flags and "-v" not in extra_flags:
             extra_flags.append("--verbose")
         cmd.extend(extra_flags)
@@ -1896,6 +2000,8 @@ class RetroArchLauncher:
             # Whether a quit saves the game to carry it across a relaunch, and
             # whose automatic state is set aside meanwhile (issue 1530).
             proc._openemux_auto_state = self.last_auto_state
+            # ...and the copy of retroarch.cfg it saves into (issue 1567).
+            proc._openemux_config_capture = config_capture
             logger.info(
                 "retroarch launch started: console=%s core=%s rom=%s log=%s cmd_file=%s",
                 system_id,

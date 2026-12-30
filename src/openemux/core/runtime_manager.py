@@ -692,7 +692,8 @@ class RuntimeManager:
         ended at (issue 939) and the core options the user changed in
         RetroArch's menu (issue 1434). Called from every path that sees the game gone
         -- the poll, a launch or a stop that finds it already over, the app's
-        own blocking stop -- since only the first of them may ever run.
+        own blocking stop -- since only the first of them may ever run. And
+        the settings the user changed in RetroArch for the game (issue 1567).
         """
         if proc is None or getattr(proc, "_openemux_finished_remembered", False):
             return
@@ -706,6 +707,13 @@ class RuntimeManager:
         launch_options = getattr(proc, "_openemux_core_options", None)
         if launch_options is not None:
             launch_options.write_back()
+        # What the user changed in RetroArch for this game (issue 1567).
+        layer = getattr(self.config_manager, "retroarch_user", None)
+        if launch_options is not None:
+            launch_options.keep_user_changes(layer)
+        capture = getattr(proc, "_openemux_config_capture", None)
+        if capture is not None:
+            capture.collect(layer)
 
     def _remember_volume(self, log_path):
         """Keep the volume the game ended at for the next launch (issue 939).
