@@ -79,6 +79,7 @@ def texture_for(pixbuf):
 from openemux.ui.icons import TROPHY_ICON
 from openemux.ui.context_menu import (
     build_context_popover,
+    pointing_rect,
     present_context_popover,
     unparent_when_idle,
 )
@@ -1813,7 +1814,7 @@ class RomItem(Gtk.Box):
         popover = build_context_popover(card_menu_entries(self))
         popover.set_parent(self)
         if x is not None and y is not None:
-            popover.set_pointing_to(Gdk.Rectangle(x=int(x), y=int(y), width=1, height=1))
+            popover.set_pointing_to(pointing_rect(x, y))
         popover.connect("closed", self._on_context_popover_closed)
         self._context_popover = popover
         # Through the shared owner, so the keyboard and gamepad paths cannot

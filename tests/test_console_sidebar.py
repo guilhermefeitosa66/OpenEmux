@@ -270,6 +270,20 @@ class TheHoverButtonTests(_SidebarCase):
             self.sidebar._on_menu_button(button, row, "SFC")
         self.assertEqual(show.call_args[0][2:], (0, 0))
 
+    def test_a_row_menu_points_where_it_was_asked_to(self):
+        # Issue 1575: built from keyword arguments, the rectangle was empty
+        # and every sidebar menu opened at its row's corner.
+        caught = self.caught_menu()
+        row, _button = self.row_and_button()
+        popover = Gtk.Popover()
+        self.sidebar._present(popover, row, 120.0, 14.0)
+        self.addCleanup(popover.unparent)
+        has_point, rect = popover.get_pointing_to()
+        self.assertTrue(has_point)
+        self.assertEqual((rect.x, rect.y, rect.width, rect.height), (120, 14, 1, 1))
+        self.assertEqual(caught, [popover])
+        self.sidebar._menu_row = None
+
     def test_closing_the_menu_fades_the_button_out_again(self):
         row, button = self.row_and_button()
         self.sidebar._show_menu_button(button)
@@ -508,6 +522,11 @@ class TheConsoleMenuTests(_SidebarCase):
         gesture = self._empty_area_gesture(listbox)
         gesture.emit("released", 1, 5.0, 500.0)
         self.assertEqual(len(caught), 1)
+        # At the pointer, not at the list's corner (issue 1575).
+        has_point, rect = caught[0].get_pointing_to()
+        self.assertTrue(has_point)
+        self.assertEqual((rect.x, rect.y), (5, 500))
+        caught[0].unparent()
 
     def test_right_clicking_a_row_leaves_the_empty_area_menu_alone(self):
         caught = self.caught_menu()

@@ -34847,3 +34847,26 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   `tests/test_retroarch_launcher.py`
   (`test_the_eye_only_swaps_pages_where_the_shader_swap_does_nothing`).
 - **Restore:** GBA's shader back to "None", "Semi-transparent control bar" off, GBA's bezel off.
+
+## Desktop — A row's "⋯" menu opens at the button (issue 1575)
+
+### RT-3088 — In the Table view, "⋯" opens the game's menu at the button, also on an ultrawide window
+- **Area:** Library — Table view, context menu
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox's demo library; View mode "Table".
+- **Steps:**
+  1. Hover a row and click its "⋯" button (at the far right end of the row).
+  2. Escape. `make devbox-res RES=3440x1440` (the window maximised), hover a row and click "⋯".
+  3. Escape. `make devbox-res RES=5120x1440`, scroll down a screen, hover a row and click "⋯".
+  4. Escape. Right-click in the middle of a row, over an empty column.
+  5. Escape. Select a row and press Shift+F10.
+- **Expected:** 1–3: the menu ("Game details…", "Add to favorites", …) opens right under the
+  "⋯" button, fully on screen (at the window's right edge it ends at the button rather than
+  starting there), never at the start of the row by the cover. 4: the menu opens at the pointer.
+  5: the menu opens under the selected row.
+- **Check:** `make devbox-shot` after each step: the menu's top edge is just under the button (1–3)
+  or the pointer (4). Suite files `tests/test_context_menu.py` (`PointingRectTests`),
+  `tests/test_rom_card_widget.py`
+  (`test_the_more_button_opens_the_menu_at_itself_not_at_the_row_start`,
+  `test_a_right_click_opens_the_menu_at_the_pointer`) and `tests/test_console_sidebar.py`
+  (`test_a_row_menu_points_where_it_was_asked_to`).
