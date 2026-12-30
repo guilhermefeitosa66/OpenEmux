@@ -21387,6 +21387,28 @@ the date.
 - **Check:** `tests/test_metadata_ui.py` (`DetailsPageTests`, `DialogTests`).
 - **Restore:** Clear the region and save.
 
+### RT-3082 — A relaunch keeps the player's own automatic state with "Resume" off
+- **Retired:** 2026-12-30 (issue 1530).
+- **Reason:** OpenEmux no longer relaunches a game on the fullscreen toggle (maintainer's
+  review of issue 1530): with OpenEmux's RetroArch the toggle resizes the window in place, see
+  RT-3050. The id was also given, the same day, to RT-3082 "Every action in the selection bar
+  has an icon beside its label" and RT-3082 "A setting changed in RetroArch's menu is kept for
+  that game (desktop)"; this entry only records that this one is gone.
+- **Area:** Graphics, Save states
+- **Mode:** MANUAL
+- **Preconditions:** "Resume where I left off" off; a Wii or GameCube game of your own with its own
+  "Resolution" (3x or more) and an automatic state from earlier (it shows in the game's states as
+  the automatic one, from a time "Resume" was on); hardcore off.
+- **Steps:**
+  1. Note the date of the game's automatic state in its states list.
+  2. Start the game; play a little; press F twice (fullscreen and back).
+  3. Quit the game; open its states list again.
+- **Expected:** 2: each toggle restarts the game where it was, at the chosen resolution. 3: the
+  automatic state is still there with the date noted in step 1: the one the restarts used is gone,
+  and nothing named `.held` is left in `~/.openemux/states/<console>/` or its core folder.
+- **Check (as it was):** `.venv/bin/python scripts/run_tests.py tests.test_save_states tests.test_retroarch_launcher`
+  (`HoldingTheAutomaticStateTests`, `AutoStateCarryTests`).
+
 ## Android — Pause sheet on a phone in portrait
 
 On a phone held upright, the Android app's in-game menu (`game/PauseSheet.kt` in the
