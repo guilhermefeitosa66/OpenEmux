@@ -1,4 +1,5 @@
 import subprocess
+import contextlib
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -1588,6 +1589,58 @@ class ViewportReserveLaunchTests(unittest.TestCase):
         self.assertFalse(reserve)
         keep_strip, _reserve = self._launch("NDS", "/tmp/game.nds", "desmume_libretro", reserve=False)
         self.assertFalse(keep_strip)
+
+    def _loaded_bar(self, console, rom, core_name, reserve, shaders=None):
+        """The text of the bar file the launch hands RetroArch (issue 1573)."""
+        binary = self.base / "retroarch"
+        core = self.base / f"{core_name}{CORE_SUFFIX}"
+        binary.write_text("", encoding="utf-8")
+        core.write_text("", encoding="utf-8")
+        launcher = RetroArchLauncher(self.base, _DummyConfig(self.base, binary, core))
+        extra = (patch.object(overlay_bar, "prepare_shaders", return_value=shaders)
+                 if shaders is not None else contextlib.nullcontext())
+        with patch.object(RetroArchLauncher, "_reserves_viewport", return_value=reserve), extra, \
+                patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen:
+            popen.return_value = Mock()
+            proc, error = launcher.launch_process(rom, console)
+            _close_log(proc)
+        self.assertIsNone(error)
+        cmd = popen.call_args.args[0]
+        override = Path(cmd[cmd.index("--appendconfig") + 1]).read_text(encoding="utf-8")
+        line = next(line for line in override.splitlines() if line.startswith("input_overlay ="))
+        bar = Path(line.split("=", 1)[1].strip().strip('"'))
+        return bar.name, bar.read_text(encoding="utf-8")
+
+    def test_the_eye_only_swaps_pages_where_the_shader_swap_does_nothing(self):
+        for console, rom, core, reserve, shaders in (
+                ("GBA", "/tmp/game.gba", "mgba_libretro", True, None),
+                ("NDS", "/tmp/game.nds", "desmume_libretro", True, None),
+                # A stock build on the DS: the pair is the same preset twice.
+                ("NDS", "/tmp/game.nds", "desmume_libretro", False, None),
+                # No pair at all: it would step through RetroArch's own folder.
+                ("GBA", "/tmp/game.gba", "mgba_libretro", False, (None, None))):
+            with self.subTest(console=console, reserve=reserve, shaders=shaders):
+                name, text = self._loaded_bar(console, rom, core, reserve, shaders)
+                self.assertEqual(name, overlay_bar.STATIC_CFG_NAME)
+                self.assertNotIn("shader_next", text)
+                self.assertIn("overlay_next", text)
+
+    def test_the_margin_pass_keeps_its_shader_swap(self):
+        name, text = self._loaded_bar("GBA", "/tmp/game.gba", "mgba_libretro", False)
+        self.assertEqual(name, overlay_bar.OVERLAY_CFG.name)
+        self.assertIn("overlay_next|shader_next", text)
+
+    def test_the_package_folder_keeps_the_bar_as_it_is(self):
+        launcher = RetroArchLauncher(self.base, _DummyConfig(self.base, self.base / "ra", self.base / "core"))
+        with patch.object(overlay_bar, "write_without_shader_swap") as write, \
+                self.assertLogs("openemux.core.retroarch_launcher", level="INFO") as logs:
+            self.assertIsNone(launcher._static_overlay(overlay_bar.OVERLAY_DIR, None))
+        write.assert_not_called()
+        self.assertTrue(any("keeps its shader swap" in line for line in logs.output), logs.output)
+        # A bar already written for this launch is the one copied.
+        with patch.object(overlay_bar, "write_without_shader_swap", return_value="x") as write:
+            self.assertEqual(launcher._static_overlay(self.base, self.base / "bezel.cfg"), "x")
+        write.assert_called_once_with(self.base / "bezel.cfg")
 
     def test_the_build_is_told_by_its_version_and_logged(self):
         launcher = RetroArchLauncher(self.base, _DummyConfig(self.base, self.base / "ra", self.base / "core"))

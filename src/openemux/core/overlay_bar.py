@@ -278,6 +278,58 @@ def write_netplay_overlay(overlay_cfg, client):
     return target
 
 
+#: The bar's file when its eye only swaps pages (issue 1573).
+STATIC_CFG_NAME = "openemux-bar-static.cfg"
+#: The bind that steps through the preset pair (``prepare_shaders``).
+_SHADER_SWAP = "shader_next"
+
+
+def swaps_shader(shader_dir, keep_strip):
+    """Whether the eye's ``shader_next`` does anything (issue 1573).
+
+    It is what gives the strip back to the game on a stock RetroArch, where
+    the margin pass keeps it clear: a pair of different presets to step
+    through (``shader_dir``) and a console that keeps the strip
+    (``keep_strip``). Anywhere else it is no use: on our RetroArch (issue
+    1557) and on the DS the two presets are the same file twice, and with
+    no pair at all it would step through RetroArch's own shader folder and
+    load whatever comes first there. Each step also makes RetroArch print
+    ``Shader: "Controls hidden..."`` over the game.
+    """
+    return shader_dir is not None and bool(keep_strip)
+
+
+def write_without_shader_swap(overlay_cfg):
+    """A copy of the bar at ``overlay_cfg`` whose eye only swaps pages.
+
+    ``shader_next`` is taken out of every descriptor's action, so the hide
+    and show buttons are a plain ``overlay_next`` and RetroArch, which only
+    announces shaders, has nothing to say (issue 1573). Everything else is
+    kept, images and page names included; written beside the source, whose
+    images it shares. ``None``, with a warning, when it cannot be written:
+    the bar then works as before, notice and all.
+    """
+    source = Path(overlay_cfg)
+    try:
+        out = []
+        for raw in source.read_text(encoding="utf-8").splitlines():
+            desc = _DESC_ACTION.match(raw)
+            if desc:
+                head, _page, _index, action, rest = desc.groups()
+                parts = action.split("|")
+                if _SHADER_SWAP in parts:
+                    kept = [part for part in parts if part != _SHADER_SWAP]
+                    raw = f"{head}{'|'.join(kept) or 'nul'}{rest}"
+            out.append(raw)
+        target = source.parent / STATIC_CFG_NAME
+        atomic_write_text(target, "\n".join(out) + "\n")
+    except OSError as exc:
+        logger.warning("in-game bar: cannot write the bar without its shader swap beside %s: %s",
+                       source, exc)
+        return None
+    return target
+
+
 def runtime_overrides(overlay_dir=OVERLAY_DIR, translucent=False, overlay_cfg=None):
     """The ``--appendconfig`` lines that turn the bar on for one launch.
 
@@ -343,7 +395,9 @@ def _backend_for(video_driver):
 #: "Next shader" cycles through that directory in name order, starting from
 #: its first entry, so the order is the whole mechanism: the launch loads
 #: "shown", and the first hide (``overlay_next|shader_next``) lands on
-#: "hidden". The names are also what RetroArch's "Shader: ..." notice prints.
+#: "hidden". The names are also what RetroArch's "Shader: ..." notice prints,
+#: which only happens where the swap is needed (``swaps_shader``): everywhere
+#: else the eye loses its ``shader_next`` (issue 1573).
 HIDDEN_PRESET = "Controls hidden"
 SHOWN_PRESET = "Controls shown"
 

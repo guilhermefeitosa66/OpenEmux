@@ -553,6 +553,13 @@ or a remap in game says the change applies at the next launch instead. OpenEmux
 accepts those limitations: it never closes and relaunches a game behind the
 player's back to work around them.
 
+On such a RetroArch the bar's eye also has to swap shader presets to give the
+strip back to the game (the margin pass), and RetroArch announces every swap:
+hiding or showing the bar prints `Shader: "Controls hidden..."` over the game.
+Ours keeps the strip through the viewport, so there the eye only swaps pages
+and nothing is printed (issue 1573); the same holds on any RetroArch for the DS
+and 3DS, and for a video driver with no shader pipeline.
+
 ### Tests that do not run on Windows
 
 The whole suite runs on Windows -- `make test` in the development shell, and a

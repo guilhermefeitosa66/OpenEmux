@@ -3274,8 +3274,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   1. Pause the game and mute it, then click the bar's rightmost button, an eye with a slash.
   2. Click the faded eye that appears in the bottom-right corner.
 - **Expected:** Hidden, the bar is gone, the game grows to the full height of the window, and only
-  a small faded button with a plain eye remains in the bottom-right corner (RetroArch says
-  `Shader: "Controls hidden.glslp"`). Neither button is a chevron any more: the eye-slash hides,
+  a small faded button with a plain eye remains in the bottom-right corner, and RetroArch prints no
+  `Shader: ...` notice either way (RT-3087). Neither button is a chevron any more: the eye-slash hides,
   the eye shows, as in the Android app (issue #938). Shown again, the bar returns with its state
   intact — still paused (blue play), still muted (red) — and the game shrinks back above it.
 - **Check:** human only; the preset pair in `tests/test_overlay_bar.py` (`PrepareShadersTests`)
@@ -34820,3 +34820,30 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   launch. Suite files `tests/test_overlay_bar.py` (`NintendoDsTouchscreenTests`) and
   `tests/test_retroarch_launcher.py` (`test_the_bezel_only_shrinks_where_the_margin_pass_runs`).
 - **Restore:** turn "Semi-transparent control bar" off.
+
+## Desktop — Hiding the bar prints no shader notice (issue 1573)
+
+### RT-3087 — Hiding or showing the bar prints no "Shader: ..." notice
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** The packages' own RetroArch (the default); a GBA and a DS game in the library;
+  "Settings" → "Video" → "Shaders": GBA on "None".
+- **Steps:**
+  1. Launch the GBA game. Hide the bar with its eye-slash button, then show it with the faded eye in
+     the bottom-right corner; do it twice.
+  2. Toggle fullscreen with the bar's button and repeat step 1; leave fullscreen.
+  3. Save a state and turn fast forward on and off from the bar.
+  4. Quit; set GBA to `dot`, turn "Semi-transparent control bar" on, pick a bezel for GBA, and
+     repeat steps 1-2.
+  5. Quit; launch the DS game and repeat step 1, then click near the top of the touchscreen.
+- **Expected:** No `Shader: "Controls hidden..."` or `Shader: "Controls shown..."` message appears
+  over the game, in either direction, windowed or fullscreen. The bar still hides and shows, the
+  game takes the full height while it is hidden, and the shader and bezel look as before shown and
+  hidden (RT-3058). The save-state and fast-forward notices of step 3 still appear. On a RetroArch
+  that is not the packages' own, with the margin pass, the notice remains (`docs/DEVELOPMENT.md`).
+- **Check:** human only; after a launch, `grep -c shader_next
+  "$HOME/.openemux/runtime/overlay/openemux-bar-static.cfg"` prints 0 and the app log has no
+  "keeps its shader swap" line. Suite files `tests/test_overlay_bar.py` (`StaticEyeTests`) and
+  `tests/test_retroarch_launcher.py`
+  (`test_the_eye_only_swaps_pages_where_the_shader_swap_does_nothing`).
+- **Restore:** GBA's shader back to "None", "Semi-transparent control bar" off, GBA's bezel off.
