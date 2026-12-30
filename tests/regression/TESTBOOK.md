@@ -6091,9 +6091,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** In steps 2 and 3 "CPU Mode" has the value picked in step 1. RetroArch saved it to
   the launch's own options file; OpenEmux carries it to RetroArch's `DeSmuME/DeSmuME.opt` when the
   game ends (issue 1434). The same holds for Dreamcast (Flycast) and the 3DS (Azahar). An option
-  OpenEmux sets itself is written again at the next launch: the DS screen layout picked in
-  OpenEmux, Flycast's per-game memory card, and the DS touchscreen while it is on the core's
-  default (RT-2620).
+  OpenEmux forces is written again at the next launch: Flycast's per-game memory card, and the DS
+  touchscreen while it is on the core's default (RT-2620). An option picked in OpenEmux (the DS
+  screen layout) and then changed in RetroArch's menu is kept for that game only, and wins
+  (RT-3082, issue 1567).
 - **Check:** human only; RT-2791 covers the files.
 - **Restore:** "CPU Mode" back to its first value.
 
@@ -6106,12 +6107,101 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   no `DeSmuME.opt` yet, and with a change to an option OpenEmux set.
 - **Expected:** The changed option lands in `DeSmuME/DeSmuME.opt`, created if missing, with every
   other line of the file left as it was, and the next launch's file carries it. An option OpenEmux
-  set is not written back. A core whose options folder is unknown, or a file that cannot be
+  set is not written back to the `.opt`: a change to one the user picked in OpenEmux goes to the
+  game's own RetroArch changes instead (RT-3083, issue 1567). A core whose options folder is unknown, or a file that cannot be
   read or written (not UTF-8, a folder that cannot be listed), leaves the `.opt` alone and says
   so in the log (issue 1434).
 - **Check:** suite files `tests/test_core_options.py` (`KeepingInGameChangesTests`),
   `tests/test_retroarch_launcher.py` (`QuickMenuCoreOptionsTests`), `tests/test_runtime_manager.py`
   (`test_the_core_options_changed_in_game_are_kept`).
+
+### RT-3082 — A setting changed in RetroArch's menu is kept for that game (desktop)
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** RetroArch has been started once (by OpenEmux or by itself), so
+  `~/.config/retroarch/retroarch.cfg` exists. An SNES game and a GBA game in the library; no
+  RetroArch changes kept for either (no "Changed in RetroArch" in their details).
+- **Steps:**
+  1. Note the checksum of the real config: `sha256sum ~/.config/retroarch/retroarch.cfg`.
+  2. Launch the SNES game. In RetroArch's menu, "Settings" → "Frame Throttle" → "Rewind", change
+     "Rewind Frames" to 4. In "Quick Menu" → "Core Options", change any option. Quit the game.
+  3. Open the game's details. Launch it again and look at the same two settings.
+  4. Launch the GBA game and look at "Rewind Frames".
+  5. In the SNES game, change an input binding in "Settings" → "Input" and the shader in "Quick
+     Menu" → "Shaders"; quit and launch it again.
+  6. `sha256sum ~/.config/retroarch/retroarch.cfg` again.
+- **Expected:** In step 3 the details show the yellow "Changed in RetroArch" badge with "Discard
+  changes" under Play, and both settings have the values from step 2. In step 4 the GBA game has
+  RetroArch's own value: the change is the SNES game's. In step 5 OpenEmux's binding and shader
+  are back: input, shaders, the in-game bar, paths and drivers stay OpenEmux's. In step 6 the
+  checksum is the one from step 1: RetroArch saved into a copy, never into the real file
+  (issue 1567).
+- **Check:** human only; `jq 'keys' ~/.openemux/retroarch_user.config` lists the SNES game's path
+  after step 2. RT-3083 covers the files.
+- **Restore:** "Discard changes" on the SNES game (RT-3084).
+
+### RT-3083 — The end of a game keeps the settings changed in RetroArch, and only the user's
+- **Area:** Launch
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a game with a `retroarch.cfg` of the user's, rewrite the
+  launch's `base_<console>_*.cfg` copy as RetroArch does at exit with some settings changed (one
+  of them an input key), end the game, launch it again; repeat with no `retroarch.cfg`, with a
+  `--config` among the extra flags, a copy that cannot be made, a netplay session and a measuring
+  run; rewrite the launch's core-options file with a change to an option picked in OpenEmux.
+- **Expected:** RetroArch is started with `-c` on the copy and `config_save_on_exit = "true"`; the
+  changed settings land in `retroarch_user.config` under the game and the next launch's
+  `--appendconfig` carries them, but never a key OpenEmux owns (input, shaders, overlay, paths,
+  drivers, the command channel, volume, the config keys). A value put back to OpenEmux's leaves the
+  layer. Without a `retroarch.cfg`, with the user's own `--config`, when the copy fails, in netplay
+  and in a measuring run the launch is as before (no `-c`, save on exit off). The core-option
+  change goes to the game's layer and wins next time; one the pause menu set stays OpenEmux's.
+- **Check:** suite file `tests/test_retroarch_user_layer.py`, and `tests/test_runtime_manager.py`
+  (`test_the_settings_changed_in_retroarch_are_kept_for_the_game`).
+
+### RT-3084 — Discard changes gives a game back OpenEmux's settings
+- **Area:** Game details
+- **Mode:** MANUAL
+- **Preconditions:** A game with "Changed in RetroArch" in its details (RT-3082 step 2).
+- **Steps:**
+  1. Open the game's details, click "Discard changes", then "Cancel".
+  2. Click "Discard changes" again, then "Discard".
+  3. Launch the game and look at the settings changed in RT-3082.
+- **Expected:** Step 1 asks "Discard RetroArch changes?" and Cancel keeps the badge. Step 2 hides
+  the badge and the button and shows "RetroArch changes discarded". In step 3 the settings are back
+  to what they were before RT-3082 (issue 1567). A game with no changes shows neither the badge nor
+  the button, and the row takes no room.
+- **Check:** human only; suite file `tests/test_game_details.py` (`TheRetroArchChangesTests`).
+
+### RT-3085 — Big Picture shows the badge and discards with the pad
+- **Area:** Big Picture
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture, a game with RetroArch changes kept (RT-3082 step 2).
+- **Steps:**
+  1. Open the game's page. Walk the action row with Left and Right to "Discard changes" and press
+     A; press B.
+  2. Press A on "Discard changes" again and confirm.
+- **Expected:** The page shows the yellow "Changed in RetroArch" badge under the title and
+  "Discard changes" last in the action row. Step 1 asks, with Cancel focused, and B keeps them. In
+  step 2 the badge and the button go, the focus lands on Play and a toast says "RetroArch changes
+  discarded" (issue 1567).
+- **Check:** human only; suite file `tests/test_bigpicture_details.py` (`TheRetroArchChanges`).
+
+### RT-3086 — A setting changed in RetroArch's menu is kept for that game (Android)
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** The Android app, a game with no RetroArch changes kept.
+- **Steps:**
+  1. Launch the game, open the pause sheet → "RetroArch menu", change "Rewind Frames" in
+     "Settings" → "Frame Throttle" → "Rewind" and a core option in "Quick Menu" → "Core Options".
+     Quit the game.
+  2. Open the game's details; launch it again and look at both settings.
+  3. Play another game without opening the RetroArch menu; open its details.
+  4. Back on the first game, "Discard changes" → "Discard", and launch it again.
+- **Expected:** Step 2 shows the yellow "Changed in RetroArch" badge and "Discard changes" beside
+  the play buttons, and both settings keep the values from step 1. Step 3 shows no badge. Step 4
+  hides the badge, and the settings are back to the app's (issue 1567).
+- **Check:** human only.
 
 ### RT-227 — A shader pack can only write inside the shader folder
 - **Area:** Shaders

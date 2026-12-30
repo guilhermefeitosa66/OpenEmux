@@ -2124,6 +2124,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/details-retroarch-changes.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/details-retroarch-changes",
+   "state": "Discard changes focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/details-rows.webp": {
    "generator": "gallery",
    "scene": "big-picture/details-rows",
@@ -2709,6 +2716,34 @@
    "generator": "gallery",
    "scene": "desktop/details-play-together",
    "state": "menu open",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/details-retroarch-changes.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-retroarch-changes",
+   "state": "changed in RetroArch",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-retroarch-changes.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-retroarch-changes",
+   "state": "changed in RetroArch",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/details-retroarch-discard.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-retroarch-discard",
+   "state": "discard question",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-retroarch-discard.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-retroarch-discard",
+   "state": "discard question",
    "surface": "desktop",
    "theme": "dark"
   },

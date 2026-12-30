@@ -190,7 +190,12 @@ class ThePage(_DetailsCase):
         while child is not None:
             buttons.append(child)
             child = child.get_next_sibling()
-        self.assertEqual(buttons, [page.play_button, page.restart_button, page.favorite_button, page.options_button])
+        # Discard changes last, shown only for a game changed in RetroArch (issue 1567).
+        self.assertEqual(buttons, [
+            page.play_button, page.restart_button, page.favorite_button, page.options_button,
+            page.discard_changes_button,
+        ])
+        self.assertFalse(page.discard_changes_button.get_visible())
         self.assertTrue(page.actions.has_css_class("bp-details-actions"))
         self.assertTrue(page.play_button.has_css_class("bp-play"))
         self.assertTrue(page.restart_button.has_css_class("bp-plain-button"))

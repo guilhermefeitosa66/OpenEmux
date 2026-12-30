@@ -705,6 +705,33 @@ def details_play_together(ctx):
     ctx.dialog_cleanup()
 
 
+def _retroarch_changes(ctx, rom):
+    """Made-up settings the user changed in RetroArch for ``rom`` (issue 1567)."""
+    store = ctx.win.config_manager.retroarch_user
+    store.merge(rom["path"], rom["console"], "config", {"rewind_granularity": "4"})
+    ctx.cleanups.append(lambda: store.discard(rom["path"]))
+
+
+@scene("desktop/details-retroarch-changes", state="changed in RetroArch", settle=1.0)
+def details_retroarch_changes(ctx):
+    ctx.show("SFC", view_mode="cover")
+    rom = ctx.game("SFC", 0)
+    _retroarch_changes(ctx, rom)
+    ctx.win.open_game_details(rom, tab="summary")
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/details-retroarch-discard", state="discard question", settle=1.0)
+def details_retroarch_discard(ctx):
+    ctx.show("SFC", view_mode="cover")
+    rom = ctx.game("SFC", 0)
+    _retroarch_changes(ctx, rom)
+    ctx.win.open_game_details(rom, tab="summary")
+    ctx.pump(0.5)
+    ctx.win.get_visible_dialog().ask_discard_changes()
+    ctx.dialog_cleanup()
+
+
 # -- desktop: Graphics settings (issue 1530) --------------------------------
 
 def _graphics_game(ctx):
@@ -1729,6 +1756,16 @@ def bp_details_play_together(ctx):
     shell = _bp_card(ctx, "SFC")
     detail = shell._details.detail
     detail.play_together_row.grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/details-retroarch-changes", state="Discard changes focus", **BP, settle=1.0)
+def bp_details_retroarch_changes(ctx):
+    """A game changed in RetroArch: the badge, and Discard changes (issue 1567)."""
+    _retroarch_changes(ctx, ctx.game("SFC", 0))
+    shell = _bp_card(ctx, "SFC")
+    detail = shell._details.detail
+    detail.discard_changes_button.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 
 
