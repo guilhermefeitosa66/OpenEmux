@@ -311,18 +311,75 @@ class HoldingTheAutomaticStateTests(unittest.TestCase):
             # Nothing held and nothing saved: nothing to do.
             self.assertTrue(save_states.release_auto_state(console, ROM))
 
-    def test_a_session_that_never_ended_left_its_own_state_which_goes(self):
-        # The app was killed mid-session: the user's is still held, and the
-        # automatic state there now is that session's.
+    def _stamped(self, path, data, seconds):
+        path.write_bytes(data)
+        os.utime(path, ns=(seconds * 10**9, seconds * 10**9))
+
+    def test_a_hold_no_session_released_keeps_the_newer_state(self):
+        # The app was killed mid-session. Whatever is newer -- the dead
+        # session's state, or a later "Resume" session's -- is the game's
+        # latest progress.
         with TemporaryDirectory() as tmp_dir:
             console, directory = self._console(tmp_dir)
             held = directory / "Chrono Trigger (USA).state.auto.held"
-            held.write_bytes(b"mine")
-            (directory / "Chrono Trigger (USA).state.auto").write_bytes(b"old session")
-            self.assertTrue(save_states.hold_auto_state(console, ROM))
-            self.assertEqual([path.name for path in directory.iterdir()], [held.name])
-            self.assertTrue(save_states.release_auto_state(console, ROM))
+            held_png = directory / "Chrono Trigger (USA).state.auto.png.held"
+            auto = directory / "Chrono Trigger (USA).state.auto"
+            self._stamped(held, b"mine", 100)
+            held_png.write_bytes(b"png")
+            self._stamped(auto, b"newer", 200)
+            # Still held: a hold over it would lose it.
+            self.assertFalse(save_states.hold_auto_state(console, ROM))
+            self.assertTrue(save_states.recover_held_auto_state(console, ROM))
+            self.assertEqual([path.name for path in directory.iterdir()], [auto.name])
+            self.assertEqual(auto.read_bytes(), b"newer")
+
+    def test_a_held_state_newer_than_the_one_there_comes_back(self):
+        with TemporaryDirectory() as tmp_dir:
+            console, directory = self._console(tmp_dir)
+            self._stamped(directory / "Chrono Trigger (USA).state.auto.held", b"mine", 300)
+            self._stamped(directory / "Chrono Trigger (USA).state.auto", b"older", 200)
+            self.assertTrue(save_states.recover_held_auto_state(console, ROM))
             self.assertEqual((directory / "Chrono Trigger (USA).state.auto").read_bytes(), b"mine")
+            # Held alone: it simply comes back.
+            (directory / "Chrono Trigger (USA).state.auto").rename(
+                directory / "Chrono Trigger (USA).state.auto.held")
+            self.assertTrue(save_states.recover_held_auto_state(console, ROM))
+            self.assertEqual(
+                [path.name for path in directory.iterdir()], ["Chrono Trigger (USA).state.auto"])
+            # Nothing held: nothing to do.
+            self.assertTrue(save_states.recover_held_auto_state(console, ROM))
+
+    def test_a_held_state_that_will_not_delete_says_so(self):
+        with TemporaryDirectory() as tmp_dir:
+            console, directory = self._console(tmp_dir)
+            self._stamped(directory / "Chrono Trigger (USA).state.auto.held", b"mine", 100)
+            self._stamped(directory / "Chrono Trigger (USA).state.auto", b"newer", 200)
+            with mock.patch.object(save_states, "_unlink", return_value=False):
+                self.assertFalse(save_states.recover_held_auto_state(console, ROM))
+
+    def test_an_unreadable_held_state_gives_way_to_the_one_there(self):
+        with TemporaryDirectory() as tmp_dir:
+            console, directory = self._console(tmp_dir)
+            (directory / "Chrono Trigger (USA).state.auto.held").write_bytes(b"mine")
+            (directory / "Chrono Trigger (USA).state.auto").write_bytes(b"there")
+            real = save_states._mtime
+            with mock.patch.object(
+                save_states, "_mtime",
+                side_effect=lambda path: None if path.name.endswith(".held") else real(path),
+            ):
+                self.assertTrue(save_states.recover_held_auto_state(console, ROM))
+            self.assertEqual((directory / "Chrono Trigger (USA).state.auto").read_bytes(), b"there")
+            self.assertIsNone(save_states._mtime(directory / "missing"))
+
+    def test_renaming_the_game_takes_a_held_state_with_it(self):
+        with TemporaryDirectory() as tmp_dir:
+            console, directory = self._console(tmp_dir)
+            (directory / "Chrono Trigger (USA).state.auto.held").write_bytes(b"mine")
+            (directory / "Chrono Trigger (USA).state.auto.png.held").write_bytes(b"png")
+            self.assertEqual(
+                save_states.rename_states(console, "Chrono Trigger (USA)", "Chrono Trigger"), 2)
+            self.assertTrue(save_states.recover_held_auto_state(console, "/roms/WII/Chrono Trigger.iso"))
+            self.assertTrue((directory / "Chrono Trigger.state.auto").is_file())
 
     def test_a_state_that_cannot_be_set_aside_says_so(self):
         with TemporaryDirectory() as tmp_dir:

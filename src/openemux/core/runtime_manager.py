@@ -83,6 +83,7 @@ class RuntimeManager:
         # launch()'s arguments exactly as given, not normalized: "console"
         # may be an alias ("SNES", not "SFC"), so resolve it before comparing.
         self._launch_request = None
+        self._launch_auto_load = False
         self._fuse_retry_done = False
         #: The running game's side of a two-player session, and what reads
         #: its log for the other player joining and leaving (issue 1075).
@@ -176,6 +177,8 @@ class RuntimeManager:
             # fresh launch re-arms it; the retry itself does not, so a game
             # that cannot start gets exactly one second attempt.
             self._launch_request = request
+            # A relaunch's carried state, which the retry must load too (issue 1530).
+            self._launch_auto_load = getattr(self.retroarch_launcher, "next_auto_load", False)
             self._fuse_retry_done = force_extract
             self._launched_at = self._clock()
             self._started_at = self._wall_clock()
@@ -374,6 +377,7 @@ class RuntimeManager:
         existing = save_states.auto_state_path(info["states_dir"], info["rom_path"])
         return {
             "auto": True,
+            "info": info,
             "states_dir": info["states_dir"],
             "rom_path": info["rom_path"],
             "baseline_mtime": self._mtime(existing),
@@ -738,7 +742,12 @@ class RuntimeManager:
             "the RetroArch AppImage could not mount itself; retrying unpacked: log=%s",
             log_path,
         )
-        started, error = self.launch(**{**request, "force_extract": True})
+        launcher = self.retroarch_launcher
+        launcher.next_auto_load = self._launch_auto_load
+        try:
+            started, error = self.launch(**{**request, "force_extract": True})
+        finally:
+            launcher.next_auto_load = False
         if not started:
             logger.warning("unpacked retry did not start: %s", error)
         return bool(started)

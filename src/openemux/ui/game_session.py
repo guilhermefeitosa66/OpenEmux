@@ -783,7 +783,8 @@ class GameSession:
                 self.win._toast(self.win.t("toast.relaunch_state_lost"), timeout=6)
             if launcher is not None:
                 launcher.next_fullscreen = fullscreen() if callable(fullscreen) else fullscreen
-                launcher.next_auto_load = carried
+                # The old launch's hold, which the new one takes over.
+                launcher.next_auto_load = (resume_marker.get("info") or True) if carried else False
             try:
                 success, launch_error = runtime.relaunch_rom(rom)
             finally:
@@ -840,8 +841,10 @@ class GameSession:
         if self._starting_point is not None:
             # Nor a starting point's sandbox (issue 1215).
             return False
-        if runtime.carries_by_auto_state():
-            # Saved by the stop itself, on any RetroArch (issue 1530).
+        if runtime.carries_by_auto_state() and not self.hardcore_in_effect():
+            # Saved by the stop itself, on any RetroArch (issue 1530). Not
+            # in hardcore, where RetroArch loads no state: the game would
+            # come back from its start.
             marker = runtime.auto_state_snapshot()
             if marker is None:
                 _abandon()

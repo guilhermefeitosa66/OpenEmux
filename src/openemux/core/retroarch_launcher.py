@@ -1278,8 +1278,10 @@ class RetroArchLauncher:
         file that RetroArch 1.22.2 has, ours included (``SAVE_STATE_SLOT``
         came after it) -- so a launch that may need that turns the save on:
         every one of a core with Graphics settings, which are the ones
-        relaunched for them, and every one when "Resume where I left off" is
-        on anyway. ``next_auto_load`` is the relaunch, which loads it back.
+        relaunched for them. ``next_auto_load`` is the relaunch, which loads
+        it back: the launch before it's ``last_auto_state``, whose hold it
+        takes over. Those cores all save states; a launch of any other core,
+        "Resume" on or not, is carried by a scratch slot.
 
         Never a session, a starting point or a test run, which are never
         relaunched. With the setting off, the user's own automatic state is
@@ -1287,15 +1289,23 @@ class RetroArchLauncher:
         end of the game puts it back; if it cannot be, nothing is saved over
         it. ``last_auto_state`` says what the launch did, for the process.
         """
-        carry_load = bool(self.next_auto_load)
+        previous = self.next_auto_load
+        carry_load = bool(previous)
+        if rom_path and not carry_load:
+            # A hold the app was killed in the middle of (issue 1530).
+            save_states.recover_held_auto_state(states_dir, rom_path)
         if netplay is not None or entry is not None or bench is not None or not rom_path:
             return False, False
-        carry = carry_load or auto_resume or bool(
+        carry = carry_load or bool(
             core_filename and core_options.graphics_options(core_filename, console)
         )
         if not carry:
             return False, False
-        held = not auto_resume
+        if isinstance(previous, dict):
+            # The session's hold goes on, whatever the setting says now.
+            held = bool(previous.get("held"))
+        else:
+            held = not auto_resume
         if held and not carry_load and not save_states.hold_auto_state(states_dir, rom_path):
             return False, False
         self.last_auto_state = {
@@ -1648,6 +1658,8 @@ class RetroArchLauncher:
 
         ``entry`` (an :class:`EntryLaunch`) starts the game in a save state,
         loaded by RetroArch before the first frame (issue 1215)."""
+        # This launch's alone, even one that fails before writing it (issue 1530).
+        self.last_auto_state = None
         system_id = resolve_system_id(console)
         launch_prefix, prefix_error = self._launch_prefix(force_extract=force_extract)
         if prefix_error:

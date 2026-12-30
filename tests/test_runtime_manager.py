@@ -1379,10 +1379,37 @@ class AutoStateCarryTests(unittest.TestCase):
             self.assertEqual((states / "Game.state.auto").read_bytes(), b"mine")
 
             # A relaunch that fails leaves it to the end of its session.
+            launcher.last_auto_state = None
             (states / "Game.state.auto").rename(states / "Game.state.auto.held")
             launcher.next_auto_load = True
             manager.launch(self.ROM, "WII")
             self.assertTrue((states / "Game.state.auto.held").exists())
+
+
+class AnUnpackedRetryOfARelaunchTests(unittest.TestCase):
+    def test_the_retry_loads_the_carried_state_too(self):
+        # Issue 1530: the relaunch's flag is gone by the time the poll retries.
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text("dlopen(): error loading libfuse.so.2\n", encoding="utf-8")
+            manager, _config = _manager(tmp_dir)
+            launcher = manager.retroarch_launcher
+            launcher.launches_an_appimage = lambda: True
+            carried = {"held": True}
+            seen = []
+
+            def _launch(*_args, **_kwargs):
+                seen.append(launcher.next_auto_load)
+                return _FakeProcess(), None
+
+            launcher.launch_process = _launch
+            launcher.next_auto_load = carried
+            self.assertEqual(manager.launch("/roms/WII/Game.iso", "WII"), (True, None))
+            launcher.next_auto_load = False
+            manager.active_process = None
+            self.assertTrue(manager._retry_unpacked(log_path))
+        self.assertEqual(seen, [carried, carried])
+        self.assertFalse(launcher.next_auto_load)
 
 
 class _DreamcastConfig(_DummyConfig):

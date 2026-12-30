@@ -188,6 +188,37 @@ def _drop_auto_state(states_dir, rom_path):
     return gone
 
 
+def _mtime(path):
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def recover_held_auto_state(states_dir, rom_path):
+    """Settle a hold no session will release: the app was killed mid-game.
+
+    Called before every launch of the game but a relaunch. Of the held state
+    and the automatic state there now -- the dead session's, or one a later
+    "Resume" session saved -- the newer is the game's latest progress, and
+    is the one kept as its automatic state; the older goes. Returns False
+    when something could not be removed or moved back.
+    """
+    recovered = True
+    for held in _held_auto_states(states_dir, rom_path):
+        current = auto_state_path(states_dir, rom_path)
+        held_mtime = _mtime(held)
+        current_mtime = _mtime(current) if current is not None else None
+        if current_mtime is not None and (held_mtime is None or current_mtime >= held_mtime):
+            for path in _with_thumbnail(held.with_name(held.name[: -len(HELD_SUFFIX)])):
+                path = path.with_name(path.name + HELD_SUFFIX)
+                if path.is_file():
+                    recovered = _unlink(path) and recovered
+        else:
+            recovered = release_auto_state(states_dir, rom_path) and recovered
+    return recovered
+
+
 def hold_auto_state(states_dir, rom_path):
     """Set ``rom_path``'s automatic state aside for one session (issue 1530).
 
@@ -197,14 +228,12 @@ def hold_auto_state(states_dir, rom_path):
     overwritten by that. It is renamed with :data:`HELD_SUFFIX`, thumbnail
     and all, until :func:`release_auto_state` puts it back.
 
-    A state already held is a session that never got to release it (the app
-    was killed): the automatic state there now is that session's, and goes.
-    Returns False when the state could not be moved, so the caller does not
-    let a session overwrite it.
+    Returns False when the state could not be moved, or a held one is still
+    there (see :func:`recover_held_auto_state`), so the caller does not let
+    a session overwrite it.
     """
     if _held_auto_states(states_dir, rom_path):
-        _drop_auto_state(states_dir, rom_path)
-        return True
+        return False
     current = auto_state_path(states_dir, rom_path)
     if current is None:
         return True
@@ -269,8 +298,9 @@ def slot_entries(states_dir, rom_path, max_slot=9):
 
 
 #: What may follow the stem in a state-family filename: ``.state``,
-#: ``.state<N>``, ``.state.auto``, each optionally with a ``.png`` thumbnail.
-_STATE_FAMILY_RE = re.compile(r"^\.state(?:\d*|\.auto)(?:\.png)?$")
+#: ``.state<N>``, ``.state.auto``, each optionally with a ``.png`` thumbnail,
+#: and a held automatic state's ``.held`` (issue 1530).
+_STATE_FAMILY_RE = re.compile(r"^\.state(?:\d*|\.auto)(?:\.png)?(?:\.held)?$")
 
 
 def rename_states(states_dir, old_stem, new_stem):

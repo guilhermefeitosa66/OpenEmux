@@ -950,6 +950,21 @@ class CarryingTheGameByItsAutomaticStateTests(_SessionCase):
         self.assertFalse(self.session.apply_input_changes())
         self.assertEqual(abandoned, ["none", "refused"])
 
+    def test_the_relaunch_hands_the_old_launchs_hold_to_the_new_one(self):
+        info = {"held": True}
+        self.runtime.auto_marker = {"auto": True, "info": info}
+        self.session.apply_input_changes()
+        self.runtime.running = False
+        self.timers.drain()
+        self.assertEqual(self.loads, [info])
+
+    def test_hardcore_is_never_carried_by_a_state_it_would_not_load(self):
+        with mock.patch.object(self.session, "hardcore_in_effect", return_value=True):
+            self.runtime.snapshot_active = lambda: None
+            self.assertFalse(self.session.apply_input_changes())
+        self.assertEqual(self.runtime.relaunched, [])
+        self.assertIn(self.said("toast.input_apply.no_state"), self.toasts)
+
     def test_the_end_of_the_session_puts_the_users_state_back(self):
         info = {"states_dir": "/states/WII", "rom_path": "/roms/WII/Game.iso", "held": True}
         self.session._end_session({"rom": {}, "auto_state": info}, lambda *_args: None)
