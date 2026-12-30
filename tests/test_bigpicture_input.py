@@ -592,6 +592,24 @@ class TheDrawing(InputSectionCase):
         self.assertEqual(section.drawing_caption.get_text(), focused)
         self.assertFalse(section.drawing_caption.has_css_class("accent"))
 
+    def test_the_wii_draws_the_controller_picked_and_arcade_has_one(self):
+        # Issue 1576, as on the desktop page.
+        section = self.section
+        section.select_console("ARCADE")
+        self.assertTrue(section.drawing_group.get_visible())
+        self.assertEqual(section._drawing_shown, "ARCADE")
+        section.select_console("WII")
+        nunchuk = section._drawing
+        self.assertEqual(section._drawing_shown, "WII")
+        section.controller_type_row.emit("clicked")
+        self.pick("513")
+        self.assertIsNot(section._drawing, nunchuk)
+        self.assertEqual(section._drawing_shown, "WII_SIDEWAYS")
+        section.controller_type_row.emit("clicked")
+        self.pick(CORE_DEFAULT)
+        self.assertEqual(section._drawing_shown, "WII")
+        self.assertIn("l_up", section._drawing.buttons)
+
     def test_a_device_change_keeps_the_drawing_and_a_console_change_replaces_it(self):
         section = self.section
         before = section._drawing

@@ -2023,6 +2023,38 @@ class TheControllerDrawingTests(_PreferencesCase):
         # Both were read when first shown, so neither is read again.
         layout_for.assert_not_called()
 
+    def test_arcade_and_the_dreamcast_have_a_drawing(self):
+        # Issue 1576: both fell back to the list alone.
+        self.prefs.select_input_console("ARCADE")
+        self.assertTrue(self.prefs._drawing_group.get_visible())
+        self.assertIn("l1", self.prefs._drawing.buttons)
+        self.prefs.select_input_console("DC")
+        self.assertTrue(self.prefs._drawing_group.get_visible())
+        self.assertIn("r2", self.prefs._drawing.buttons)
+
+    def test_the_wii_draws_the_controller_picked(self):
+        # Issue 1576: Automatic and the Nunchuk show the Wii's own drawing;
+        # each other controller its own, and picking one swaps it at once.
+        self.prefs.select_input_console("WII")
+        nunchuk = self.prefs._drawing
+        self.assertEqual(self.prefs._drawing_shown, "WII")
+        self.assertIn("l_up", nunchuk.buttons)
+        row = self.prefs._controller_type_row
+        row.set_selected(self.prefs._controller_type_ids.index(769))
+        self.assertIs(self.prefs._drawing, nunchuk)
+        row.set_selected(self.prefs._controller_type_ids.index(1025))
+        self.assertIsNot(self.prefs._drawing, nunchuk)
+        self.assertIsNone(nunchuk.get_parent())
+        self.assertEqual(self.prefs._drawing_shown, "WII_CLASSIC")
+        self.assertIn("r_up", self.prefs._drawing.buttons)
+        row.set_selected(self.prefs._controller_type_ids.index(1))
+        self.assertEqual(self.prefs._drawing_shown, "WII_REMOTE")
+        self.assertNotIn("l_up", self.prefs._drawing.buttons)
+        # The choice is the profile's: back on the Wii, its drawing is the one shown.
+        self.prefs.select_input_console("SFC")
+        self.prefs.select_input_console("WII")
+        self.assertEqual(self.prefs._drawing_shown, "WII_REMOTE")
+
     def test_a_device_change_keeps_the_drawing(self):
         drawing = self.prefs._drawing
         self.prefs._device_combo.set_selected(self.prefs._device_ids.index("gamepad_p1"))

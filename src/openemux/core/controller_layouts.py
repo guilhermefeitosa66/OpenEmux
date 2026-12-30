@@ -19,6 +19,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
+from openemux.core import wii_controllers
 from openemux.core.input_actions import PLAYER_ACTION_SUFFIXES, get_actions_for_console
 from openemux.core.systems import resolve_system_id
 
@@ -64,6 +65,11 @@ CONSOLE_BINDS = {
     },
     # PokeMini reads C from R, the shock sensor from L and Power from Select.
     "POKEMINI": {"c": "r", "power": "select", "shake": "l"},
+    # FinalBurn Neo's six buttons, as Beetle Saturn's: the bottom row on B, A
+    # and R, the top row on Y, X and L (issue 1146).
+    "ARCADE": {"a": "b", "b": "a", "c": "r", "x": "y", "y": "x", "z": "l"},
+    # Flycast: A on B, B on A, X on Y, Y on X; the triggers on L2 and R2.
+    "DC": {"a": "b", "b": "a", "x": "y", "y": "x", "l": "l2", "r": "r2"},
     # Nestopia turns the disk over on L.
     "FDS": {"disk": "l"},
     # Beetle Lynx has Option 1 on R and Option 2 on L.
@@ -81,6 +87,52 @@ GENERIC_BINDS = {
     "fastForward": "hold_fast_forward", "toggleFastForward": "toggle_fast_forward",
     "turbo": "turbo_fire_toggle", "screenshot": "screenshot", "restart": "reset", "reset": "reset",
 }
+
+# --- The Wii's controllers (issue 1576) -----------------------------------------
+# A Wii game plays with the controller the input page's "Controller" picks
+# (``wii_controllers``), and the Android app draws each with a package of its
+# own (``data/WiiController.kt``'s ``skinPackage``): the drawing follows it.
+
+#: The Wii's controller type -> the folder of its drawing. Automatic (None)
+#: gives most games the Nunchuk, whose drawing is the Wii's own.
+WII_DRAWINGS = {
+    None: "WII",
+    wii_controllers.NUNCHUK: "WII",
+    wii_controllers.SIDEWAYS: "WII_SIDEWAYS",
+    wii_controllers.REMOTE: "WII_REMOTE",
+    wii_controllers.CLASSIC: "WII_CLASSIC",
+    wii_controllers.GAMECUBE: "WII_GAMECUBE",
+}
+
+#: A drawing whose skin names its buttons as another console's does: the
+#: GameCube controller's package is the GameCube's skin, and dolphin reads that
+#: pad in a Wii as in a GameCube.
+DRAWING_BINDS_CONSOLE = {"WII_GAMECUBE": "GC"}
+
+#: The Wii Remote held otherwise than with its Nunchuk (``data/Skin.kt``'s
+#: ``WII_REMOTE_BINDS`` and ``WII_SIDEWAYS_BINDS``): the Wii skin is written for
+#: the Nunchuk, so each RetroPad button is moved to where the device reads that
+#: button, and C and Z (X and Y) press nothing. The Classic Controller's
+#: package names its buttons by the RetroPad's, so nothing moves it
+#: (``WiiController.packageCore``).
+DRAWING_MOVES = {
+    "WII_REMOTE": {"start": "x", "select": "y", "l": "select", "r": "start", "x": None, "y": None},
+    "WII_SIDEWAYS": {
+        "a": "x", "b": "y", "start": "b", "select": "a", "l": "select", "r": "start", "x": None, "y": None,
+    },
+}
+
+
+def drawing_folder(console, controller_type=None):
+    """The folder of `console`'s drawing for its `controller_type`, or None
+    for a console id that does not resolve. Only the Wii has more than one."""
+    system_id = resolve_system_id(console)
+    if not system_id:
+        return None
+    if system_id == "WII":
+        return WII_DRAWINGS.get(controller_type, WII_DRAWINGS[None])
+    return system_id
+
 
 #: The second D-pad's up, down, left and right where a console has one: Beetle
 #: VB reads the Virtual Boy's right pad from L2, L3, R2 and R3.
@@ -101,15 +153,21 @@ LEFT_STICK_RETROPAD = ("l_y_minus", "l_y_plus", "l_x_minus", "l_x_plus")
 RIGHT_STICK_RETROPAD = ("r_y_minus", "r_y_plus", "r_x_minus", "r_x_plus")
 
 
-def bind_to_retropad(console, bind):
-    """The RetroPad button a skin's button `bind` presses on `console`, or None."""
-    console_binds = CONSOLE_BINDS.get(resolve_system_id(console) or console, {})
-    if bind in console_binds:
-        return console_binds[bind]
-    return GENERIC_BINDS.get(bind)
+def bind_to_retropad(console, bind, drawing=None):
+    """The RetroPad button a skin's button `bind` presses on `console`, or None.
+
+    `drawing` names the folder the button is drawn from, when it is one of a
+    console's controllers (``WII_REMOTE``...): its skin may name the buttons
+    as another console's, and the device may read them elsewhere.
+    """
+    table_console = DRAWING_BINDS_CONSOLE.get(drawing) or resolve_system_id(console) or console
+    console_binds = CONSOLE_BINDS.get(table_console, {})
+    target = console_binds[bind] if bind in console_binds else GENERIC_BINDS.get(bind)
+    moves = DRAWING_MOVES.get(drawing, {})
+    return moves[target] if target in moves else target
 
 
-def element_retropad(console, element_type, bind):
+def element_retropad(console, element_type, bind, drawing=None):
     """The RetroPad buttons an element presses, in up/down/left/right order for a pad or stick."""
     system_id = resolve_system_id(console) or console
     if element_type == "dpad":
@@ -122,11 +180,11 @@ def element_retropad(console, element_type, bind):
         if bind == "rightAnalogStick":
             return RIGHT_STICK_RETROPAD
         return ()
-    target = bind_to_retropad(system_id, bind)
+    target = bind_to_retropad(system_id, bind, drawing)
     return (target,) if target else ()
 
 
-def actions_for_element(console, element_type, bind, has_dpad=True):
+def actions_for_element(console, element_type, bind, has_dpad=True, drawing=None):
     """The desktop actions an element remaps on `console` (possibly none).
 
     Only the console's own actions (``get_actions_for_console``) count. A left
@@ -135,7 +193,7 @@ def actions_for_element(console, element_type, bind, has_dpad=True):
     its movement could not be remapped from the drawing at all.
     """
     allowed = set(get_actions_for_console(console))
-    targets = element_retropad(console, element_type, bind)
+    targets = element_retropad(console, element_type, bind, drawing)
     actions = tuple(
         action for action in (RETROPAD_TO_ACTION.get(t) for t in targets) if action and action in allowed
     )
@@ -181,7 +239,7 @@ def _is_int(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _parse(console, folder, data):
+def _parse(console, folder, data, drawing=None):
     _require(isinstance(data, dict), "not an object")
     _require(data.get("format") == LAYOUT_FORMAT, "unsupported format")
     size = data.get("size")
@@ -217,13 +275,18 @@ def _parse(console, folder, data):
         elements.append(ControllerElement(
             id=element_id, type=element_type, bind=bind,
             x=rect[0], y=rect[1], width=rect[2], height=rect[3],
-            images=paths, actions=actions_for_element(console, element_type, bind, has_dpad),
+            images=paths, actions=actions_for_element(console, element_type, bind, has_dpad, drawing),
         ))
     return ControllerLayout(console=console, width=width, height=height, background=background, elements=tuple(elements))
 
 
-def layout_for(console, root=None):
+def layout_for(console, root=None, *, controller_type=None):
     """The controller drawing of `console`, or None when there is none.
+
+    `controller_type` is the input profile's controller (``get_controller_type``):
+    on the Wii it picks which controller is drawn (:func:`drawing_folder`);
+    elsewhere it changes nothing. The controls still remap the console's own
+    actions.
 
     None also for a ``layout.json`` that cannot be read or does not hold what
     it should: the input page then falls back to its list, and the reason is
@@ -232,13 +295,14 @@ def layout_for(console, root=None):
     system_id = resolve_system_id(console)
     if not system_id:
         return None
-    folder = Path(root or CONTROLLERS_DIR) / system_id
+    name = drawing_folder(system_id, controller_type)
+    folder = Path(root or CONTROLLERS_DIR) / name
     layout_file = folder / "layout.json"
     if not layout_file.is_file():
         return None
     try:
         data = json.loads(layout_file.read_text(encoding="utf-8"))
-        return _parse(system_id, folder, data)
+        return _parse(system_id, folder, data, None if name == system_id else name)
     except (OSError, ValueError) as error:
         logger.warning("Controller layout for %s is unusable (%s): %s", system_id, layout_file, error)
         return None

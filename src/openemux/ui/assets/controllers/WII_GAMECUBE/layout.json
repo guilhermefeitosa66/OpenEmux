@@ -1,0 +1,159 @@
+{
+  "background": "background.png",
+  "console": "GC",
+  "elements": [
+    {
+      "bind": "l",
+      "height": 65,
+      "id": "l",
+      "images": {
+        "button": "l.png"
+      },
+      "type": "button",
+      "width": 186,
+      "x": 18,
+      "y": 7
+    },
+    {
+      "bind": "z",
+      "height": 65,
+      "id": "z",
+      "images": {
+        "button": "z.png"
+      },
+      "type": "button",
+      "width": 93,
+      "x": 324,
+      "y": 7
+    },
+    {
+      "bind": "r",
+      "height": 65,
+      "id": "r",
+      "images": {
+        "button": "r.png"
+      },
+      "type": "button",
+      "width": 93,
+      "x": 429,
+      "y": 7
+    },
+    {
+      "bind": "menu",
+      "height": 54,
+      "id": "menu",
+      "images": {
+        "button": "menu.png"
+      },
+      "type": "button",
+      "width": 78,
+      "x": 231,
+      "y": 12
+    },
+    {
+      "bind": "analogStick",
+      "height": 168,
+      "id": "stick",
+      "images": {
+        "base": "stick-base.png",
+        "knob": "stick-knob.png"
+      },
+      "type": "stick",
+      "width": 168,
+      "x": 51,
+      "y": 168
+    },
+    {
+      "bind": "a",
+      "height": 116,
+      "id": "a",
+      "images": {
+        "button": "a.png"
+      },
+      "type": "button",
+      "width": 111,
+      "x": 333,
+      "y": 216
+    },
+    {
+      "bind": "b",
+      "height": 67,
+      "id": "b",
+      "images": {
+        "button": "b.png"
+      },
+      "type": "button",
+      "width": 63,
+      "x": 264,
+      "y": 298
+    },
+    {
+      "bind": "x",
+      "height": 108,
+      "id": "x",
+      "images": {
+        "button": "x.png"
+      },
+      "type": "button",
+      "width": 77,
+      "x": 443,
+      "y": 190
+    },
+    {
+      "bind": "y",
+      "height": 81,
+      "id": "y",
+      "images": {
+        "button": "y.png"
+      },
+      "type": "button",
+      "width": 104,
+      "x": 316,
+      "y": 132
+    },
+    {
+      "bind": "dpad",
+      "height": 156,
+      "id": "dpad",
+      "images": {
+        "pad": "dpad.png"
+      },
+      "type": "dpad",
+      "width": 150,
+      "x": 60,
+      "y": 392
+    },
+    {
+      "bind": "rightAnalogStick",
+      "height": 120,
+      "id": "stick2",
+      "images": {
+        "base": "stick2-base.png",
+        "knob": "stick2-knob.png"
+      },
+      "type": "stick",
+      "width": 120,
+      "x": 336,
+      "y": 406
+    },
+    {
+      "bind": "start",
+      "height": 30,
+      "id": "start",
+      "images": {
+        "button": "start.png"
+      },
+      "type": "button",
+      "width": 80,
+      "x": 230,
+      "y": 570
+    }
+  ],
+  "format": 1,
+  "scale": 0.5,
+  "size": {
+    "height": 670,
+    "width": 540
+  },
+  "source": "phone-portrait"
+}
