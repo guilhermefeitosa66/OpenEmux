@@ -15,11 +15,17 @@ Two pieces, both shipped in ``openemux/data/overlay``:
   fast-forward, slow motion, turbo) and shown/hidden -- overlays have no state
   of their own, so a toggle is a page swap.
 - ``margin.glsl`` / ``margin.slang``: an overlay is drawn *over* the game, and
-  RetroArch has no setting that reserves room for one. This last shader pass
-  shrinks the image so the bottom strip stays clear, and unlike a custom
+  stock RetroArch has no setting that reserves room for one. This last shader
+  pass shrinks the image so the bottom strip stays clear, and unlike a custom
   viewport it follows the window through resizes and fullscreen. A console's
   own shader keeps working: the pass is appended to the end of its preset, and
   hiding the bar swaps to the same preset without it (``prepare_shaders``).
+
+RetroArch with OpenEmux patches, the build the packages ship (issue 1557),
+does have that setting, per overlay page: every page of the bar carries
+``overlayN_viewport_reserve_bottom``, and RetroArch fits the picture above
+the strip itself, so the pointer maps to the picture where it is drawn and
+no margin pass is needed (``retroarch_build``). Stock RetroArch ignores the key.
 
 A third piece is optional: the bezel (issue #507), a picture framing a 4:3
 game on a wide window. RetroArch shows one overlay only, so it is drawn as
@@ -66,11 +72,13 @@ WINDOW_SIZE = (1280, 720)
 
 #: The share of the screen's height kept for the bar while it is shown. Must
 #: agree with ``MARGIN`` in the margin shaders and STRIP / H in
-#: scripts/build_overlay.py.
+#: scripts/build_overlay.py, which writes it as each shown page's
+#: ``viewport_reserve_bottom``.
 MARGIN = 60.0 / 720.0
 
 #: Consoles whose bar is drawn over a full-size picture, with no margin pass
-#: (issue 1306). RetroArch maps the pointer to the viewport it computed, not
+#: (issue 1306), on a stock RetroArch only: ours keeps the strip clear through
+#: its own viewport, which the pointer follows (issue 1557). RetroArch maps the pointer to the viewport it computed, not
 #: to what the last shader pass draws: under the margin pass a click lands
 #: ``y * MARGIN`` higher than the pointer and is pulled toward the middle,
 #: and the top of the DS or 3DS touchscreen cannot be touched at all. A custom
@@ -82,7 +90,7 @@ NO_MARGIN_CONSOLES = frozenset({"NDS", "N3DS"})
 
 
 def keeps_strip(console):
-    """Whether the bar keeps its strip clear with the margin pass."""
+    """Whether the bar keeps its strip clear with the margin pass (stock RetroArch)."""
     return resolve_system_id(console) not in NO_MARGIN_CONSOLES
 
 
@@ -160,12 +168,23 @@ def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active
 
     Every page gets the bezel as a new image-only descriptor 0, so it is
     drawn first and the bar's buttons stay on top of it, and the bar's own
-    descriptors move up by one. Where the bar is shown on its opaque strip
-    (``margin_active``, pages named ``b...``), the margin pass has shrunk the
-    game and the bezel shrinks with it; on the hidden pages, and on every
-    page when no margin pass runs, it frames the full-size game. The
-    semi-transparent bar shrinks the same way: it is drawn above the game
-    too (issue 1546), only see-through. ``next_target`` values are page names, untouched.
+    descriptors move up by one. Where the bar is shown (pages named
+    ``b...``) and keeps its strip clear (``margin_active``: the margin pass,
+    or our RetroArch's viewport reserve), the game is shrunk and the bezel
+    shrinks with it; on the hidden pages, and on every page when nothing
+    keeps the strip, it frames the full-size game.
+
+    A known limit: in a window narrower than the bar's 4:3 box, the pages'
+    ``auto_y_separation`` (which keeps the bar on the bottom edge) also
+    moves a shrunk bezel, whose centre sits just above the middle, up and off
+    the picture. RetroArch applies separation to every descriptor off the
+    centre line, so the bar cannot stay anchored with the bezel left in
+    place; the bar wins, since covering the game is the worse failure
+    (issue 1557). ``next_target`` values
+    are page names, untouched, and so are the pages' own keys
+    (``viewport_reserve_bottom`` among them). The semi-transparent bar
+    shrinks the same way: it is drawn above the game too (issue 1546), only
+    see-through.
 
     The image is copied beside the bar first, for the same reason the bar's
     files are (``stage_assets``). ``None``, with a warning, when anything
@@ -297,8 +316,9 @@ def runtime_overrides(overlay_dir=OVERLAY_DIR, translucent=False, overlay_cfg=No
         # the overlay stops seeing clicks afterwards -- including the one that
         # would leave fullscreen. Windowed fullscreen keeps it working.
         "video_windowed_fullscreen": '"true"',
-        # The core's own aspect: the margin pass shrinks the viewport RetroArch
-        # computes, so that viewport has to be the right shape to begin with.
+        # The core's own aspect: the margin pass (or our RetroArch's reserve)
+        # shrinks the viewport RetroArch computes, so that viewport has to be
+        # the right shape to begin with.
         "aspect_ratio_index": '"22"',
         "video_window_custom_size_enable": '"true"',
         "window_position_width": f'"{width}"',

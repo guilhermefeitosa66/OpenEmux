@@ -1556,6 +1556,88 @@ class CoreOptionsOverrideTests(unittest.TestCase):
         self.assertIn('reicast_threaded_rendering = "disabled"', written)
 
 
+class ViewportReserveLaunchTests(unittest.TestCase):
+    """Issue 1557: our RetroArch keeps the bar's strip clear by itself."""
+
+    def setUp(self):
+        self._dir = TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.base = Path(self._dir.name)
+
+    def _launch(self, console, rom, core_name, reserve):
+        binary = self.base / "retroarch"
+        core = self.base / f"{core_name}{CORE_SUFFIX}"
+        binary.write_text("", encoding="utf-8")
+        core.write_text("", encoding="utf-8")
+        cfg = _DummyConfig(self.base, binary, core)
+        launcher = RetroArchLauncher(self.base, cfg)
+        with patch.object(RetroArchLauncher, "_reserves_viewport", return_value=reserve) as probe, \
+                patch.object(overlay_bar, "prepare_shaders", wraps=overlay_bar.prepare_shaders) as shaders, \
+                patch.object(RetroArchLauncher, "_bezel_overlay", return_value=None) as bezel, \
+                patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen:
+            popen.return_value = Mock()
+            proc, error = launcher.launch_process(rom, console)
+            _close_log(proc)
+        self.assertIsNone(error)
+        probe.assert_called_once()
+        # The probe asks about the binary the launch runs.
+        self.assertEqual(probe.call_args.args[0][0], str(binary))
+        return shaders.call_args.kwargs["keep_strip"], bezel.call_args.kwargs["reserve"]
+
+    def test_our_build_drops_the_margin_pass_on_every_console(self):
+        for console, rom, core in (("GBA", "/tmp/game.gba", "mgba_libretro"),
+                                   ("NDS", "/tmp/game.nds", "desmume_libretro")):
+            with self.subTest(console=console):
+                keep_strip, reserve = self._launch(console, rom, core, reserve=True)
+                self.assertFalse(keep_strip)
+                self.assertTrue(reserve)
+
+    def test_a_stock_build_keeps_the_margin_pass_but_not_on_the_ds(self):
+        keep_strip, reserve = self._launch("GBA", "/tmp/game.gba", "mgba_libretro", reserve=False)
+        self.assertTrue(keep_strip)
+        self.assertFalse(reserve)
+        keep_strip, _reserve = self._launch("NDS", "/tmp/game.nds", "desmume_libretro", reserve=False)
+        self.assertFalse(keep_strip)
+
+    def test_the_build_is_told_by_its_version_and_logged(self):
+        launcher = RetroArchLauncher(self.base, _DummyConfig(self.base, self.base / "ra", self.base / "core"))
+        for version, expected, words in (("1.22.2-openemux.1", True, "viewport reserve"),
+                                         ("1.22.2", False, "margin pass"),
+                                         (None, False, "version=unknown")):
+            with self.subTest(version=version), \
+                    patch.object(retroarch_launcher.retroarch_build, "version_of",
+                                 return_value=version) as version_of, \
+                    self.assertLogs("openemux.core.retroarch_launcher", level="INFO") as logs:
+                self.assertIs(launcher._reserves_viewport(["/opt/ra/retroarch"]), expected)
+                self.assertEqual(version_of.call_args.args[0], ["/opt/ra/retroarch"])
+                self.assertIn("env", version_of.call_args.kwargs)
+                self.assertTrue(any(words in line for line in logs.output), logs.output)
+
+    def test_the_bezel_shrinks_on_every_console_and_bar_with_our_build(self):
+        cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / f"core{CORE_SUFFIX}")
+        cfg.get_bezel_settings = lambda: {
+            "console_overrides": {"NDS": "simple", "MD": "simple"}, "custom_names": {},
+            "custom_dir": self.base / "bezels"}
+        launcher = RetroArchLauncher(self.base, cfg)
+        with patch.object(retroarch_launcher.bezels, "resolve_image", return_value=self.base / "b.png"), \
+                patch.object(overlay_bar, "write_bezel_overlay", return_value="x") as write:
+            # The DS, and no shader pipeline at all: the reserve needs none.
+            launcher._bezel_overlay("NDS", self.base, None, reserve=True)
+            self.assertTrue(write.call_args.kwargs["margin_active"])
+            cfg.get_ui_settings = lambda: {"translucent_game_bar": True}
+            launcher._bezel_overlay("MD", self.base, self.base / "pair", reserve=True)
+            self.assertTrue(write.call_args.kwargs["margin_active"])
+            self.assertTrue(write.call_args.kwargs["translucent"])
+            # A stock build: the margin pass keeps the strip, translucent bar
+            # included (issue 1546), but not on the DS, nor without shaders.
+            launcher._bezel_overlay("MD", self.base, self.base / "pair")
+            self.assertTrue(write.call_args.kwargs["margin_active"])
+            launcher._bezel_overlay("NDS", self.base, self.base / "pair")
+            self.assertFalse(write.call_args.kwargs["margin_active"])
+            launcher._bezel_overlay("MD", self.base, None)
+            self.assertFalse(write.call_args.kwargs["margin_active"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

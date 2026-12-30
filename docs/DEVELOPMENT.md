@@ -519,7 +519,13 @@ the download cache is gone.
 host, so no platform gets a single portable file. Upstream's Linux build is an
 AppImage; what OpenEmux vendors is that image's own contents, unwrapped —
 `usr/bin/retroarch` plus the 56 libraries it finds through
-`RUNPATH=$ORIGIN/../lib`, byte for byte as libretro published them. Nothing in
+`RUNPATH=$ORIGIN/../lib`, the libraries byte for byte as libretro published
+them. The binary itself is ours (issue 1557): RetroArch 1.22.2 with OpenEmux
+patches, built by the public fork
+[`openemux-retroarch`](https://github.com/guilhermefeitosa66/openemux-retroarch)
+on the same Ubuntu 16.04 base, checked there against libretro's binary, and
+written over it by `scripts/vendor_retroarch.py` (the entry's
+`patched_binary`, pinned by its published sha256). Nothing in
 RetroArch knows it was launched from an image, so unwrapping it costs nothing
 and buys back the FUSE dependency, the unpacking on first launch, and a
 squashfs image nested inside the OpenEmux AppImage (issue #328). An AppImage a

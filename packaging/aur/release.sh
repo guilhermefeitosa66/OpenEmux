@@ -85,8 +85,8 @@ cp -a "$OUT/." "$BUILDDIR/"
 chown -R builder:builder "$BUILDDIR"
 declare -A PKG_PATH
 for pkg in "${PACKAGES[@]}"; do
-  # --nodeps: the image carries the runtime dependencies; the install test
-  # below resolves the rest (retroarch, fuse2) through pacman.
+  # --nodeps: the image carries the runtime dependencies and 7zip; the
+  # install test below resolves the rest (fuse2) through pacman.
   runuser -u builder -- bash -lc "cd '$BUILDDIR/$pkg' && makepkg -f --nodeps --noconfirm"
   PKG_PATH[$pkg]="$(find "$BUILDDIR/$pkg" -maxdepth 1 -name "${pkg}-${VERSION}-${PKGREL}-*.pkg.tar.*" -print -quit)"
   test -n "${PKG_PATH[$pkg]}" || { echo "FAIL: makepkg produced no $pkg package" >&2; exit 1; }
@@ -142,15 +142,24 @@ print("import OK, version", openemux.__version__)
 PY
 }
 
-echo "==> install test: openemux (resolves retroarch through pacman)"
-# -Syu, not -Sy: retroarch and fuse2 come from today's repositories, and
-# installing them over the pinned image's older libraries is a partial upgrade.
+echo "==> install test: openemux (built from the tag, with our RetroArch)"
+# -Syu, not -Sy: fuse2 comes from today's repositories, and installing it over
+# the pinned image's older libraries is a partial upgrade.
 pacman -Syu --noconfirm >/dev/null
 pacman -U --noconfirm "${PKG_PATH[openemux]}"
 verify_installed openemux
-command -v retroarch
-retroarch --version
-test ! -e /opt/openemux/vendors/RetroArch-Linux-x86_64
+# On x86_64 the source package carries the vendored tree too, with RetroArch
+# 1.22.2 with OpenEmux patches in it (issue 1557). Read, not run: nothing in
+# this image depends on retroarch any more, so libGL and the audio stack it
+# loads from the host may well be missing here (the deb/rpm checks say the
+# same).
+check_our_retroarch() {
+  local ra=/opt/openemux/vendors/RetroArch-Linux-x86_64/usr/bin/retroarch
+  test -x "$ra"
+  grep -aq -- '-openemux\.' "$ra" || {
+    echo "FAIL: the $1 package's RetroArch is not RetroArch with OpenEmux patches" >&2; exit 1; }
+}
+check_our_retroarch openemux
 import_smoke
 
 # Swapping is what the conflicts are for. --ask=4 answers "remove the
@@ -170,8 +179,8 @@ swap_to() {
 }
 
 swap_to openemux-bin openemux
-# The release package's own RetroArch, runnable where it was put.
-/opt/openemux/vendors/RetroArch-Linux-x86_64/usr/bin/retroarch --version
+# The release package's own RetroArch, the same build.
+check_our_retroarch openemux-bin
 import_smoke
 
 swap_to openemux-appimage openemux-bin

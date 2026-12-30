@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import logging
 
-from openemux.core import bezels, cheats, core_options, gc_ipl, hw_driver, overlay_bar, retroachievements
+from openemux.core import bezels, cheats, core_options, gc_ipl, hw_driver, overlay_bar, retroachievements, retroarch_build
 from openemux.core import port_remap, rom_patches, system_packs, wii_controllers
 from openemux.core.appimage_env import host_env
 from openemux.core.arcade import is_arcade
@@ -241,6 +241,23 @@ class RetroArchLauncher:
                 "set runtime.retroarch.binary to a RetroArch of your own."
             )
         return [retroarch_path, *appimage_flags(retroarch_path, force=force_extract)], None
+
+    def _reserves_viewport(self, launch_prefix):
+        """Whether the RetroArch ``launch_prefix`` runs is ours (issue 1557).
+
+        Ours reads each bar page's ``viewport_reserve_bottom`` and fits the
+        picture above the bar itself; any other build gets the margin pass.
+        Told apart by the version it prints and nothing else
+        (``retroarch_build``), probed with the environment the launch uses.
+        """
+        version = retroarch_build.version_of(launch_prefix, env=host_env(os.environ))
+        reserve = retroarch_build.is_openemux_build(version)
+        logger.info(
+            "retroarch: version=%s in-game bar=%s",
+            version or "unknown",
+            "viewport reserve" if reserve else "margin pass",
+        )
+        return reserve
 
     def launches_an_appimage(self):
         """Would a launch right now go through an AppImage?
@@ -493,13 +510,15 @@ class RetroArchLauncher:
             "libretro_log_level": '"1"',
         }
 
-    def _bezel_overlay(self, console, overlay_dir, shader_dir):
+    def _bezel_overlay(self, console, overlay_dir, shader_dir, reserve=False):
         """The bar with the console's bezel under it, or ``None`` (issue #507).
 
-        The bezel shrinks with the game only where the margin pass runs: a
-        shader pipeline to run it in (``shader_dir``) and a console that
-        keeps the strip (``overlay_bar.keeps_strip``), with the opaque and the
-        semi-transparent bar alike (issue 1546).
+        The bezel shrinks with the game wherever the game is kept above the
+        bar. On our RetroArch (``reserve``) that is every console, since its
+        pages reserve the strip themselves (issue 1557). Elsewhere it is where
+        the margin pass runs: a shader pipeline to run it in (``shader_dir``)
+        and a console that keeps the strip (``overlay_bar.keeps_strip``), with
+        the opaque and the semi-transparent bar alike (issue 1546).
         """
         get_settings = getattr(self.config_manager, "get_bezel_settings", None)
         if get_settings is None:
@@ -513,7 +532,8 @@ class RetroArchLauncher:
         if image is None:
             return None
         translucent = self._translucent_bar()
-        margin_active = shader_dir is not None and overlay_bar.keeps_strip(console)
+        margin_active = reserve or (shader_dir is not None
+                                    and overlay_bar.keeps_strip(console))
         logger.info(
             "bezel: console=%s mode=%s image=%s margin=%s",
             console,
@@ -1672,15 +1692,20 @@ class RetroArchLauncher:
         # RetroArch reads the bar from a copy beside the --appendconfig file,
         # not from the package, which a RetroArch Flatpak cannot see (#482).
         overlay_dir = overlay_bar.stage_assets(self.config_manager.get_runtime_dir())
+        # Our RetroArch keeps the bar's strip clear itself, through the
+        # viewport the pointer is mapped to: no margin pass, and no console
+        # left out of it (issue 1557).
+        reserve = self._reserves_viewport(launch_prefix)
         shader_path, shader_dir = overlay_bar.prepare_shaders(
             console_preset,
             video_driver,
             self.config_manager.get_runtime_dir(),
             overlay_dir,
-            # A touchscreen needs the picture where the pointer maps to it.
-            keep_strip=overlay_bar.keeps_strip(system_id),
+            # A touchscreen needs the picture where the pointer maps to it,
+            # which the margin pass breaks.
+            keep_strip=overlay_bar.keeps_strip(system_id) and not reserve,
         )
-        overlay_cfg = self._bezel_overlay(system_id, overlay_dir, shader_dir)
+        overlay_cfg = self._bezel_overlay(system_id, overlay_dir, shader_dir, reserve=reserve)
         if netplay is not None:
             overlay_cfg = self._netplay_overlay(overlay_dir, overlay_cfg, netplay) or overlay_cfg
 

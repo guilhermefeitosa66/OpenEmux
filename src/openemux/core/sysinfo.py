@@ -111,7 +111,9 @@ def retroarch(binary=None, run=subprocess.run):
         result = run([binary, "--version"], capture_output=True, text=True, timeout=5)
         # The first line varies by build ("Frontend for libretro -- v1.19.1"
         # on one, "Version: 1.19.1" on another); the version number does not.
-        match = re.search(r"\bv?(\d+\.\d+\.\d+)", (result.stdout or "") + (result.stderr or ""))
+        # Ours keeps its "-openemux.N" (issue 1557): a report has to say which.
+        match = re.search(r"\bv?(\d+\.\d+\.\d+(?:-openemux\.\d+)?)",
+                          (result.stdout or "") + (result.stderr or ""))
         if match:
             return f"{match.group(1)} · {binary}"
     except (OSError, subprocess.SubprocessError):
