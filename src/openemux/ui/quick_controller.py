@@ -325,18 +325,15 @@ class QuickControllerDialog(Adw.Dialog):
         )
         self.hotkey_button.set_label(self.t("quick_controller.hotkey", binding=hotkey_text))
         if self.drawing is not None:
+            # Every drawn control is one the console lists (issue 816), and
+            # both devices map them all: each target stays usable.
             for action in self.drawing.buttons:
-                if action in self._capture.bindings:
-                    self.drawing.set_action_state(
-                        action,
-                        self.t("input.drawing.target", action=self._label_for(action),
-                               binding=self._text(action)),
-                        True,
-                    )
-                else:
-                    self.drawing.set_action_state(
-                        action, self.t("input.drawing.not_remappable"), False
-                    )
+                self.drawing.set_action_state(
+                    action,
+                    self.t("input.drawing.target", action=self._label_for(action),
+                           binding=self._text(action)),
+                    True,
+                )
             self.drawing.set_current(active)
             self.drawing.set_lit({active} if active else ())
         self._sync_caption()
@@ -432,9 +429,9 @@ class QuickControllerDialog(Adw.Dialog):
             self._toast(self.t("input.capture.cancelled"))
 
     def _commit(self, value):
+        # Only ever called with a capture armed: the key handler and the
+        # reader's callback both check first.
         outcome = self._capture.commit(value)
-        if outcome is None:
-            return
         self._persist()
         if outcome.released and not self._capture.sequence_mode:
             self._toast(

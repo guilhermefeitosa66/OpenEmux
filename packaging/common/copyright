@@ -69,11 +69,18 @@ Files: src/openemux/ui/assets/icons/symbolic/hicolor/index.theme
  src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-trophy-symbolic.svg
  src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-tip-symbolic.svg
  src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-statistics-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-bar-exit-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-bar-slow-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-bar-turbo-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-bar-save-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-bar-load-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-bar-layout-symbolic.svg
 Copyright: 2024-2026 Guilherme Feitoza de Sousa Lima
 License: MIT
 Comment: Share nearby's glyph (issue #611), the theme toggle's sun
- (issue #676), the achievements trophy (issue 1026) and the tip bar's
- bulb (issue 1299), OpenEmux's own drawings rather than Adwaita icons.
+ (issue #676), the achievements trophy (issue 1026), the tip bar's
+ bulb (issue 1299) and the in-game bar's glyphs of the quick controller
+ setup (issue 1578), OpenEmux's own drawings rather than Adwaita icons.
  The index.theme beside the icons (issue #626) is OpenEmux's too.
 
 Files: vendors/RetroArch-Linux-x86_64/*
