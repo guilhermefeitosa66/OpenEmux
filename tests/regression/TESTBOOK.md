@@ -5495,12 +5495,16 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   (light grey for the SNES, the Game Boy's grey), from edge to edge and corner to corner: the art
   does not read as a rectangle pasted on a card of the theme's colour, and no seam shows where the
   art ends. The caption line sits under the card. Every console the app lists has one (issue 814
-  ships the art for all 31); a console whose layout cannot be read shows no group, only the list.
+  ships the art for all 31; issue 1576 adds "Arcade" and "Dreamcast", and
+  `tests/test_controller_layouts.py` fails for a console added without one); a console whose
+  layout cannot be read shows no group, only the list.
 - **Check:** the two screenshots show the group above "Game Controls" with each console's art on a
   card of the body's colour, no visible edge beside the art; suite files `tests/test_preferences.py`
   (`TheControllerDrawingTests.test_a_console_with_art_shows_its_drawing`,
   `test_the_card_is_the_controller_and_the_caption_sits_under_it`,
-  `test_a_console_without_art_shows_only_the_list`, `test_switching_console_swaps_the_drawing_and_layouts_are_read_once`),
+  `test_a_console_without_art_shows_only_the_list`, `test_switching_console_swaps_the_drawing_and_layouts_are_read_once`,
+  `test_arcade_and_the_dreamcast_have_a_drawing`), `tests/test_controller_layouts.py`
+  (`CommittedArtTests.test_every_console_has_a_drawing`, `test_arcade_and_dreamcast`),
   `tests/test_controller_drawing.py` (`test_the_body_fills_the_width_the_art_leaves`) and
   `tests/test_controller_targets.py` (`BodyStopsTests`).
 
@@ -5523,6 +5527,29 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `test_a_key_commits_and_the_drawing_follows`, `test_cancelling_clears_the_marking`).
 - **Restore:** "Reset defaults" for the SNES.
 
+### RT-3088 — The Wii's controller drawing follows the "Controller" picked
+- **Area:** Input
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running (`make devbox-app`), device "Keyboard".
+- **Steps:**
+  1. Open "Settings" → "Input" and set "Console" to "Wii". Leave "Controller" on "Automatic" and
+     capture the drawing.
+  2. Set "Controller" to "WiiMote (sideways)", then "WiiMote (upright)", then "WiiMote + Classic
+     Controller", then "GameCube Controller", capturing the drawing after each.
+  3. With "WiiMote (sideways)", click "1" on the drawing, press K, and look at "Game Controls".
+  4. Set "Controller" back to "Automatic".
+  5. In Big Picture, "Settings" → "Input", repeat steps 1 and 2 with the pad.
+- **Expected:** 1: the Wii Remote with its Nunchuk (stick, C and Z). 2: each controller's own
+  drawing, swapped as soon as it is picked: the remote on its side (D-pad on the left, 1 and 2 on the
+  right), the remote upright, the Classic Controller (two sticks, L, ZL, ZR, R), the GameCube pad
+  (purple, big green A). No drawing shows a second key under the menu key. 3: the row that takes K is
+  "B" (dolphin reads the sideways remote's 1 from B). 4: the Nunchuk drawing again. 5: the same
+  drawings in Big Picture.
+- **Check:** the captures match the Expected; suite files `tests/test_preferences.py`
+  (`TheControllerDrawingTests.test_the_wii_draws_the_controller_picked`),
+  `tests/test_bigpicture_input.py` (`test_the_wii_draws_the_controller_picked_and_arcade_has_one`),
+  `tests/test_controller_layouts.py` (`test_every_wii_controller_has_its_drawing`,
+  `test_the_wii_controllers_remap_what_dolphin_reads_on_them`).
 ### RT-831 — A binding made on the drawing works in game, keyboard and gamepad
 - **Area:** Input
 - **Mode:** MANUAL
@@ -6418,8 +6445,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   1. "Settings" → "Input", "Console" on "DC — Sega Dreamcast", "Device" on "Keyboard".
 - **Expected:** "Game Controls" lists the D-pad, A, B, X, Y, L2 and R2 (the two analog triggers),
   Start and Select (kept for the hotkeys), and the four "Analog stick" directions; no L1, R1 or
-  right stick. There is no drawing of the controller: the Android app, where the drawings come
-  from, has no Dreamcast skin.
+  right stick. Above them, the drawing of the Dreamcast pad (issue 1576, from the Android app's
+  Dreamcast skin).
 - **Check:**
   ```bash
   PYTHONPATH=src .venv/bin/python -c "
@@ -6430,7 +6457,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
       assert a in actions, a
   for a in ('l1', 'r1', 'r_up'):
       assert a not in actions, a
-  assert layout_for('DC') is None
+  assert {e.id for e in layout_for('DC').elements} >= {'a', 'b', 'x', 'y', 'l', 'r', 'stick', 'dpad'}
   print('RT-1607 OK')"
   ```
 

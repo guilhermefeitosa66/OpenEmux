@@ -5,13 +5,29 @@ import unittest
 from pathlib import Path
 
 from openemux.core import controller_layouts as cl
+from openemux.core import wii_controllers as wii
 from openemux.core.input_actions import get_actions_for_console
+from openemux.core.systems import SYSTEMS
 
-#: The 32 consoles the Android app ships a bundled skin for.
+#: The consoles the Android app ships a bundled skin for.
 EXPORTED = {
-    "A2600", "A5200", "A7800", "CV", "FC", "FDS", "GB", "GBA", "GBC", "GC", "GG", "INTV", "LYNX", "MCD", "MD",
-    "N64", "NDS", "N3DS", "NGP", "O2", "PCE", "PCECD", "PS", "PS2", "PSP", "S32X", "SATURN", "SFC", "SG1000", "SMS", "VB",
-    "VECTREX", "WS", "WII", "POKEMINI",
+    "A2600", "A5200", "A7800", "ARCADE", "CV", "DC", "FC", "FDS", "GB", "GBA", "GBC", "GC", "GG", "INTV", "LYNX",
+    "MCD", "MD", "N64", "NDS", "N3DS", "NGP", "O2", "PCE", "PCECD", "PS", "PS2", "PSP", "S32X", "SATURN", "SFC",
+    "SG1000", "SMS", "VB", "VECTREX", "WS", "WII", "POKEMINI",
+}
+
+#: The Wii's other controllers, each drawn from its own Android package (issue 1576).
+WII_MODES = {"WII_CLASSIC", "WII_GAMECUBE", "WII_REMOTE", "WII_SIDEWAYS"}
+
+#: Consoles of ``SYSTEMS`` that ship with no controller drawing, each with the
+#: reason. A console added without art fails the coverage test until it gets
+#: its drawing (``tools/export_controller_art.py``) or a line here.
+NO_DRAWING = {}
+
+#: The Wii's controller types (``wii_controllers``, None for Automatic) -> the drawing.
+WII_DRAWINGS_EXPECTED = {
+    None: "WII", wii.NUNCHUK: "WII", wii.SIDEWAYS: "WII_SIDEWAYS", wii.REMOTE: "WII_REMOTE",
+    wii.CLASSIC: "WII_CLASSIC", wii.GAMECUBE: "WII_GAMECUBE",
 }
 
 #: launch/SkinBinds.kt in openemux-android, console by console: skin bind -> RetroPad.
@@ -26,6 +42,8 @@ SKINBINDS_KT = {
     "FDS": {"disk": "l"},
     "LYNX": {"option1": "r", "option2": "l"},
     "NGP": {"a": "b", "b": "a"},
+    "ARCADE": {"a": "b", "b": "a", "c": "r", "x": "y", "y": "x", "z": "l"},
+    "DC": {"a": "b", "b": "a", "x": "y", "y": "x", "l": "l2", "r": "r2"},
     "WII": {
         "c": "x", "z": "y", "minus": "l", "plus": "r", "one": "start", "two": "select", "home": "r3", "shake": "r2",
     },
@@ -62,6 +80,40 @@ class SkinBindsTableTests(unittest.TestCase):
 
     def test_aliases_resolve(self):
         self.assertEqual(cl.bind_to_retropad("md", "a"), "y")
+
+    def test_only_the_wii_drawing_varies(self):
+        self.assertTrue(cl.drawing_varies("WII"))
+        self.assertTrue(cl.drawing_varies("wii"))
+        self.assertFalse(cl.drawing_varies("PS"))
+        self.assertFalse(cl.drawing_varies(None))
+
+    def test_drawing_folder(self):
+        for controller_type, folder in WII_DRAWINGS_EXPECTED.items():
+            self.assertEqual(cl.drawing_folder("WII", controller_type), folder)
+        # A type the Wii does not have falls back to Automatic's drawing.
+        self.assertEqual(cl.drawing_folder("WII", 99), "WII")
+        # Elsewhere the controller type changes nothing.
+        self.assertEqual(cl.drawing_folder("PS", 517), "PS")
+        self.assertEqual(cl.drawing_folder("nes"), "FC")
+        self.assertIsNone(cl.drawing_folder(""))
+        self.assertIsNone(cl.drawing_folder(None))
+
+    def test_wii_drawing_binds_match_android(self):
+        # data/Skin.kt's WII_REMOTE_BINDS / WII_SIDEWAYS_BINDS after SkinBinds.kt's Wii table.
+        remote = {"one": "x", "two": "y", "minus": "select", "plus": "start", "c": None, "z": None, "a": "a"}
+        sideways = {"one": "b", "two": "a", "a": "x", "b": "y", "minus": "select", "plus": "start", "c": None}
+        for drawing, table in (("WII_REMOTE", remote), ("WII_SIDEWAYS", sideways)):
+            for bind, retropad in table.items():
+                with self.subTest(drawing=drawing, bind=bind):
+                    self.assertEqual(cl.bind_to_retropad("WII", bind, drawing), retropad)
+        # The Classic Controller's package names the RetroPad's buttons: nothing moves.
+        for bind in ("l", "l2", "select", "start", "r3", "x"):
+            self.assertEqual(cl.bind_to_retropad("WII", bind, "WII_CLASSIC"), bind)
+        # The GameCube controller's is the GameCube's skin, bound with its table.
+        self.assertEqual(cl.bind_to_retropad("WII", "z", "WII_GAMECUBE"), "r")
+        self.assertEqual(cl.bind_to_retropad("WII", "l", "WII_GAMECUBE"), "l2")
+        # The D-pad is never moved.
+        self.assertEqual(cl.element_retropad("WII", "dpad", "dpad", "WII_SIDEWAYS"), ("up", "down", "left", "right"))
 
     def test_second_dpad(self):
         self.assertEqual(cl.element_retropad("VB", "dpad", "dpad2"), ("l2", "l3", "r2", "r3"))
@@ -142,8 +194,19 @@ class ActionsTests(unittest.TestCase):
 
 
 class CommittedArtTests(unittest.TestCase):
+    def test_every_console_has_a_drawing(self):
+        # Issue 1576: Arcade and the Dreamcast shipped with none, and nothing
+        # said so. A console of SYSTEMS needs its art or a reason in NO_DRAWING.
+        consoles = {system["id"] for system in SYSTEMS}
+        self.assertTrue(set(NO_DRAWING) <= consoles)
+        for console in sorted(consoles - set(NO_DRAWING)):
+            with self.subTest(console=console):
+                self.assertIsNotNone(cl.layout_for(console))
+        for console in NO_DRAWING:
+            self.assertIsNone(cl.layout_for(console))
+
     def test_every_bundled_console_has_a_layout(self):
-        self.assertEqual({p.name for p in cl.CONTROLLERS_DIR.iterdir() if p.is_dir()}, EXPORTED)
+        self.assertEqual({p.name for p in cl.CONTROLLERS_DIR.iterdir() if p.is_dir()}, EXPORTED | WII_MODES)
         for console in sorted(EXPORTED):
             with self.subTest(console=console):
                 layout = cl.layout_for(console)
@@ -162,6 +225,48 @@ class CommittedArtTests(unittest.TestCase):
                 # Every console's movement is remappable from the drawing.
                 moves = {a for e in layout.elements for a in e.actions}
                 self.assertTrue({"up", "down", "left", "right"} <= moves)
+
+    def test_every_wii_controller_has_its_drawing(self):
+        allowed = set(get_actions_for_console("WII"))
+        for controller_type in WII_DRAWINGS_EXPECTED:
+            with self.subTest(controller_type=controller_type):
+                layout = cl.layout_for("WII", controller_type=controller_type)
+                self.assertEqual(layout.console, "WII")
+                self.assertEqual(layout.background.parent.name, WII_DRAWINGS_EXPECTED[controller_type])
+                actions = [a for e in layout.elements for a in e.actions]
+                self.assertTrue(set(actions) <= allowed)
+                self.assertTrue({"up", "down", "left", "right", "a", "b", "menu_toggle"} <= set(actions))
+                # Every control presses something on its controller.
+                self.assertTrue(all(e.actions for e in layout.elements))
+
+    def test_the_wii_controllers_remap_what_dolphin_reads_on_them(self):
+        def actions(controller_type):
+            layout = cl.layout_for("WII", controller_type=controller_type)
+            return {e.id: e.actions for e in layout.elements}
+
+        nunchuk = actions(wii.NUNCHUK)
+        self.assertEqual(nunchuk, actions(None))
+        self.assertEqual(nunchuk["one"], ("start",))
+        self.assertEqual(nunchuk["c"], ("x",))
+        remote = actions(wii.REMOTE)
+        self.assertEqual((remote["one"], remote["two"], remote["plus"], remote["minus"]),
+                         (("x",), ("y",), ("start",), ("select",)))
+        sideways = actions(wii.SIDEWAYS)
+        self.assertEqual((sideways["one"], sideways["two"], sideways["a"], sideways["b"]),
+                         (("b",), ("a",), ("x",), ("y",)))
+        classic = actions(wii.CLASSIC)
+        self.assertEqual((classic["l"], classic["l2"], classic["select"], classic["stick2"]),
+                         (("l1",), ("l2",), ("select",), ("r_up", "r_down", "r_left", "r_right")))
+        gamecube = actions(wii.GAMECUBE)
+        self.assertEqual((gamecube["z"], gamecube["l"], gamecube["r"]), (("r1",), ("l2",), ("r2",)))
+
+    def test_arcade_and_dreamcast(self):
+        arcade = {e.id: e.actions for e in cl.layout_for("ARCADE").elements}
+        self.assertEqual([arcade[k] for k in ("a", "b", "c", "x", "y", "z")],
+                         [("b",), ("a",), ("r1",), ("y",), ("x",), ("l1",)])
+        dreamcast = {e.id: e.actions for e in cl.layout_for("DC").elements}
+        self.assertEqual((dreamcast["l"], dreamcast["r"], dreamcast["a"]), (("l2",), ("r2",), ("b",)))
+        self.assertEqual(dreamcast["stick"], ("l_up", "l_down", "l_left", "l_right"))
 
     def test_n64(self):
         layout = cl.layout_for("N64")

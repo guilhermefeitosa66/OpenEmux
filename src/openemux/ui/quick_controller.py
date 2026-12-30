@@ -25,7 +25,7 @@ import logging
 
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
-from openemux.core.controller_layouts import layout_for
+from openemux.core.controller_layouts import drawing_varies, layout_for
 from openemux.core.gamepad_backend import make_capture_reader
 from openemux.core.gamepad_reader import GAMEPAD_ERROR_KEYS
 from openemux.core.input_actions import (
@@ -73,7 +73,12 @@ class QuickControllerDialog(Adw.Dialog):
         #: (item, label) of the bar buttons RetroArch binds itself.
         self._fixed = []
         self._device = self._starting_device()
-        self._layout = layout_for(self.console)
+        # The Wii draws the controller its input page picked (issue 1576).
+        controller_type = (
+            self.config.input_profiles.get_controller_type(self.console)
+            if drawing_varies(self.console) else None
+        )
+        self._layout = layout_for(self.console, controller_type=controller_type)
 
         self.set_title(
             self.t("quick_controller.title", console=get_system_display_name(self.console))

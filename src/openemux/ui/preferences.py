@@ -59,7 +59,7 @@ from openemux.core.input_profiles import (
     device_type_for,
     player_for_device,
 )
-from openemux.core.controller_layouts import layout_for
+from openemux.core.controller_layouts import drawing_folder, drawing_varies, layout_for
 from openemux.core.input_capture import InputCaptureSession
 from openemux.core.input_held import HeldKeys, key_token, lit_actions
 from openemux.core.input_tuning import INPUT_TUNING
@@ -175,6 +175,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._drawing_group = None
         self._drawing = None
         self._drawing_console = None
+        self._drawing_shown = None
         self._drawing_highlight = None
         self._controller_layouts = {}
         self._loaded_profile = None
@@ -1564,9 +1565,10 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         index = self._controller_type_row.get_selected()
         if index < 0 or index >= len(self._controller_type_ids):
             return
-        self.config.input_profiles.set_controller_type(
-            self._current_console(), self._controller_type_ids[index]
-        )
+        console = self._current_console()
+        self.config.input_profiles.set_controller_type(console, self._controller_type_ids[index])
+        # The Wii draws the controller just picked (issue 1576).
+        self._rebuild_drawing(console)
 
     def _sync_analog_dpad_row(self):
         mode = self.config.input_profiles.get_analog_dpad_mode(self._current_console())
@@ -1718,19 +1720,34 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._sync_held_reader()
 
     # -- the controller drawing (issue 815) ---------------------------------
+    def _drawing_controller_type(self, console_id):
+        """The controller type the console's drawing depends on: on the Wii, the
+        chosen controller (issue 1576); elsewhere None, without reading the profile."""
+        if not drawing_varies(console_id):
+            return None
+        return self.config.input_profiles.get_controller_type(console_id)
+
+    def _drawing_folder(self, console_id):
+        """Which drawing the console shows."""
+        return drawing_folder(console_id, self._drawing_controller_type(console_id))
+
     def _controller_layout(self, console_id):
         """The console's drawing, read once per dialog (None: it has none)."""
-        if console_id not in self._controller_layouts:
-            self._controller_layouts[console_id] = layout_for(console_id)
-        return self._controller_layouts[console_id]
+        controller_type = self._drawing_controller_type(console_id)
+        folder = drawing_folder(console_id, controller_type)
+        if folder not in self._controller_layouts:
+            self._controller_layouts[folder] = layout_for(console_id, controller_type=controller_type)
+        return self._controller_layouts[folder]
 
     def _rebuild_drawing(self, console_id):
         """Put the console's drawing on the page, or hide the group.
 
-        Only a console change builds a new drawing; a device change keeps it
-        and refreshes what each target says and whether it can be used.
+        Only a console change, or on the Wii another controller, builds a new
+        drawing; a device change keeps it and refreshes what each target says
+        and whether it can be used.
         """
-        if self._drawing is None or self._drawing_console != console_id:
+        folder = self._drawing_folder(console_id)
+        if self._drawing is None or self._drawing_console != console_id or self._drawing_shown != folder:
             if self._drawing is not None:
                 self._drawing_card.remove(self._drawing)
                 # Unparent its targets now: by the time it is finalized its
@@ -1739,6 +1756,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 self._drawing = None
             self._drawing_highlight = None
             self._drawing_console = console_id
+            self._drawing_shown = folder
             layout = self._controller_layout(console_id)
             self._drawing_group.set_visible(layout is not None)
             if layout is None:

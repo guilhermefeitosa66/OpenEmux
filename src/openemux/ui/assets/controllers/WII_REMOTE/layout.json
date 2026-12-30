@@ -1,0 +1,133 @@
+{
+  "background": "background.png",
+  "console": "WII",
+  "elements": [
+    {
+      "bind": "menu",
+      "height": 54,
+      "id": "menu",
+      "images": {
+        "button": "menu.png"
+      },
+      "type": "button",
+      "width": 78,
+      "x": 231,
+      "y": 12
+    },
+    {
+      "bind": "dpad",
+      "height": 216,
+      "id": "dpad",
+      "images": {
+        "pad": "dpad.png"
+      },
+      "type": "dpad",
+      "width": 210,
+      "x": 30,
+      "y": 176
+    },
+    {
+      "bind": "two",
+      "height": 73,
+      "id": "two",
+      "images": {
+        "button": "two.png"
+      },
+      "type": "button",
+      "width": 68,
+      "x": 362,
+      "y": 148
+    },
+    {
+      "bind": "one",
+      "height": 74,
+      "id": "one",
+      "images": {
+        "button": "one.png"
+      },
+      "type": "button",
+      "width": 69,
+      "x": 291,
+      "y": 218
+    },
+    {
+      "bind": "a",
+      "height": 74,
+      "id": "a",
+      "images": {
+        "button": "a.png"
+      },
+      "type": "button",
+      "width": 69,
+      "x": 432,
+      "y": 218
+    },
+    {
+      "bind": "b",
+      "height": 74,
+      "id": "b",
+      "images": {
+        "button": "b.png"
+      },
+      "type": "button",
+      "width": 68,
+      "x": 362,
+      "y": 288
+    },
+    {
+      "bind": "minus",
+      "height": 30,
+      "id": "minus",
+      "images": {
+        "button": "minus.png"
+      },
+      "type": "button",
+      "width": 82,
+      "x": 22,
+      "y": 570
+    },
+    {
+      "bind": "home",
+      "height": 30,
+      "id": "home",
+      "images": {
+        "button": "home.png"
+      },
+      "type": "button",
+      "width": 82,
+      "x": 160,
+      "y": 570
+    },
+    {
+      "bind": "plus",
+      "height": 30,
+      "id": "plus",
+      "images": {
+        "button": "plus.png"
+      },
+      "type": "button",
+      "width": 82,
+      "x": 298,
+      "y": 570
+    },
+    {
+      "bind": "shake",
+      "height": 30,
+      "id": "shake",
+      "images": {
+        "button": "shake.png"
+      },
+      "type": "button",
+      "width": 82,
+      "x": 436,
+      "y": 570
+    }
+  ],
+  "format": 1,
+  "scale": 0.5,
+  "size": {
+    "height": 670,
+    "width": 540
+  },
+  "source": "phone-portrait"
+}
