@@ -27,6 +27,7 @@ if HAVE_DISPLAY:
     from openemux.core.systems import get_system_display_name
     from openemux.ui import game_session as session_module
     from openemux.ui.game_session import (
+        AUTO_SAVE_RELAUNCH_MAX_POLLS,
         RELAUNCH_MAX_POLLS,
         SNAPSHOT_MAX_POLLS,
     )
@@ -56,6 +57,12 @@ class _Runtime:
         #: What RetroArch said about the entry state (issue 1215).
         self.entry_result = None
         self.launch_kwargs = []
+        #: The carry by the automatic state (issue 1530): off unless a test
+        #: turns it on.
+        self.carries_auto = False
+        self.auto_marker = {"auto": True, "states_dir": "/states/WII", "rom_path": "/roms/WII/Game.iso"}
+        self.auto_ready = True
+        self.released = []
 
     def launch(self, path, console, state_slot=None, resume=True, check_bios=True, **kwargs):
         self.launched.append((path, console, state_slot))
@@ -95,6 +102,18 @@ class _Runtime:
 
     def discard_snapshot(self, marker):
         self.discarded.append(marker)
+
+    def carries_by_auto_state(self):
+        return self.carries_auto
+
+    def auto_state_snapshot(self):
+        return self.auto_marker
+
+    def auto_snapshot_ready(self, _marker):
+        return self.auto_ready
+
+    def release_auto_state(self, info):
+        self.released.append(info)
 
     def poll_active(self, retry=True):
         return self.poll_result
@@ -672,6 +691,7 @@ class _Launcher:
 
     def __init__(self):
         self.next_fullscreen = None
+        self.next_auto_load = False
 
 
 class _GraphicsStore:
@@ -873,6 +893,67 @@ class AFullscreenToggleTests(_SessionCase):
             self.timers.step()
         relaunch.assert_called_once_with(resume_marker=self.runtime.snapshot, fullscreen=True)
         self.assertIn(self.said("graphics.fullscreen_restart"), self.toasts)
+
+
+@needs_display
+class CarryingTheGameByItsAutomaticStateTests(_SessionCase):
+    """Issue 1530: RetroArch 1.22.2 rejects SAVE_STATE_SLOT, so a launch that
+    saves its automatic state on exit is carried across by that instead."""
+
+    def setUp(self):
+        super().setUp()
+        self.runtime.running = True
+        self.runtime.carries_auto = True
+        self.runtime.retroarch_launcher = _Launcher()
+        self.loads = []
+        real = self.runtime.relaunch_rom
+
+        def _relaunch_rom(rom):
+            self.loads.append(self.runtime.retroarch_launcher.next_auto_load)
+            return real(rom)
+
+        self.runtime.relaunch_rom = _relaunch_rom
+
+    def test_the_stop_saves_it_and_the_relaunch_loads_it_on_start(self):
+        self.runtime.snapshot_active = mock.Mock(side_effect=AssertionError("no slot command"))
+        self.assertTrue(self.session.apply_input_changes(saving_key="graphics.fullscreen_restart", fullscreen=True))
+        self.assertIn(self.said("graphics.fullscreen_restart"), self.toasts)
+        self.runtime.running = False
+        self.timers.drain()
+        self.assertEqual(self.loads, [True])
+        self.assertFalse(self.runtime.retroarch_launcher.next_auto_load)
+        # Loaded by RetroArch on start: no slot command after the relaunch.
+        self.assertEqual(self.runtime.loaded_slots, [])
+
+    def test_the_wait_for_the_old_game_outlasts_a_long_save(self):
+        self.session.apply_input_changes()
+        self.timers.step(RELAUNCH_MAX_POLLS)
+        self.assertTrue(self.session._relaunch_in_flight)
+        self.timers.step(AUTO_SAVE_RELAUNCH_MAX_POLLS - RELAUNCH_MAX_POLLS)
+        self.assertIn(self.said("toast.relaunch_failed"), self.toasts)
+
+    def test_a_state_that_never_landed_starts_the_game_without_it_and_says_so(self):
+        self.runtime.auto_ready = False
+        self.session.apply_input_changes()
+        self.runtime.running = False
+        self.timers.drain()
+        self.assertEqual(self.loads, [False])
+        self.assertIn(self.said("toast.relaunch_state_lost"), self.toasts)
+
+    def test_no_marker_or_a_refused_relaunch_is_given_up(self):
+        abandoned = []
+        self.runtime.auto_marker = None
+        self.assertFalse(self.session.apply_input_changes(on_abandoned=lambda: abandoned.append("none")))
+        self.runtime.auto_marker = {"auto": True}
+        self.runtime.relaunch_result = (None, None)
+        self.assertFalse(self.session.apply_input_changes(on_abandoned=lambda: abandoned.append("refused")))
+        self.assertFalse(self.session.apply_input_changes())
+        self.assertEqual(abandoned, ["none", "refused"])
+
+    def test_the_end_of_the_session_puts_the_users_state_back(self):
+        info = {"states_dir": "/states/WII", "rom_path": "/roms/WII/Game.iso", "held": True}
+        self.session._end_session({"rom": {}, "auto_state": info}, lambda *_args: None)
+        self.assertEqual(self.runtime.released, [info])
 
 
 @needs_display

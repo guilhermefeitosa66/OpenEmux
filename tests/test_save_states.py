@@ -264,6 +264,101 @@ class TheAutomaticStateTests(unittest.TestCase):
 
 
 
+class HoldingTheAutomaticStateTests(unittest.TestCase):
+    """A session that saves an automatic state only to carry the game across
+    a relaunch sets the user's own aside meanwhile (issue 1530)."""
+
+    def _console(self, tmp_dir, core=None):
+        console = Path(tmp_dir) / "WII"
+        directory = console / core if core else console
+        directory.mkdir(parents=True)
+        return console, directory
+
+    def test_the_users_state_and_thumbnail_are_set_aside_and_come_back(self):
+        with TemporaryDirectory() as tmp_dir:
+            console, directory = self._console(tmp_dir, core="dolphin-emu")
+            state = directory / "Chrono Trigger (USA).state.auto"
+            thumbnail = directory / "Chrono Trigger (USA).state.auto.png"
+            state.write_bytes(b"mine")
+            thumbnail.write_bytes(b"png")
+
+            self.assertTrue(save_states.hold_auto_state(console, ROM))
+            self.assertFalse(state.exists())
+            self.assertFalse(thumbnail.exists())
+            # Nothing lists it while it is held.
+            self.assertFalse(save_states.has_auto_state(console, ROM))
+            self.assertEqual(save_states.list_console_states(console, include_auto=True), {})
+
+            # The session saves its own on exit...
+            state.write_bytes(b"session")
+            thumbnail.write_bytes(b"session png")
+            # ...and the end of it puts the user's back.
+            self.assertTrue(save_states.release_auto_state(console, ROM))
+            self.assertEqual(state.read_bytes(), b"mine")
+            self.assertEqual(thumbnail.read_bytes(), b"png")
+            self.assertEqual(
+                sorted(path.name for path in directory.iterdir()),
+                ["Chrono Trigger (USA).state.auto", "Chrono Trigger (USA).state.auto.png"],
+            )
+
+    def test_with_nothing_to_hold_the_sessions_state_simply_goes(self):
+        with TemporaryDirectory() as tmp_dir:
+            console, directory = self._console(tmp_dir)
+            self.assertTrue(save_states.hold_auto_state(console, ROM))
+            (directory / "Chrono Trigger (USA).state.auto").write_bytes(b"session")
+            self.assertTrue(save_states.release_auto_state(console, ROM))
+            self.assertEqual(list(directory.iterdir()), [])
+            # Nothing held and nothing saved: nothing to do.
+            self.assertTrue(save_states.release_auto_state(console, ROM))
+
+    def test_a_session_that_never_ended_left_its_own_state_which_goes(self):
+        # The app was killed mid-session: the user's is still held, and the
+        # automatic state there now is that session's.
+        with TemporaryDirectory() as tmp_dir:
+            console, directory = self._console(tmp_dir)
+            held = directory / "Chrono Trigger (USA).state.auto.held"
+            held.write_bytes(b"mine")
+            (directory / "Chrono Trigger (USA).state.auto").write_bytes(b"old session")
+            self.assertTrue(save_states.hold_auto_state(console, ROM))
+            self.assertEqual([path.name for path in directory.iterdir()], [held.name])
+            self.assertTrue(save_states.release_auto_state(console, ROM))
+            self.assertEqual((directory / "Chrono Trigger (USA).state.auto").read_bytes(), b"mine")
+
+    def test_a_state_that_cannot_be_set_aside_says_so(self):
+        with TemporaryDirectory() as tmp_dir:
+            console, directory = self._console(tmp_dir)
+            (directory / "Chrono Trigger (USA).state.auto").write_bytes(b"mine")
+            path_class = type(directory)
+            with mock.patch.object(path_class, "rename", side_effect=OSError("read-only")):
+                with self.assertLogs("openemux.core.save_states", level="WARNING"):
+                    self.assertFalse(save_states.hold_auto_state(console, ROM))
+
+    def test_a_state_that_cannot_be_put_back_says_so(self):
+        with TemporaryDirectory() as tmp_dir:
+            console, directory = self._console(tmp_dir)
+            (directory / "Chrono Trigger (USA).state.auto").write_bytes(b"mine")
+            self.assertTrue(save_states.hold_auto_state(console, ROM))
+            path_class = type(directory)
+            with mock.patch.object(path_class, "rename", side_effect=OSError("read-only")):
+                with self.assertLogs("openemux.core.save_states", level="WARNING"):
+                    self.assertFalse(save_states.release_auto_state(console, ROM))
+
+    def test_a_sessions_state_that_will_not_delete_says_so(self):
+        with TemporaryDirectory() as tmp_dir:
+            console, directory = self._console(tmp_dir)
+            (directory / "Chrono Trigger (USA).state.auto").write_bytes(b"session")
+            with mock.patch.object(save_states, "_unlink", return_value=False):
+                self.assertFalse(save_states.release_auto_state(console, ROM))
+
+    def test_a_console_never_played_or_unreadable_holds_nothing(self):
+        with TemporaryDirectory() as tmp_dir:
+            self.assertTrue(save_states.hold_auto_state(Path(tmp_dir) / "N64", ROM))
+            self.assertTrue(save_states.release_auto_state(Path(tmp_dir) / "N64", ROM))
+            console, _directory = self._console(tmp_dir)
+            with mock.patch.object(Path, "is_file", side_effect=OSError("gone")):
+                self.assertEqual(save_states._held_auto_states(console, ROM), [])
+
+
 class StemsWithStatesTests(unittest.TestCase):
     """One listing for a whole console (issue 957)."""
 

@@ -148,6 +148,96 @@ def auto_state_path(states_dir, rom_path):
     return None
 
 
+#: Added to a held automatic state's name (see :func:`hold_auto_state`). Not
+#: a state-family name, so nothing lists, loads or renames it while held.
+HELD_SUFFIX = ".held"
+
+
+def _with_thumbnail(path):
+    """``path`` and its ``.png`` companion, the pair a state is made of."""
+    path = Path(path)
+    return [path, path.with_name(path.name + ".png")]
+
+
+def _held_auto_states(states_dir, rom_path):
+    """The automatic states set aside for ``rom_path``, wherever they are."""
+    directory = Path(states_dir)
+    if not _is_dir(directory):
+        return []
+    name = f"{rom_state_stem(rom_path)}.state.auto{HELD_SUFFIX}"
+    held = []
+    for scan_dir in _scan_dirs(directory):
+        candidate = scan_dir / name
+        try:
+            if candidate.is_file():
+                held.append(candidate)
+        except OSError:
+            continue
+    return held
+
+
+def _drop_auto_state(states_dir, rom_path):
+    """Delete ``rom_path``'s automatic state and its thumbnail, if any."""
+    current = auto_state_path(states_dir, rom_path)
+    if current is None:
+        return True
+    gone = True
+    for path in _with_thumbnail(current):
+        if path.is_file():
+            gone = _unlink(path) and gone
+    return gone
+
+
+def hold_auto_state(states_dir, rom_path):
+    """Set ``rom_path``'s automatic state aside for one session (issue 1530).
+
+    A session can save an automatic state on exit only to carry the game
+    across a relaunch, with "Resume where I left off" off: the state the
+    user has from before (it is listed with their saves) must not be
+    overwritten by that. It is renamed with :data:`HELD_SUFFIX`, thumbnail
+    and all, until :func:`release_auto_state` puts it back.
+
+    A state already held is a session that never got to release it (the app
+    was killed): the automatic state there now is that session's, and goes.
+    Returns False when the state could not be moved, so the caller does not
+    let a session overwrite it.
+    """
+    if _held_auto_states(states_dir, rom_path):
+        _drop_auto_state(states_dir, rom_path)
+        return True
+    current = auto_state_path(states_dir, rom_path)
+    if current is None:
+        return True
+    try:
+        for path in _with_thumbnail(current):
+            if path.is_file():
+                path.rename(path.with_name(path.name + HELD_SUFFIX))
+    except OSError as exc:
+        logger.warning("automatic state not set aside: path=%s error=%s", current, exc)
+        return False
+    return True
+
+
+def release_auto_state(states_dir, rom_path):
+    """End :func:`hold_auto_state`: the session's state goes, the user's comes back.
+
+    Returns False when something could not be removed or moved back.
+    """
+    released = _drop_auto_state(states_dir, rom_path)
+    for held in _held_auto_states(states_dir, rom_path):
+        state = held.with_name(held.name[: -len(HELD_SUFFIX)])
+        for target in _with_thumbnail(state):
+            path = target.with_name(target.name + HELD_SUFFIX)
+            if not path.is_file():
+                continue
+            try:
+                path.rename(target)
+            except OSError as exc:
+                logger.warning("automatic state not put back: path=%s error=%s", path, exc)
+                released = False
+    return released
+
+
 def stems_with_states(states_dir):
     """Every content stem that has at least one user slot in ``states_dir``.
 
