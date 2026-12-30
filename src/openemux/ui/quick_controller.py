@@ -79,7 +79,6 @@ class QuickControllerDialog(Adw.Dialog):
             self.t("quick_controller.title", console=get_system_display_name(self.console))
         )
         self.set_content_width(720)
-        self.set_content_height(820)
         view = Adw.ToolbarView()
         view.add_top_bar(Adw.HeaderBar())
         self.toasts = Adw.ToastOverlay()
@@ -391,9 +390,7 @@ class QuickControllerDialog(Adw.Dialog):
             self._start_capture(first, True)
 
     def _set_exclusive(self, active):
-        setter = getattr(self.win, "set_input_capture_active", None)
-        if setter is not None:
-            setter(active)
+        self.win.set_input_capture_active(active)
 
     def _start_reader(self):
         # Player 1's pad: the reader picks it, as the Input page's does.

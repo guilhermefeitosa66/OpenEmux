@@ -3196,6 +3196,27 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/quick-controller-narrow.webp": {
+   "generator": "gallery",
+   "scene": "desktop/quick-controller-narrow",
+   "state": "capturing, narrow",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/quick-controller.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/quick-controller",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/quick-controller.webp": {
+   "generator": "gallery",
+   "scene": "desktop/quick-controller",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/search-no-match.light.webp": {
    "generator": "gallery",
    "scene": "desktop/search-no-match",

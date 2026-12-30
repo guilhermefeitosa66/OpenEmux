@@ -1244,6 +1244,26 @@ def prefs_input_ps2(ctx):
     _prefs_input_drawing(ctx, "PS2")
 
 
+@scene("desktop/quick-controller", size=(1280, 1000), settle=1.0)
+def quick_controller(ctx):
+    """The quick controller setup of a console page (issue 1578)."""
+    ctx.show("PS", view_mode="cover")
+    ctx.win.open_quick_controller("PS")
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/quick-controller-narrow", state="capturing, narrow", size=(520, 900),
+       themes=("dark",), settle=1.0)
+def quick_controller_narrow(ctx):
+    """Narrow: a bottom sheet, the bar wrapping, Save state waiting for a key."""
+    ctx.show("SFC", view_mode="cover")
+    dialog = ctx.win.open_quick_controller("SFC")
+    ctx.dialog_cleanup()
+    ctx.pump(0.3)
+    dialog._start_capture("save_state", False)
+    ctx.cleanups.append(dialog._cancel_capture)
+
+
 def _prefs_input_drawing(ctx, console, anchor="_drawing_group", above=70):
     """Preferences, Input, scrolled to ``console``'s ``anchor`` widget."""
     from gi.repository import Graphene, Gtk

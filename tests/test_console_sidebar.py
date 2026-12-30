@@ -712,10 +712,10 @@ class TheMenuActionsTests(_SidebarCase):
             self.sidebar._act_sync_covers(None, None)
         sync.assert_called_once_with(scope="all", selected_console=None)
 
-    def test_controller_opens_preferences_on_that_console(self):
-        with mock.patch.object(self.win, "_open_preferences") as prefs:
+    def test_controller_opens_the_quick_setup_on_that_console(self):
+        with mock.patch.object(self.win, "open_quick_controller") as opened:
             self.sidebar._act_controller(None, None)
-        prefs.assert_called_once_with(page="input", console="SFC")
+        opened.assert_called_once_with("SFC")
 
     def test_open_folder_opens_that_consoles_own_directory(self):
         with mock.patch.object(self.win, "_open_path_in_file_manager") as open_path:

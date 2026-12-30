@@ -83,7 +83,9 @@ def map_all_actions(console, drawn):
     return [
         action
         for action in get_actions_for_console(console)
-        if action in drawn and action not in OPTIONAL_ACTIONS
+        if action in drawn
+        and action not in OPTIONAL_ACTIONS
+        and action not in GLOBAL_HOTKEY_ACTIONS
     ]
 
 
@@ -114,7 +116,11 @@ def binding_text(action, bindings, keyboard, label_for, t):
     value = bindings.get(action, "")
     if not value:
         return t("input.binding.empty")
-    text = token_text(value, bindings, keyboard, label_for, t)
+    # A bar action's pad button is named after the control it shares
+    # ("R1"); a control's own binding is the raw button ("Button 5"), as
+    # naming it after itself would say nothing.
+    names = bindings if action in GLOBAL_HOTKEY_ACTIONS or action == "turbo" else {}
+    text = token_text(value, names, keyboard, label_for, t)
     if action in GLOBAL_HOTKEY_ACTIONS and action != HOTKEY_ACTION:
         hotkey = bindings.get(HOTKEY_ACTION, "")
         if hotkey:
