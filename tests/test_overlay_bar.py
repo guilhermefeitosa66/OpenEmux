@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from openemux.core import core_options, overlay_bar
+from openemux.core import overlay_bar
 
 
 class RuntimeOverridesTests(unittest.TestCase):
