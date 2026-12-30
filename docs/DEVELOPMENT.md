@@ -534,6 +534,18 @@ squashfs image nested inside the OpenEmux AppImage (issue #328). An AppImage a
 *user* points `runtime.retroarch.binary` at still gets the
 `--appimage-extract-and-run` handling it needs.
 
+What the patches change for a player (the fork's `CHANGES-openemux.md` has the
+full list): the in-game bar's strip is kept clear by RetroArch's own viewport
+(issue 1557); **the fullscreen toggle keeps a hardware-rendered core's graphics
+context** (issue 1530), so a 3D game keeps running with its Graphics settings
+when the player presses F or the bar's button. Before that, Dolphin came back
+from the toggle at the console's native resolution. The patches also add the
+`SAVE_STATE_SLOT` command that the Big Picture pause menu and the starting
+points save with. On a RetroArch that is not ours (the distribution's on ARM, or
+a binary the user picks), all three are missing. The toggle there can drop a 3D
+core back to its defaults, and OpenEmux accepts that limitation: it never
+closes and relaunches a game to work around it.
+
 ### Tests that do not run on Windows
 
 The whole suite runs on Windows -- `make test` in the development shell, and a

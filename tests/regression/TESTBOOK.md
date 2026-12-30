@@ -34251,6 +34251,31 @@ Android is issue 1529's other part.
 - **Check:** `.venv/bin/python scripts/run_tests.py tests.test_retroarch_launcher tests.test_core_options`
   (`GraphicsLaunchTests`, `OwningAKeyTests`).
 
+### RT-3050 — Fullscreen and back keeps the game running and its graphics settings
+- **Area:** Graphics, Launching
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux's own RetroArch (Settings > System names "RetroArch 1.22.2 with
+  OpenEmux patches", version `1.22.2-openemux.2` or later); a Wii or GameCube game of your own on
+  Dolphin with its own "Resolution" (3x or more), started windowed; also a PS2, PSP or N64 game with
+  its own Graphics settings.
+- **Steps:**
+  1. In the game, press F (then the in-game bar's fullscreen button, then Select + L1).
+  2. Press F again to go back to the window.
+  3. Repeat 1 and 2 several times, then once more from a game started with "Start games in
+     fullscreen" on.
+  4. Do the same with the other console's game.
+  5. With a RetroArch that is not OpenEmux's (`runtime.retroarch.binary` pointed at a system
+     RetroArch), do step 1 once.
+- **Expected:** 1: the window goes fullscreen at once. The game never closes or restarts, nothing
+  is toasted, and the picture keeps the chosen resolution, filters and widescreen. The game's
+  RetroArch log says `[GLX] Using cached GL context.` for the toggle and creates no new context.
+  2-4: the same each time, both ways. 5: the window goes fullscreen and the game keeps running, but
+  the core may come back on its own defaults (Dolphin at native resolution). That is the documented
+  limitation of a RetroArch without OpenEmux's patches: nothing is relaunched for it.
+- **Check:** human only; the patch is the fork's (`openemux-retroarch`, `CHANGES-openemux.md`
+  item 5). `.venv/bin/python scripts/run_tests.py tests.test_vendor_manifest` checks that the pinned
+  build is `-openemux.2` or later.
+
 ## Android — Graphics settings for the 3D consoles (issue 1531)
 
 The 3D consoles' graphics options are set per console (Settings › Consoles › a console › "Graphics")
