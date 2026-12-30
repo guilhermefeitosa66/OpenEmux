@@ -70,9 +70,9 @@ arm's length; none of its code is in this repository.
   platform's build workflow in the fork (`build_recipe`).
 - **Which packages carry it:** Windows x86_64 (the installer and the portable
   zip, issue 1559); Linux x86_64, the AppImage, `.deb`, `.rpm` and the AUR
-  packages (`openemux`, `openemux-bin`, `openemux-appimage`, issue 1557); and
-  the Flatpak, built from source (below, issue 1558). macOS ships the
-  unmodified build until its part of issue 1556 lands.
+  packages (`openemux`, `openemux-bin`, `openemux-appimage`, issue 1557); the
+  Flatpak, built from source (below, issue 1558); and both macOS disk images,
+  Apple Silicon and Intel (one universal app, below, issue 1560).
 - **On Linux x86_64** the tree stays libretro's own AppImage contents, its 56
   libraries libretro's bytes; only `usr/bin/retroarch` is replaced by the
   fork's build (`patched_binary` in the manifest, pinned by its sha256),
@@ -287,6 +287,37 @@ and covers the assets -- so
 [`vendors/RetroArch-COPYING`](vendors/RetroArch-COPYING) is the `COPYING` from
 the same upstream tag, committed here and recorded in the manifest with its
 hash. Refresh it whenever the vendored RetroArch version changes.
+
+### RetroArch (bundled, macOS)
+
+Both macOS disk images ship **RetroArch 1.22.2 with OpenEmux patches** (see
+above) inside `OpenEmux.app`, at
+`Contents/Resources/vendors/RetroArch-macOS/RetroArch.app`: libretro's own
+universal `RetroArch_Metal.app` for 1.22.2, unchanged, with
+`Contents/MacOS/RetroArch` replaced by the universal (arm64 and x86_64) binary
+the fork's `openemux-macos.yml` workflow builds with upstream's Xcode recipe and
+checks against the official one (the same architectures, linked frameworks and
+features, on Apple Silicon and on Intel). Like libretro's, that binary links
+libretro's prebuilt Apple dependencies statically (FFmpeg with x264, libvpx and
+Opus; SDL2; mbedTLS; KSCrash) from
+[`libretro/retroarch-apple-deps`](https://github.com/libretro/retroarch-apple-deps)
+at the commit `vendors/manifest.json` names (`build_deps`), whose submodules are
+those libraries' sources and whose build scripts are their recipes; together
+with the fork's tag and workflow they are the corresponding source.
+
+Replacing the binary breaks libretro's Developer ID signature and
+notarization, so the app is re-signed ad hoc (`codesign --force --deep -s -`),
+without libretro's entitlements and provisioning profile, which belong to
+libretro's Apple team. OpenEmux's macOS build is already an unsigned beta, so
+nothing changes for the user beyond what the release notes' macOS section says.
+
+The obligations above apply: the build is pinned in
+[`vendors/manifest.json`](vendors/manifest.json), RetroArch's licence text ships
+beside the app as `Contents/Resources/vendors/RetroArch-COPYING` (the same
+[`vendors/RetroArch-COPYING`](vendors/RetroArch-COPYING) as on Windows, from
+the upstream tag), and
+`RetroArch-README-OpenEmux.txt` beside it says which build it is and where its
+source is (written from the manifest by `packaging/macos/retroarch_notice.py`).
 
 ### RetroArch assets (bundled, Windows only)
 

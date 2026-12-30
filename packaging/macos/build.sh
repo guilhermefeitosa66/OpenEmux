@@ -110,6 +110,11 @@ if [ -d "$VENDORED" ]; then
     mkdir -p "$RESOURCES/vendors/RetroArch-macOS"
     ditto "$VENDORED" "$RESOURCES/$VENDORED"
     cp vendors/RetroArch-COPYING "$RESOURCES/vendors/"
+    # Which RetroArch build this is and where its source is (issue 1560),
+    # written from vendors/manifest.json beside the licence.
+    "$VENV/bin/python3" packaging/macos/retroarch_notice.py \
+        "$RESOURCES/vendors/RetroArch-README-OpenEmux.txt"
+    test -f "$RESOURCES/vendors/RetroArch-README-OpenEmux.txt"
 elif [ "${OPENEMUX_REQUIRE_RETROARCH:-0}" = "1" ]; then
     echo "packaging/macos/build.sh: no $VENDORED; run 'make vendor-retroarch' first" >&2
     exit 1
@@ -118,7 +123,8 @@ else
 fi
 
 # Files were added after PyInstaller signed the bundle, so seal it again
-# (ad-hoc). Not --deep: RetroArch.app keeps libretro's own signature.
+# (ad-hoc). Not --deep: RetroArch.app keeps the ad-hoc signature the fork's
+# openemux-macos.yml gave it when it put OpenEmux's binary in (issue 1560).
 codesign --force --sign - "$APP"
 codesign --verify --strict "$APP"
 

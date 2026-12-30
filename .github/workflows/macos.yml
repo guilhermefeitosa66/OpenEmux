@@ -106,9 +106,10 @@ jobs:
           key: retroarch-macos-universal-${{ hashFiles('vendors/manifest.json') }}
 
       - name: Fetch the vendored RetroArch
-        # libretro's universal RetroArch.app (one bundle for arm64 and x86_64),
-        # checked against both hashes in vendors/manifest.json: a changed
-        # upstream file fails here instead of shipping.
+        # The universal RetroArch.app (one bundle for arm64 and x86_64) of
+        # RetroArch 1.22.2 with OpenEmux patches (issue 1560), checked against
+        # both hashes in vendors/manifest.json: a changed file fails here
+        # instead of shipping.
         run: make vendor-retroarch
 
       - name: Build the .dmg

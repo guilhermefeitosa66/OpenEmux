@@ -11,6 +11,6 @@ macOS is a **beta**, tested by the community: the maintainer has no Mac. Two dis
 - **Apple Silicon** (M1 and later): `OpenEmux-<X.Y.Z>-macos-arm64.dmg`, macOS 15 Sequoia or newer.
 - **Intel**: `OpenEmux-<X.Y.Z>-macos-x86_64.dmg`, macOS 15 Sequoia or newer. Nobody has tested this one yet.
 
-The app is **not signed with an Apple Developer ID**. Drag OpenEmux to Applications, try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. If games do not start, look there for a message about RetroArch too.
+The app is **not signed with an Apple Developer ID**. Drag OpenEmux to Applications, try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. The RetroArch inside is OpenEmux's own build (RetroArch 1.22.2 with OpenEmux patches), signed the same way: if games do not start, look there for a message about RetroArch and click **Open Anyway** for it too.
 
 Found a problem on your Mac? [Open an issue](https://github.com/guilhermefeitosa66/OpenEmux/issues/new) with your Mac model and macOS version.
