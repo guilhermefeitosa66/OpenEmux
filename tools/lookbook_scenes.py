@@ -783,6 +783,24 @@ def graphics_console(ctx):
     ctx.dialog_cleanup()
 
 
+@scene("desktop/graphics-ds", state="the DS screen layout", size=(1280, 1000), settle=1.0)
+def graphics_ds(ctx):
+    """Issue 1574: "Screen layout" first, a game's own layout kept from play."""
+    from openemux.ui import graphics_dialog
+    from openemux.ui.graphics_dialog import GraphicsDialog
+
+    real = graphics_dialog.game_core
+    graphics_dialog.game_core = lambda win, rom: "desmume_libretro.so"
+    ctx.cleanups.append(lambda: setattr(graphics_dialog, "game_core", real))
+    rom = {"path": "/demo/NDS/Pocket Garden.nds", "console": "NDS", "name": "Pocket Garden"}
+    store = ctx.win.config_manager.core_options
+    store.set_for_rom(rom["path"], "NDS", "desmume_libretro.so", "desmume_screens_layout", "hybrid/top")
+    ctx.cleanups.append(lambda: store.forget_rom(rom["path"]))
+    ctx.show("SFC", view_mode="cover")
+    GraphicsDialog(ctx.win, rom=rom).present(ctx.win)
+    ctx.dialog_cleanup()
+
+
 def _achievement_badge(path, hue):
     """A made-up achievement badge, 64 px like RetroAchievements' own."""
     import cairo

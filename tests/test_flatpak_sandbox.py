@@ -193,7 +193,7 @@ class TheBundledRetroArchTests(unittest.TestCase):
         (source,) = self.module["sources"]
         self.assertEqual(source["type"], "git")
         self.assertEqual(source["url"], "https://github.com/guilhermefeitosa66/openemux-retroarch.git")
-        self.assertEqual(source["tag"], "v1.22.2-openemux.2")
+        self.assertEqual(source["tag"], "v1.22.2-openemux.3")
         self.assertRegex(source["commit"], r"^[0-9a-f]{40}$")
 
     def test_it_comes_before_the_app(self):

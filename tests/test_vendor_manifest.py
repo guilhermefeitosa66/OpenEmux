@@ -83,6 +83,16 @@ class OurBuildKeepsTheGameOnTheToggleTests(unittest.TestCase):
         self.assertIn(f"tag: v{versions.pop()}\n", flatpak)
 
 
+class OurBuildHasTheScreenLayoutHotkeyTests(unittest.TestCase):
+    def test_every_platform_ships_the_build_the_ds_bar_needs(self):
+        # Issue 1574: the DS and 3DS bar's "Screen layout" is a hotkey of ours.
+        from openemux.core.retroarch_build import SCREEN_LAYOUT_REVISION
+
+        for name, entry in _artifacts().items():
+            with self.subTest(artifact=name):
+                self.assertGreaterEqual(_openemux_build_number(entry), SCREEN_LAYOUT_REVISION)
+
+
 class ProvenanceTests(unittest.TestCase):
     def test_every_artifact_records_where_it_came_from(self):
         for name, entry in _artifacts().items():

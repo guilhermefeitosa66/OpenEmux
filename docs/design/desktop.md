@@ -391,6 +391,7 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 **States:** console default (no reset arrow), the game's own value (reset arrow, Game details subtitle "Its own: …"); test unavailable (`.dim-label` row: "Close the running game to test."), running (progress row, Find insensitive), answered (result row and buttons), stopped or failed (a toast; nothing saved). Nothing is saved until a value is picked or an answer applied.
 ![A game's Graphics: its own Resolution and a test's answer](img/desktop/graphics-game.webp)
 ![A console's Graphics, from Preferences › Cores](img/desktop/graphics-console.webp)
+![A DS game's Graphics: "Screen layout" first, the game's own layout](img/desktop/graphics-ds.webp)
 For the DS and 3DS, "Screen layout" is the first setting (issue 1574): six values in the same order everywhere ("Top and bottom", "Side by side", "Top screen only", "Bottom screen only", "Top screen large", "Bottom screen large"), whatever the core calls them; the layout a game ends on, changed from the in-game bar or its key, becomes the game's own value here.
 Big Picture: a list on the details page, a group on the console's Settings page and a pause-menu page ([Big Picture](big-picture.md#game-details)). Android: issue 1529's other part.
 

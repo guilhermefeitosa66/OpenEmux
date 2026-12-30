@@ -69,9 +69,9 @@ sha256sums=('SKIP')
 # Named the way scripts/vendor_retroarch.py names its download cache, so it
 # finds them there and downloads nothing itself.
 source_x86_64=("linux-x86_64-RetroArch.7z::https://buildbot.libretro.com/stable/1.22.2/linux/x86_64/RetroArch.7z"
-               "linux-x86_64-retroarch-linux-x86_64::https://github.com/guilhermefeitosa66/openemux-retroarch/releases/download/v1.22.2-openemux.2/retroarch-linux-x86_64")
+               "linux-x86_64-retroarch-linux-x86_64::https://github.com/guilhermefeitosa66/openemux-retroarch/releases/download/v1.22.2-openemux.3/retroarch-linux-x86_64")
 sha256sums_x86_64=('7d62da9a21397d6e1b9490785cedbeafd262781b50115076736fbe8a77ef30e9'
-                   'a30b6666b94a3b3f510e9753231be1fad2e8ecf0d89f4fe187878be901edb730')
+                   '5a8e11d06a97df7e540b53d62e194222a27ae145655980887f9e3ce159b12756')
 # 390 MiB of it is a .home tree nothing ships; the vendor script takes only the
 # AppImage out of it.
 noextract=('linux-x86_64-RetroArch.7z')
