@@ -5394,9 +5394,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:**
   1. Right-click a console in the sidebar (or click its "⋯" button).
   2. Choose "Controller settings".
-- **Expected:** "Settings" opens on the "Input" page with the **right-clicked** console selected
-  in the console row — not the one the library was showing.
-- **Check:** screenshot of the Input page; the console row must name the console from step 1.
+  3. Click "Advanced…" at the bottom of the dialog.
+- **Expected:** 2: the quick controller setup opens for the **right-clicked** console — its title
+  names that console ("Sony PlayStation Controls"), not the one the library was showing (issue
+  1578). 3: "Settings" opens on the "Input" page with that console selected in the console row.
+- **Check:** a screenshot after steps 2 and 3; the dialog title and the console row must name the
+  console from step 1.
 
 ### RT-705 — A remapped control reaches the game as OpenEmux's, not RetroArch's
 - **Area:** Input
@@ -6824,8 +6827,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** App running on a real library (dozens of consoles, cores installed).
 - **Steps:**
   1. Click "Settings" in the header (or press `Ctrl+,`).
-  2. Close it and open it again a few times; also open it from the controller button (Input page)
-     and from a missing-BIOS banner (BIOS page).
+  2. Close it and open it again a few times; also open it from the quick controller setup's
+     "Advanced…" button (Input page) and from a missing-BIOS banner (BIOS page).
 - **Expected:** The dialog appears at once, with every page listed in its sidebar (Library, BIOS,
   Input, Video, Cores, System, Accounts, AI Agents), opened on the page asked for. Only that page is built up
   front; the others are built when shown or in the background right after (issue 1047). Measured
@@ -34964,3 +34967,107 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   of `1.22.2-openemux.3`); the layout is still chosen in "Graphics", and applies at the next launch.
 - **Check:** suite files `tests/test_retroarch_build.py` (`ScreenLayoutHotkeyTests`),
   `tests/test_retroarch_launcher.py` (`test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only`).
+
+## Desktop — Quick controller setup (issue 1578)
+
+### RT-3095 — The header's controller button opens the quick setup of the console on screen
+- **Area:** Input — quick controller setup
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox's demo library, a wide window.
+- **Steps:**
+  1. Select "Super Nintendo" in the sidebar and click the controller button in the header (the
+     gamepad icon, tooltip "Controller settings for this console").
+  2. Close it. Select "All", then "Favorites", then a collection, and look at the header.
+- **Expected:** 1: a dialog titled "Super Nintendo Controls" opens: a "Keyboard" / "Controller"
+  switch and "Map all" on top, the SNES controller drawing, "In-game Controls" with "Hotkey: …",
+  the row of the in-game bar's buttons (exit, menu, pause, reset, slow motion, fast forward, turbo,
+  save state, load state, mute, volume −, volume +, fullscreen, hide controls), each with a key
+  under it, and "Advanced…" at the bottom. 2: the controller button is not in the header on any of
+  those pages.
+- **Check:** `make devbox-shot` after each step. Suite: `tests/test_quick_controller.py`
+  (`OpeningTests`), `tests/test_window.py`
+  (`test_the_header_console_button_only_shows_on_a_console_page`).
+
+### RT-3096 — A control clicked on the drawing takes the next key, and Preferences shows it
+- **Area:** Input — quick controller setup
+- **Mode:** AUTO-UI
+- **Preconditions:** the quick setup of "Super Nintendo" open, "Keyboard" selected.
+- **Steps:**
+  1. Click the "A" button on the drawing; the line under the drawing reads "A: Press key...".
+     Press `k`.
+  2. Close the dialog, open it again and hover "A". Then click "Advanced…", and on the Input page
+     look at the "A" row (device "Keyboard").
+  3. Restore: in the quick setup, click "A" and press `x` (or "Reset" on the Input page).
+- **Expected:** 1: A is bound to `k` at once (no Save button); a key that another control held is
+  taken from it, with a toast naming it. 2: the caption says "A: k" and the Input page shows `k`
+  on the "A" row: one store of bindings for both screens.
+- **Check:** `make devbox-shot` after steps 1 and 2. Suite: `tests/test_quick_controller.py`
+  (`KeyboardTests`, `StoringTests`).
+
+### RT-3097 — "Map all" walks every control of the drawing
+- **Area:** Input — quick controller setup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** the quick setup of a console open.
+- **Steps:** As a QA person: click "Map all" and press a different key for each control that
+  lights up in turn; then start it again and press Escape halfway.
+- **Expected:** Each control of the drawing (D-pad, face buttons, shoulders, Start, Select; not
+  turbo, not the right stick, not the in-game actions) is armed in turn and takes the key pressed.
+  At the end a toast says it is done; Escape halfway stops the walk with a toast saying so and
+  keeps what was already bound.
+- **Check:** `tests/test_quick_controller.py` (`KeyboardTests.test_map_all_walks_every_drawn_control_and_says_when_done`,
+  `test_escape_in_map_all_stops_it_and_says_so`), `tests/test_quick_controls.py` (`BarTests`).
+
+### RT-3098 — The in-game bar's actions show their key or pad combo, hotkey included, and rebind
+- **Area:** Input — quick controller setup
+- **Mode:** AUTO-UI
+- **Preconditions:** the quick setup of "Super Nintendo" open; a fresh profile (defaults).
+- **Steps:**
+  1. "Keyboard": read the labels under the bar's buttons. Click "Save state" and press `F6`.
+  2. Switch to "Controller" and read the labels again, and "Hotkey:" above the row.
+  3. Hover "Exit" and "Hide controls"; try to click them.
+  4. Restore: "Keyboard", click "Save state", press `F2`.
+- **Expected:** 1: each action shows its key (`f2` under save state, `f4` under load state, `f1`
+  under menu…, "--" where nothing is bound); after F6, save state shows `f6`. 2: "Hotkey: Select",
+  and the hotkeys read as combos with the pad's button names: "Select + X" under save state,
+  "Select + Y" under load state, "Select + R1" under fast forward, "Select + L1" under fullscreen.
+  3: "Exit" shows `escape` (on the controller "--") and "Hide controls" "--"; both are greyed out
+  and their tooltip says RetroArch sets them.
+- **Check:** `make devbox-shot` after steps 1–3. Suite: `tests/test_quick_controller.py`
+  (`BarTests`), `tests/test_quick_controls.py` (`TextTests`).
+
+### RT-3099 — Bindings made in the quick setup reach a running game once, on close
+- **Area:** Input — quick controller setup
+- **Mode:** MANUAL
+- **Preconditions:** a game of a console running (e.g. a SNES game).
+- **Steps:**
+  1. Back in OpenEmux, open that console's quick setup, rebind "A" to another key, close it.
+  2. Press the new key in the game.
+  3. Start a game of another console, open the SNES quick setup, rebind something, close it.
+- **Expected:** 2: the game takes the new key (it picks up the bindings once, when the dialog
+  closes, like Preferences' Save). 3: the running game of the other console is left alone.
+- **Check:** human only (a running game). Suite: `tests/test_quick_controller.py` (`ClosingTests`).
+
+### RT-3100 — The quick setup fits a narrow window
+- **Area:** Input — quick controller setup
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox's demo library.
+- **Steps:**
+  1. `make devbox-res RES=520x900`. The header has no controller button there (issue 1044):
+     right-click "Super Nintendo" in the sidebar and choose "Controller settings".
+  2. Scroll the dialog to the bottom.
+- **Expected:** The dialog fits the width: the drawing scales down, the bar's buttons wrap onto
+  more rows with their labels, nothing is cut off, and "Advanced…" is reachable by scrolling.
+- **Check:** `make devbox-shot` after steps 1 and 2; lookbook image
+  `docs/design/img/desktop/quick-controller-narrow.webp`.
+
+### RT-3101 — DS and 3DS show the screen layout switch in the quick setup's bar
+- **Area:** Input — quick controller setup
+- **Mode:** AUTO-UI
+- **Preconditions:** a build with issue 1574 (the "Next screen layout" action) merged.
+- **Steps:** Open the quick setup of "Nintendo DS", then of "Nintendo 3DS", then of "Game Boy
+  Advance".
+- **Expected:** DS and 3DS: the bar has a screen layout button between "Fullscreen" and "Hide
+  controls", with its key (`f7` on the keyboard by default) under it, rebindable like the others.
+  Game Boy Advance: no such button.
+- **Check:** `make devbox-shot` of each. Suite: `tests/test_quick_controls.py`
+  (`test_the_screen_layout_switch_shows_where_the_console_lists_it`).

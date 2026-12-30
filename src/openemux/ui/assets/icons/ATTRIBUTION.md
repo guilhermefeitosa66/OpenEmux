@@ -125,7 +125,13 @@ the section below:
 - `symbolic/hicolor/scalable/actions/openemux-tip-symbolic.svg`, the light bulb
   before each tip in the tip bar (issue 1299);
 - `symbolic/hicolor/scalable/actions/openemux-statistics-symbolic.svg`, the
-  three bars of the Statistics page (issue 1458).
+  three bars of the Statistics page (issue 1458);
+- `symbolic/hicolor/scalable/actions/openemux-bar-exit-symbolic.svg`,
+  `openemux-bar-slow-symbolic.svg`, `openemux-bar-turbo-symbolic.svg`,
+  `openemux-bar-save-symbolic.svg`, `openemux-bar-load-symbolic.svg` and
+  `openemux-bar-layout-symbolic.svg`, the in-game bar's own glyphs
+  (`scripts/build_overlay.py`) redrawn as symbolic icons for the quick
+  controller setup (issue 1578).
 
 `symbolic/hicolor/scalable/actions/openemux-moon-symbolic.svg`, the toggle's
 moon, is not an exception: it is Adwaita's `weather-clear-night-symbolic`,
