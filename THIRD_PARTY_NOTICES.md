@@ -253,7 +253,7 @@ distributed under the GPLv3 like the original.
 
 - **Corresponding source:** the public fork
   [`guilhermefeitosa66/openemux-retroarch`](https://github.com/guilhermefeitosa66/openemux-retroarch),
-  tag `v1.22.2-openemux.1` (commit `9f1b09d6aeb477589af5074f417e0b51c80f7241`),
+  tag `v1.22.2-openemux.2` (commit `5f43df81498a31b4e53b9220f41e77b2cc33f560`),
   which is upstream's `v1.22.2` plus the changes listed in its
   `CHANGES-openemux.md` and marked in each modified file's header. The build
   recipe is the `retroarch` module of
