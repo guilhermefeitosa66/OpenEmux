@@ -15,8 +15,10 @@ from openemux.core.update_checker import (
 
 
 class FakeResponse:
-    def __init__(self, payload):
+    def __init__(self, payload, headers=None):
         self._payload = json.dumps(payload).encode("utf-8")
+        if headers is not None:
+            self.headers = headers
 
     def read(self):
         return self._payload
@@ -84,6 +86,70 @@ class FetchLatestReleaseTests(unittest.TestCase):
     def test_malformed_payload_returns_none(self):
         with patch("urllib.request.urlopen", return_value=FakeResponse({})):
             self.assertIsNone(fetch_latest_release())
+
+
+def not_modified():
+    import email.message
+    import io
+
+    return urllib.error.HTTPError("u", 304, "Not Modified", email.message.Message(), io.BytesIO(b""))
+
+
+class ConditionalRequestTests(unittest.TestCase):
+    """Issue 1585: every start asks, with the ETag of the last answer."""
+
+    KEPT = {"version": "v1.32.0", "url": "https://example.test/r", "etag": 'W/"abc"'}
+
+    def fetch(self, urlopen, **kwargs):
+        with patch("urllib.request.urlopen", **urlopen) as opened:
+            release = fetch_latest_release(**kwargs)
+        return release, opened.call_args[0][0]
+
+    def test_the_etag_github_sent_is_kept_with_the_release(self):
+        reply = FakeResponse({"tag_name": "v1.32.0", "html_url": "https://example.test/r"}, {"ETag": 'W/"abc"'})
+        release, request = self.fetch({"return_value": reply})
+        self.assertEqual(release, self.KEPT)
+        self.assertIsNone(request.get_header("If-none-match"))
+
+    def test_a_reply_without_an_etag_keeps_none(self):
+        reply = FakeResponse({"tag_name": "v1.32.0"}, {})
+        release, _ = self.fetch({"return_value": reply})
+        self.assertNotIn("etag", release)
+
+    def test_the_last_etag_makes_the_request_conditional(self):
+        reply = FakeResponse({"tag_name": "v1.33.0"}, {"ETag": '"new"'})
+        release, request = self.fetch({"return_value": reply}, cached=self.KEPT)
+        self.assertEqual(request.get_header("If-none-match"), 'W/"abc"')
+        self.assertEqual(release["version"], "v1.33.0")
+        self.assertEqual(release["etag"], '"new"')
+
+    def test_a_304_means_the_release_last_read(self):
+        errors = []
+        with self.assertLogs("openemux.core.update_checker", level="INFO") as logs:
+            release, _ = self.fetch({"side_effect": not_modified()}, cached=self.KEPT, errors=errors)
+        self.assertEqual(release, self.KEPT)
+        self.assertEqual(errors, [])
+        self.assertIn("unchanged", logs.output[0])
+
+    def test_without_a_kept_etag_nothing_is_conditional(self):
+        for cached in (None, "v1", {"version": 1}, {"version": "v1.0.0", "etag": ""}, {"version": "v1.0.0"}):
+            with self.subTest(cached=cached):
+                reply = FakeResponse({"tag_name": "v1.0.0"})
+                _, request = self.fetch({"return_value": reply}, cached=cached)
+                self.assertIsNone(request.get_header("If-none-match"))
+
+    def test_a_304_without_asking_for_one_is_a_failure(self):
+        errors = []
+        with self.assertLogs("openemux.core.update_checker", level="INFO"):
+            release, _ = self.fetch({"side_effect": not_modified()}, errors=errors)
+        self.assertIsNone(release)
+        self.assertEqual(errors[0].code, 304)
+
+    def test_a_kept_release_without_a_url_gets_the_download_page(self):
+        cached = {"version": "v1.32.0", "etag": '"e"'}
+        with self.assertLogs("openemux.core.update_checker", level="INFO"):
+            release, _ = self.fetch({"side_effect": not_modified()}, cached=cached)
+        self.assertEqual(release["url"], update_checker.DEFAULT_DOWNLOAD_URL)
 
 
 class CheckForUpdateTests(unittest.TestCase):
@@ -183,7 +249,27 @@ class WeeklyChecks(unittest.TestCase):
         told, failed = self.run_check({"return_value": FakeResponse(payload)})
         self.assertEqual((told, failed), ([None], []))
         self.assertEqual(self.schedule.result("app_update"), {"version": "v1.0.0", "url": "https://example.test/r"})
-        self.assertFalse(self.schedule.due("app_update"))
+        # Issue 1585: the next start asks again.
+        self.assertTrue(self.schedule.due("app_update"))
+
+    def test_every_start_asks_and_a_304_keeps_the_release_it_found(self):
+        # Yesterday's check read 1.31.0; 1.32.0 is out today (issue 1585).
+        self.schedule.record("app_update", result={"version": "v1.31.0", "url": "https://x.test/31", "etag": '"31"'})
+        reply = FakeResponse({"tag_name": "v1.32.0", "html_url": "https://x.test/32"}, {"ETag": '"32"'})
+        with patch("urllib.request.urlopen", return_value=reply) as urlopen:
+            told = []
+            check_for_update_async("1.31.0", told.append, schedule=self.schedule)
+        self.assertEqual(urlopen.call_args[0][0].get_header("If-none-match"), '"31"')
+        self.assertEqual(told, [{"version": "v1.32.0", "url": "https://x.test/32", "etag": '"32"'}])
+        # The next start sends the new ETag; GitHub answers 304.
+        with patch("urllib.request.urlopen", side_effect=not_modified()) as urlopen:
+            told = []
+            with self.assertLogs("openemux.core.update_checker", level="INFO"):
+                check_for_update_async("1.31.0", told.append, schedule=self.schedule)
+        self.assertEqual(urlopen.call_count, 1)
+        self.assertEqual(urlopen.call_args[0][0].get_header("If-none-match"), '"32"')
+        self.assertEqual(told[0]["version"], "v1.32.0")
+        self.assertEqual(self.schedule.result("app_update")["etag"], '"32"')
 
     def test_a_429_is_recorded_reported_and_holds_the_next_request(self):
         import email.message
@@ -212,7 +298,9 @@ class WeeklyChecks(unittest.TestCase):
             with self.assertLogs("openemux.core.update_checker", level="INFO"):
                 check_for_update_async("1.0.0", told.append, schedule=self.schedule)
         self.assertEqual(told, [None])
-        self.assertFalse(self.schedule.due("app_update"))
+        # Recorded as failed; with no Retry-After the next start asks again (issue 1585).
+        self.assertIsNotNone(self.schedule.last_run("app_update"))
+        self.assertTrue(self.schedule.due("app_update"))
 
 
 class CachedUpdate(unittest.TestCase):

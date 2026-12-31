@@ -26593,6 +26593,24 @@ downloaded only when a user chooses one. Never Automatic, never fetched at first
 - **Check:** `tests/test_extra_cores.py`, `tests/test_window_extra_cores.py`,
   `tests/test_preferences.py`, `tests/test_game_session.py`.
 
+### RT-3103 — A release published since the last start shows on the next start (Android)
+- **Area:** Android — Online checks at start
+- **Mode:** MANUAL
+- **Preconditions:** A debug build older than the latest OpenEmux release (`VERSION_NAME` below
+  it), "Check for updates" on, network on; a `files/online_checks.json` whose `app_update` record
+  is from an hour ago with a `result` naming this build's version.
+- **Steps:**
+  1. `adb logcat -c`; force-stop and cold-start the app.
+  2. `adb logcat -c`; force-stop and cold-start again.
+  3. Turn "Check for updates" off in Settings; force-stop and cold-start.
+- **Expected:** 1: logcat shows `update: checking for a newer release` and the update banner names
+  the latest release although the last check was an hour ago. 2: the check runs again, logcat
+  shows `update: unchanged since the last check` (GitHub's 304) and the banner stays. 3: no
+  request, no banner. The emulator update check runs only on the first start of the week.
+- **Check:** `adb logcat -d -s OpenEmuxUpdate`; `adb shell run-as com.openemux.mobile cat
+  files/online_checks.json` (the `result` keeps an `etag`); `CheckScheduleTest.theNewVersionCheckIsDueAtEveryStart`,
+  `UpdatesTest` (`aNotModifiedReplyIsTheReleaseLastRead`, `theRealReplyFor132IsNewerThan131`).
+
 ### RT-1303 — An installed PokeDaisy core is updated when a new build is published
 - **Area:** Optional cores
 - **Mode:** AUTO-SUITE
@@ -32883,7 +32901,7 @@ so the screens are `MANUAL`; the order itself is covered by `./gradlew testDebug
   `tests/test_update_checker.py` (`WeeklyChecks`), `tests/test_extra_cores.py`
   (`WeeklyUpdateCheck`).
 
-### RT-2671 — The automatic online checks run at most once a week
+### RT-2671 — The automatic core checks run at most once a week (the new-version check at every start)
 - **Area:** Startup
 - **Mode:** AUTO-UI
 - **Preconditions:** As RT-2667, with a request counter in the mock (each request appended to a
@@ -32895,12 +32913,14 @@ so the screens are `MANUAL`; the order itself is covered by `./gradlew testDebug
   4. Write garbage into `online_checks.json` (`echo '{' > …`); start again.
   5. Move every `last_run` a day into the future (a clock set back); start again.
 - **Expected:** 1: one request each to GitHub's latest release, the optional cores' manifest and
-  the buildbot's core index (plus whatever download the library still owes). 2: none of those
-  three. 3: each of the three once more. 4: the app opens, the broken file is set aside as
+  the buildbot's core index (plus whatever download the library still owes). 2: one request to
+  GitHub's latest release (it runs at every start, issue 1585, RT-3102) and none to the other two.
+  3: each of the three once more. 4: the app opens, the broken file is set aside as
   `online_checks.json.broken-…` and the three checks run once. 5: the three checks run once. Between
   checks the update banner and the cores banner still show what the last check found.
 - **Check:** the request counter after each step; `ls "$DEVBOX_HOME/.openemux" | grep online_checks`.
-  The rules in `tests/test_check_schedule.py` (`WhenACheckIsDue`, `AnUnreadableRecord`),
+  The rules in `tests/test_check_schedule.py` (`WhenACheckIsDue`, `AnUnreadableRecord`,
+  `TheNewVersionCheckRunsAtEveryStart`),
   `tests/test_core_offers_ui.py` (`OnceAWeek`), `tests/test_window.py` (`TheUpdateBannerTests`).
 
 ### RT-2672 — A check asked for by hand ignores the week, says why it failed, and honours Retry-After
@@ -32921,7 +32941,7 @@ so the screens are `MANUAL`; the order itself is covered by `./gradlew testDebug
   `tests/test_retroarch_buildbot_updater.py`
   (`test_a_retry_after_holds_the_index_the_player_asked_for_too`).
 
-### RT-2780 — A weekly check that fails still shows the update banner the last one found
+### RT-2780 — A start-up check that fails still shows the update banner the last one found
 - **Area:** Startup
 - **Mode:** AUTO-UI
 - **Preconditions:** As RT-2670, with `online_checks.json` holding an `app_update` record from a
@@ -32933,19 +32953,47 @@ so the screens are `MANUAL`; the order itself is covered by `./gradlew testDebug
      days again, and start again.
   3. Quit, mock GitHub as answering a release no newer than this build, move `last_run` back 8 days
      again, and start again.
-- **Expected:** 1 and 2: the check is made (it was due) and fails, and the banner still reads
-  "Version v99.0.0 available", as on the days in between; Big Picture shows the same banner. The
+- **Expected:** 1 and 2: the check is made (it runs at every start, issue 1585) and fails, and
+  the banner still reads "Version v99.0.0 available"; Big Picture shows the same banner. The
   record keeps the v99.0.0 `result` with `"ok": false`. 3: the check succeeds and no banner shows.
 - **Check:** `make devbox-shot WIN=1 OUT=…` after each step; `cat
   "$DEVBOX_HOME/.openemux/online_checks.json"`. The rules in `tests/test_window.py`
   (`test_a_failed_due_check_still_shows_the_release_the_last_one_found`,
   `test_a_due_check_that_finds_this_version_latest_shows_nothing`).
 
+### RT-3102 — A release published since the last start shows on the next start
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2670, with `online_checks.json` holding an `app_update` record from a
+  successful check an hour ago whose `result` is this build's version with `"etag": "\"old\""`,
+  and GitHub mocked inside the devbox (the RT-2670 `usercustomize.py`) with a request counter that
+  also notes the `If-None-Match` header.
+- **Steps:**
+  1. Mock GitHub as answering a newer release (`tag_name: "v99.0.0"`, header `ETag: "new"`);
+     `make devbox-app`; wait 10 seconds.
+  2. Quit; mock GitHub as answering `304 Not Modified`; start again; wait 10 seconds.
+  3. Quit; mock GitHub as answering `429` with `Retry-After: 3600`; start twice.
+  4. Quit; set `updates.check_on_startup: false`, remove `online_checks.json`; start again.
+- **Expected:** 1: one request, sent with `If-None-Match: "old"`, and the banner reads "Version
+  v99.0.0 available" although the last check was an hour ago. 2: one request, sent with
+  `If-None-Match: "new"`; the banner still reads "Version v99.0.0 available" and the record keeps
+  v99.0.0 with `"ok": true`. 3: the window opens at once both times; one request the first time,
+  none the second (the `Retry-After` holds it), and the banner still shows v99.0.0. 4: no request.
+  The optional cores' manifest and the buildbot's core index are asked only on the first start of
+  the week throughout (RT-2671).
+- **Check:** the request counter and its `If-None-Match` notes after each step; `make devbox-shot
+  WIN=1 OUT=…`; `cat "$DEVBOX_HOME/.openemux/online_checks.json"`. The rules in
+  `tests/test_update_checker.py` (`ConditionalRequestTests`,
+  `test_every_start_asks_and_a_304_keeps_the_release_it_found`), `tests/test_window.py`
+  (`test_a_check_that_ran_yesterday_asks_github_again`,
+  `test_under_a_retry_after_github_is_not_asked_and_the_last_answer_shows`).
+
 ## Android — Online checks at start (issue 1423)
 
 The update check (GitHub), the PokeDaisy core update (the `openemux-cores` manifest) and the
-emulator update check (the buildbot's core index) used to run at every start. They now run at most
-once a week, each recording when it last ran (success or failure) in `files/online_checks.json`,
+emulator update check (the buildbot's core index) used to run at every start. The two core checks
+now run at most once a week; the new-version check runs at every start again (issue 1585, RT-3103),
+conditional on the ETag of its last answer. All three each recording when it last ran (success or failure) in `files/online_checks.json`,
 honour a server's `Retry-After`, and nothing they throw can take the app down. The desktop has the
 same rules (RT-2670 to RT-2672).
 
@@ -32975,10 +33023,11 @@ same rules (RT-2670 to RT-2672).
   2. `adb logcat -c`; force-stop and cold-start again.
   3. Edit the record so every `last_run` is 8 days old (or delete the file); cold-start again.
 - **Expected:** 1: the update banner and "Emulator updates available"; logcat shows
-  `update: checking for a newer release`. 2: the same two banners, and **no** request: logcat has no
-  `checking for a newer release`. 3: the checks run once more.
-- **Check:** `adb logcat -d -s OpenEmuxUpdate | grep -c checking` prints 1, then 0, then 1;
-  `UpdateStoreTest.atMostOnceAWeekWithTheLastReleaseInBetween`,
+  `update: checking for a newer release`. 2: the same two banners; the emulator update check makes
+  **no** request, while the new-version check asks again (issue 1585, RT-3103). 3: the checks run
+  once more.
+- **Check:** `adb logcat -d -s OpenEmuxUpdate | grep -c checking` prints 1, then 1, then 1;
+  `UpdateStoreTest.everyStartAsksAndARetryAfterShowsTheLastRelease`,
   `SetupUpdatesTest.atStartTheCheckRunsAtMostOnceAWeekAndOffersWhatItFoundInBetween`,
   `ExtraCoresTest.theStartUpUpdateAsksAtMostOnceAWeekAndHonoursRetryAfter`.
 
