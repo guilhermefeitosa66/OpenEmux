@@ -186,6 +186,18 @@ _KRONOS_SCALES = ["original", "2X", "4X", "8X"]
 _ANISOTROPY_NAMES = {"2x": "2x", "4x": "4x", "8x": "8x", "16x": "16x"}
 
 
+#: Citra's layouts, by our names (issue 1574): Citra has the layout and the
+#: screen swap Azahar has, under its own spellings.
+_CITRA_LAYOUTS = {
+    "default": ("Default Top-Bottom Screen", "Top"),
+    "side_by_side": ("Side by Side", "Top"),
+    "top_only": ("Single Screen Only", "Top"),
+    "bottom_only": ("Single Screen Only", "Bottom"),
+    "large_top": ("Large Screen, Small Screen", "Top"),
+    "large_bottom": ("Large Screen, Small Screen", "Bottom"),
+}
+
+
 #: Keyed on the core's filename stem, the way ``cores.config`` keys its
 #: per-console choices. Only cores whose options were verified are here: a
 #: core absent from this table simply has no Advanced group.
@@ -462,6 +474,46 @@ CORE_OPTIONS = {
             value_label_keys={"none": "graphics.value.off"},
         ),
     ],
+    # Citra, a 3DS core the console's picker lists by its .info (issue 1574):
+    # the layout only, stored under Azahar's names, since the core has four
+    # layouts and two of them are each two of ours. Keys and values read from
+    # the buildbot's citra_libretro.so of 2026-12-30.
+    "citra": [
+        CoreOption(
+            "citra_layout_option",
+            "core_options.ds_layout",
+            list(_CITRA_LAYOUTS),
+            "default",
+            value_label_keys=_layout_labels(*_CITRA_LAYOUTS),
+            writes={
+                value: {"citra_layout_option": layout, "citra_swap_screen": swap}
+                for value, (layout, swap) in _CITRA_LAYOUTS.items()
+            },
+            setting="screen_layout",
+        ),
+    ],
+    # melonDS DS, a DS core the picker lists by its .info (issue 1574). It
+    # steps through a list of up to eight layouts with a button of its own;
+    # a layout of ours is a list of one, its first. Its "largescreen" layouts
+    # are one screen large and the other small beside it. Keys, values and
+    # defaults read from the buildbot's melondsds_libretro.so of 2026-12-30,
+    # which declares them when a game loads. The core's own default list
+    # starts on top and bottom, so that value writes only the first layout.
+    "melondsds": [
+        CoreOption(
+            "melonds_screen_layout1",
+            "core_options.ds_layout",
+            ["top-bottom", "left-right", "top", "bottom", "largescreen-top", "largescreen-bottom"],
+            "top-bottom",
+            value_label_keys=_layout_labels(
+                "top-bottom", "left-right", "top", "bottom", "largescreen-top", "largescreen-bottom"),
+            writes={
+                value: {"melonds_number_of_screen_layouts": "1", "melonds_screen_layout1": value}
+                for value in ("left-right", "top", "bottom", "largescreen-top", "largescreen-bottom")
+            },
+            setting="screen_layout",
+        ),
+    ],
     # The Wii Remote's pointer (issue 1513): the right stick, absolute (the
     # core's default), or the mouse. dolphin takes one or the other, never
     # both. Key and values read from the buildbot's dolphin_libretro.so
@@ -544,6 +596,11 @@ POINTER_DEFAULTS = {
     "desmume": {"NDS": {"desmume_pointer_type": ("touch", "mouse")}},
     "melonds": {"NDS": {"melonds_touch_mode": ("Touch", "Mouse")}},
     "azahar": {"N3DS": {"citra_enable_mouse_touchscreen": ("enabled", "enabled")}},
+    # Citra too (issue 1574): its mouse touch, on by default, is spelled
+    # without "enable". melonDS DS is left alone: its default "auto" already
+    # touches under the pointer and still follows the stick, which "touch"
+    # would take from a player on a pad (issue 1574 review).
+    "citra": {"N3DS": {"citra_mouse_touchscreen": ("enabled", "enabled")}},
 }
 
 
@@ -559,6 +616,9 @@ OPTIONS_FOLDERS = {
     "desmume": "DeSmuME",
     "melonds": "melonDS",
     "azahar": "Azahar",
+    # Issue 1574: melonDS DS shares melonDS's prefix, and Citra Azahar's keys.
+    "melondsds": "melonDS DS",
+    "citra": "Citra",
     # Every Wii and GameCube launch writes an options file (issue 1513), so
     # dolphin's own must always be found. The cores of the Graphics settings
     # (issue 1530) too, by the library name each reports

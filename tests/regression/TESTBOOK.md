@@ -34961,21 +34961,30 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 - **Area:** In-game bar
 - **Mode:** MANUAL
 - **Preconditions:** The packages' own RetroArch (`1.22.2-openemux.3` or later), a Nintendo DS
-  game on DeSmuME and a Nintendo 3DS game on Azahar, no layout chosen for either.
+  game on DeSmuME and a Nintendo 3DS game on Azahar, no layout chosen for either; Citra
+  (`citra_libretro.so`) and melonDS DS (`melondsds_libretro.so`) installed too, cores the
+  picker also lists.
 - **Steps:**
   1. Launch the DS game and look at the control bar.
   2. Click "Screen layout" six times, looking at the game after each click.
   3. Hide the bar, show it again, and click "Screen layout" once more.
-  4. Repeat steps 1 and 2 with the 3DS game, and with a Game Boy Advance game.
+  4. Repeat steps 1 and 2 with the 3DS game on Azahar.
+  5. In the 3DS game's details, set its core to Citra, and repeat steps 1 and 2.
+  6. In the DS game's details, set its core to melonDS DS, and repeat steps 1 and 2.
+  7. Repeat steps 1 and 2 with a Game Boy Advance game.
 - **Expected:** Step 1: the bar has a "Screen layout" button (two stacked screens) between
   "Fullscreen" and "Hide controls". Step 2: without a restart, the game goes through "Side by
   side", "Top screen only", "Bottom screen only", "Top screen large", "Bottom screen large" and back
   to "Top and bottom"; the bar stays on the same state (fast forward, mute) through each change.
-  Step 3: the next layout. Step 4: the 3DS behaves the same; the Game Boy Advance bar has no
-  "Screen layout" button.
+  Step 3: the next layout. Steps 4 and 5: the 3DS behaves the same on Azahar and on Citra (the
+  Citra bar had no button in 1.32.0). Step 6: the same on melonDS DS, whose "Top screen large"
+  is its "Large Screen" layout. Step 7: the Game Boy Advance bar has no "Screen layout" button.
+  The candidate cores (DeSmuME, melonDS, Azahar), Citra and melonDS DS have the button; the
+  buildbot's other DS and 3DS cores are issue 1587.
 - **Check:** human only; the game's log has `[Core Options] Screen layout N of 6.` per click.
-  Suite files `tests/test_overlay_bar.py` (`ScreenLayoutBarTests`) and
-  `tests/test_retroarch_launcher.py` (`test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only`).
+  Suite files `tests/test_overlay_bar.py` (`ScreenLayoutBarTests`),
+  `tests/test_retroarch_launcher.py` (`test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only`)
+  and `tests/test_core_options.py` (`EveryDualScreenCoreHasALayoutTests`).
 - **Restore:** "Screen layout" back to "Top and bottom" in the game's "Graphics".
 
 ### RT-3090 — "Next screen layout" is a control, on F7 by default, and can be rebound
@@ -34998,15 +35007,17 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 ### RT-3091 — The layout a game ends on is that game's, and shows in its Graphics
 - **Area:** In-game bar
 - **Mode:** MANUAL
-- **Preconditions:** As RT-3089, two DS games A and B.
+- **Preconditions:** As RT-3089, two DS games A and B on DeSmuME, and the 3DS game on Citra.
 - **Steps:**
   1. Launch A, switch to "Side by side" with the bar or F7, quit.
   2. Open A's details → "Graphics", then launch A again.
   3. Launch B.
   4. In A's "Graphics", reset "Screen layout"; launch A.
+  5. Repeat steps 1 and 2 with the 3DS game.
 - **Expected:** Step 2: "Screen layout" shows "Side by side" as A's own value, and A starts side by
   side. Step 3: B starts on the console's layout ("Top and bottom"). Step 4: A is back on the
-  console's layout. Ending on the console's layout keeps nothing for the game.
+  console's layout. Ending on the console's layout keeps nothing for the game. Step 5: the same on
+  Citra.
 - **Check:** human only; suite files `tests/test_core_options.py` (`KeepingTheScreenLayoutTests`),
   `tests/test_runtime_manager.py` (`test_the_screen_layout_the_game_ended_on_is_kept_first`),
   `tests/test_retroarch_user_layer.py`
@@ -35015,10 +35026,12 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 ### RT-3092 — Big Picture's pause menu changes the layout live
 - **Area:** Big Picture
 - **Mode:** MANUAL
-- **Preconditions:** As RT-3089, in Big Picture, with a pad.
+- **Preconditions:** As RT-3089 (DS game on DeSmuME, 3DS game on Azahar), in Big Picture, with a
+  pad.
 - **Steps:**
   1. Launch the DS game, open the pause menu → "Graphics", press A on "Screen layout" until it
      shows "Top screen large", and resume.
+  2. The same with the 3DS game.
 - **Expected:** Each press changes the game's layout at once, without a restart; on resume the game
   is in "Top screen large" (the bottom screen small beside it), and the game keeps it next time.
 - **Check:** human only; suite file `tests/test_bigpicture_pause.py`.
@@ -35026,11 +35039,13 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 ### RT-3093 — The mouse touches under the pointer in every layout
 - **Area:** In-game bar
 - **Mode:** MANUAL
-- **Preconditions:** As RT-3089, a DS game with buttons on the bottom screen.
+- **Preconditions:** As RT-3089, a DS game on DeSmuME with buttons on the bottom screen, and the
+  3DS game on Azahar and on Citra.
 - **Steps:**
   1. In each layout that shows the bottom screen ("Top and bottom", "Side by side", "Bottom screen
      only", "Top screen large", "Bottom screen large"), click a button drawn on the bottom screen,
      with the bar shown and hidden.
+  2. The same with the 3DS game, on each of its two cores.
 - **Expected:** Every click touches the button under the pointer. In "Top screen large" the touch
   screen is the small one.
 - **Check:** human only.
