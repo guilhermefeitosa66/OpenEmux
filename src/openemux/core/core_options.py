@@ -596,10 +596,10 @@ POINTER_DEFAULTS = {
     "desmume": {"NDS": {"desmume_pointer_type": ("touch", "mouse")}},
     "melonds": {"NDS": {"melonds_touch_mode": ("Touch", "Mouse")}},
     "azahar": {"N3DS": {"citra_enable_mouse_touchscreen": ("enabled", "enabled")}},
-    # The same for the DS and 3DS cores the console's picker also lists
-    # (issue 1574): melonDS DS's "auto" is put on touch, and Citra's mouse
-    # touch, on by default, is spelled without "enable".
-    "melondsds": {"NDS": {"melonds_touch_mode": ("touch", "auto")}},
+    # Citra too (issue 1574): its mouse touch, on by default, is spelled
+    # without "enable". melonDS DS is left alone: its default "auto" already
+    # touches under the pointer and still follows the stick, which "touch"
+    # would take from a player on a pad (issue 1574 review).
     "citra": {"N3DS": {"citra_mouse_touchscreen": ("enabled", "enabled")}},
 }
 

@@ -495,7 +495,6 @@ class EveryDualScreenCoreHasALayoutTests(unittest.TestCase):
             writes = core_options.layout_writes(option, name)
             self.assertTrue(set(writes) <= core_options.option_keys(option))
             self.assertEqual(core_options.collapse(option, writes), value)
-        self.assertTrue(core_options.has_launch_defaults(core, console))
         self.assertIsNotNone(core_options.options_folder(core))
 
     def test_every_candidate_core_has_the_six_layouts(self):
@@ -505,6 +504,7 @@ class EveryDualScreenCoreHasALayoutTests(unittest.TestCase):
             for core in cores:
                 with self.subTest(console=console, core=core):
                     self._check(core, console)
+                    self.assertTrue(core_options.has_launch_defaults(core, console))
 
     def test_citra_and_melonds_ds_have_them_too(self):
         for console, cores in LISTED_BY_INFO.items():
@@ -547,8 +547,9 @@ class EveryDualScreenCoreHasALayoutTests(unittest.TestCase):
         self.assertIsNone(core_options.collapse(option, {
             "melonds_number_of_screen_layouts": "2", "melonds_screen_layout1": "largescreen-top"}))
         self.assertEqual(core_options.options_folder(core), "melonDS DS")
-        self.assertEqual(core_options.launch_defaults(core, "NDS", {}), {"melonds_touch_mode": "touch"})
-        self.assertEqual(core_options.launch_defaults(core, "NDS", {"melonds_touch_mode": "joystick"}), {})
+        # Its "auto" touch already follows the pointer and the stick: kept.
+        self.assertEqual(core_options.launch_defaults(core, "NDS", {}), {})
+        self.assertFalse(core_options.has_launch_defaults(core, "NDS"))
         # Not melonDS's options, whose keys share the prefix.
         self.assertEqual(core_options.screen_layout_option(MELONDS, "NDS").key, "melonds_screen_layout")
 
