@@ -8,6 +8,12 @@ devboxes and any player who opens the app often were soon rate limited (HTTP
 ``online_checks.json`` beside the config, and the start-up asks again only
 when :data:`CHECK_INTERVAL_SECONDS` have passed.
 
+The new-version check is the exception (issue 1585): a release published
+today must show on the next start, so the checks in :data:`EVERY_START` are
+due at every start. They are still recorded, and a server's ``Retry-After``
+still holds them; the update checker keeps the request cheap with an
+``If-None-Match`` instead.
+
 The rules:
 
 * a missing, unreadable or malformed record counts as "never checked": the
@@ -48,6 +54,10 @@ RETRY_AFTER_STATUSES = (403, 429, 503)
 APP_UPDATE = "app_update"
 OPTIONAL_CORES = "optional_cores"
 CORE_INDEX = "core_index"
+
+#: The checks the week does not apply to: asked at every start, unless a
+#: server's ``Retry-After`` holds them (issue 1585).
+EVERY_START = frozenset({APP_UPDATE})
 
 SCHEMA_VERSION = 1
 
@@ -164,6 +174,8 @@ class CheckSchedule:
         if self.blocked_until(name) is not None:
             logger.debug("online check %s: waiting for the server's Retry-After", name)
             return False
+        if name in EVERY_START:
+            return True
         last = self.last_run(name)
         now = self.clock()
         if last is None or last > now:
@@ -252,6 +264,7 @@ __all__ = [
     "CHECK_INTERVAL_SECONDS",
     "CORE_INDEX",
     "CheckSchedule",
+    "EVERY_START",
     "MAX_RETRY_AFTER_SECONDS",
     "OPTIONAL_CORES",
     "RateLimited",

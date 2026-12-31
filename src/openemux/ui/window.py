@@ -1152,12 +1152,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             dialog.set_core_job_running(running)
 
     def _start_update_check(self):
-        """Ask GitHub for a newer release, at most once a week (issue 1423).
+        """Ask GitHub for a newer release, at every start (issue 1585).
 
-        In between, the banner shows what the last check found, if that is
-        still newer than this version. Never waits: the request runs on its
-        own thread. A failed check (offline, rate limited) keeps showing what
-        the last good one found (issue 1442).
+        Only a ``Retry-After`` GitHub sent holds it (issue 1423); meanwhile the
+        banner shows what the last check found, if that is still newer than
+        this version. Never waits: the request runs on its own thread. A
+        failed check (offline, rate limited) keeps showing what the last good
+        one found (issue 1442).
         """
         settings = self.config_manager.get_update_settings()
         self._update_download_url = settings["download_url"]
