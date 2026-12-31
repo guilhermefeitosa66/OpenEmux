@@ -274,7 +274,11 @@ class TheOtherCoreTests(_GraphicsCase):
 
 @needs_display
 class TheTestTests(_GraphicsCase):
-    def recommendation(self, value="3", current="1", from_state=False, reason=graphics_bench.REASON_SCREEN):
+    # The default is read inside: graphics_bench is only imported with a
+    # display, and a default argument is evaluated when the class is built.
+    def recommendation(self, value="3", current="1", from_state=False, reason=None):
+        if reason is None:
+            reason = graphics_bench.REASON_SCREEN
         return graphics_bench.Recommendation(SCALE, value, current, reason, {}, {"1": 300.0}, from_state)
 
     def test_the_test_runs_from_the_dialog_and_offers_its_answer(self):
