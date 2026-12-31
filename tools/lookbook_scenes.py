@@ -42,7 +42,7 @@ def scene(slug, **kwargs):
 
 # -- desktop: structure -----------------------------------------------------
 
-@scene("desktop/window-overview", themes=("dark", "light", "nord", "gruvbox-light"), settle=2.0)
+@scene("desktop/window-overview", themes=("dark", "light", "openemux", "nord", "gruvbox-light"), settle=2.0)
 def window_overview(ctx):
     ctx.show("SFC", view_mode="cartridge")
 

@@ -22,18 +22,46 @@ from openemux.core.theme import (
 )
 
 
+#: The issue's values for the project's own theme (issue 1597), exactly.
+OPENEMUX_VALUES = {
+    "window_bg": "#08060f", "sidebar_bg": "#0e0a1c", "headerbar_bg": "#0e0a1c",
+    "library_bg": "#08060f", "row_alt_bg": "#0e0a1c", "card_bg": "#151029",
+    "popover_bg": "#151029", "details_bg": "#08060f", "console_list_bg": "#0e0a1c",
+    "text_primary": "#f4f1ff", "text_secondary": "#a9a2c4",
+    "sidebar_text_primary": "#f4f1ff", "sidebar_text_secondary": "#a9a2c4",
+    "accent": "#ffd21e", "selection_bg": "#2a2148", "accent_button_bg": "#7340d6",
+    "accent_button_fg": "#ffffff", "border_color": "#2a2148", "corner_radius": 18,
+    "shadow_color": "#000000", "shadow_strength": 0.35, "icon_color": "#8b5cf6",
+}
+
+
+def pictured():
+    """Every ready-made theme with a background picture: all but OpenEmux."""
+    return [theme for theme in ready_themes.all_themes() if theme.id != "openemux"]
+
+
 class ReadyThemeTests(unittest.TestCase):
     def test_the_ids_in_their_order(self):
-        # The first five are shared with Android; the rest are the desktop's alone.
-        self.assertEqual(READY_MADE, ("pastel", "dracula", "kitty", "neon", "tokyo-night",
+        # The same ids on Android; OpenEmux, the project's own, first.
+        self.assertEqual(READY_MADE, ("openemux", "pastel", "dracula", "kitty", "neon", "tokyo-night",
                                       "rose-pine", "rose-pine-dawn", "nord", "nord-light",
                                       "gruvbox", "gruvbox-light",
                                       "solarized", "solarized-light",
                                       "everforest", "everforest-light"))
         self.assertEqual([theme.id for theme in ready_themes.all_themes()], list(READY_MADE))
 
+    def test_openemux_is_the_issues_values_with_no_picture(self):
+        theme = ready_themes.get("openemux")
+        self.assertEqual((theme.name, theme.base), ("OpenEmux", "dark"))
+        self.assertEqual(theme.values, OPENEMUX_VALUES)
+        self.assertIsNone(theme.image_path("library"))
+        self.assertFalse((theme.folder / "images").exists())
+
+    def test_openemux_passes_the_contrast_check(self):
+        self.assertEqual(contrast_problems(ready_themes.get("openemux")), [])
+
     def test_each_has_its_picture_and_a_valid_base(self):
-        for theme in ready_themes.all_themes():
+        for theme in pictured():
             self.assertIn(theme.base, ("light", "dark"))
             self.assertEqual(theme.folder, ready_themes.ASSETS_DIR / theme.id)
             # The value as Android writes it, with the desktop's PNG.
@@ -62,6 +90,7 @@ class ReadyThemeTests(unittest.TestCase):
     def test_the_names_shared_with_android(self):
         names = {theme.id: (theme.name, theme.base) for theme in ready_themes.all_themes()}
         self.assertEqual(names, {
+            "openemux": ("OpenEmux", "dark"),
             "pastel": ("Pastel", "light"), "dracula": ("Dracula", "dark"),
             "kitty": ("Kitty", "dark"), "neon": ("Neon", "dark"),
             "tokyo-night": ("Tokyo Night", "dark"), "rose-pine": ("Rosé Pine", "dark"),
@@ -99,7 +128,7 @@ class ReadyThemeTests(unittest.TestCase):
 
     def test_contrast_passes_with_the_picture_at_its_default_dim(self):
         with TemporaryDirectory() as cache:
-            for theme in ready_themes.all_themes():
+            for theme in pictured():
                 # A fraction in the theme, a percentage for the renderer.
                 dim = int(round(theme.effective("library_image_dim") * 100))
                 blur = theme.effective("library_image_blur")
@@ -115,7 +144,7 @@ class ReadyThemeTests(unittest.TestCase):
 
     def test_contrast_passes_with_the_drawing_at_every_window_shape(self):
         with TemporaryDirectory() as cache:
-            for theme in ready_themes.all_themes():
+            for theme in pictured():
                 dim = int(round(theme.effective("library_image_dim") * 100))
                 blur = theme.effective("library_image_blur")
                 for size in self.SHAPES:
@@ -129,7 +158,7 @@ class ReadyThemeTests(unittest.TestCase):
                                      (theme.id, size))
 
     def test_each_drawing_adapts_to_the_window_shape(self):
-        for theme in ready_themes.all_themes():
+        for theme in pictured():
             text = (theme.folder / "library.svg").read_text(encoding="utf-8")
             root = re.search(r"<svg\b[^>]*>", text).group(0)
             # A size to write over, and no viewBox fixing one shape.
@@ -144,7 +173,7 @@ class ReadyThemeTests(unittest.TestCase):
     def test_the_scene_reaches_both_sides_of_an_ultrawide_window(self):
         width, height = 1280, 360
         with TemporaryDirectory() as tmp:
-            for theme in ready_themes.all_themes():
+            for theme in pictured():
                 drawing = theme.folder / "library.svg"
                 text = drawing.read_text(encoding="utf-8")
                 # The same picture with only its sky: what is not the scene.
@@ -170,7 +199,7 @@ class ReadyThemeTests(unittest.TestCase):
                 self.assertTrue(drawn(range(width - width // 6, width, 4)), (theme.id, "right"))
 
     def test_the_fallback_is_the_drawing_at_its_design_size(self):
-        for theme in ready_themes.all_themes():
+        for theme in pictured():
             self.assertEqual(theme_images.image_size(theme.image_path("library")), (1600, 1000))
 
     def test_a_fresh_copy_every_time(self):

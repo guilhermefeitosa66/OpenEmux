@@ -264,8 +264,34 @@ class StoreImageTests(unittest.TestCase):
         (folder / "theme.yaml").write_text("version: 1\nname: Neon\nbase: dark\n")
         moved = self.store.move_reserved_ids()
         self.assertEqual(moved, {"neon": "neon-2"})
-        self.assertEqual(self.store.get("neon-2").name, "Neon")
+        # Named like the ready-made one: "(2)", so the two can be told apart.
+        self.assertEqual(self.store.get("neon-2").name, "Neon (2)")
         self.assertEqual(self.store.get("neon").name, "Neon")  # the ready-made one
+
+    def test_a_user_theme_called_openemux_is_moved_aside_too(self):
+        # Issue 1597 reserved the id: a theme someone had made under it is kept.
+        folder = self.store.root / "openemux"
+        folder.mkdir(parents=True)
+        (folder / "theme.yaml").write_text("version: 1\nname: My OpenEmux\nbase: light\n")
+        self.assertEqual(self.store.move_reserved_ids(), {"openemux": "openemux-2"})
+        self.assertEqual(self.store.get("openemux-2").name, "My OpenEmux")  # its own name kept
+        self.assertEqual(self.store.get("openemux").name, "OpenEmux")  # the ready-made one
+
+    def test_a_moved_theme_named_like_the_ready_made_one_gets_a_number(self):
+        folder = self.store.root / "openemux"
+        folder.mkdir(parents=True)
+        (folder / "theme.yaml").write_text("version: 1\nname: openemux\nbase: dark\n")
+        self.store.move_reserved_ids()
+        self.assertEqual(self.store.get("openemux-2").name, "openemux (2)")
+
+    def test_a_moved_theme_that_cannot_be_renamed_keeps_its_name(self):
+        folder = self.store.root / "openemux"
+        folder.mkdir(parents=True)
+        (folder / "theme.yaml").write_text("version: 1\nname: OpenEmux\nbase: dark\n")
+        with mock.patch.object(self.store, "save", side_effect=OSError("read-only")), \
+             self.assertLogs("openemux.core.custom_themes", level="WARNING"):
+            self.assertEqual(self.store.move_reserved_ids(), {"openemux": "openemux-2"})
+        self.assertEqual(self.store.get("openemux-2").name, "OpenEmux")
 
     def test_a_reserved_folder_that_cannot_move_is_left_and_logged(self):
         (self.store.root / "kitty").mkdir(parents=True)

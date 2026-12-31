@@ -5,9 +5,13 @@ from unittest import mock
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import yaml
+
 from openemux.core.config import ConfigManager
 from openemux.core.theme import (
     DEFAULT_THEME,
+    NEW_INSTALL_THEMES,
+    THEME_OPENEMUX,
     THEME_DARK,
     THEME_LIGHT,
     THEME_SYSTEM,
@@ -149,6 +153,10 @@ class DeleteThemeConfigTests(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.manager = ConfigManager(config_file=Path(tmp.name) / "config.yaml")
+        # System mode with plain slots, as an existing config has them (a new
+        # install starts on OpenEmux, issue 1597).
+        self.manager.set_theme(THEME_SYSTEM)
+        self.manager.set_theme_slot(THEME_DARK, THEME_DARK)
         self.day = self.manager.themes.create("Day", THEME_LIGHT, {}).id
         self.night = self.manager.themes.create("Night", THEME_DARK, {}).id
 
@@ -196,9 +204,44 @@ class ThemeConfigTests(unittest.TestCase):
     def _manager(self, tmp_dir):
         return ConfigManager(config_file=Path(tmp_dir) / "config.yaml")
 
-    def test_defaults_to_system(self):
+    def test_a_new_install_starts_on_openemux(self):
+        # Issue 1597: the project's own theme, in the dark slot too.
         with TemporaryDirectory() as tmp_dir:
-            self.assertEqual(self._manager(tmp_dir).get_ui_settings()["theme"], THEME_SYSTEM)
+            cfg_path = Path(tmp_dir) / "config.yaml"
+            ui = ConfigManager(config_file=cfg_path).get_ui_settings()
+            self.assertEqual((ui["theme"], ui["theme_light"], ui["theme_dark"]),
+                             (THEME_OPENEMUX, THEME_LIGHT, THEME_OPENEMUX))
+            # Written down at once, so the next start reads it back.
+            stored = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))["ui"]
+            self.assertEqual({key: stored[key] for key in NEW_INSTALL_THEMES}, NEW_INSTALL_THEMES)
+
+    def test_the_toggle_goes_from_openemux_to_light_and_back(self):
+        with TemporaryDirectory() as tmp_dir:
+            ui = self._manager(tmp_dir).get_ui_settings()
+            light, dark = ui["theme_light"], ui["theme_dark"]
+            self.assertEqual(toggled_theme(True, light, dark), THEME_LIGHT)
+            self.assertEqual(toggled_theme(False, light, dark), THEME_OPENEMUX)
+
+    def test_an_existing_config_keeps_what_it_holds(self):
+        # Nobody's look changes on an update: a stored System stays System.
+        with TemporaryDirectory() as tmp_dir:
+            cfg_path = Path(tmp_dir) / "config.yaml"
+            cfg_path.write_text(yaml.safe_dump({"ui": {
+                "theme": THEME_SYSTEM, "theme_light": THEME_LIGHT, "theme_dark": THEME_DARK,
+            }}), encoding="utf-8")
+            ui = ConfigManager(config_file=cfg_path).get_ui_settings()
+            self.assertEqual((ui["theme"], ui["theme_light"], ui["theme_dark"]),
+                             (THEME_SYSTEM, THEME_LIGHT, THEME_DARK))
+
+    def test_an_existing_config_lacking_the_keys_reads_as_system(self):
+        # A key missing from a config means what it meant when it was written.
+        with TemporaryDirectory() as tmp_dir:
+            cfg_path = Path(tmp_dir) / "config.yaml"
+            cfg_path.write_text(yaml.safe_dump({"locale": "en"}), encoding="utf-8")
+            ui = ConfigManager(config_file=cfg_path).get_ui_settings()
+            self.assertEqual((ui["theme"], ui["theme_light"], ui["theme_dark"]),
+                             (DEFAULT_THEME, THEME_LIGHT, THEME_DARK))
+            self.assertEqual(DEFAULT_THEME, THEME_SYSTEM)
 
     def test_round_trips(self):
         with TemporaryDirectory() as tmp_dir:
@@ -215,6 +258,7 @@ class ThemeConfigTests(unittest.TestCase):
             cfg_path = Path(tmp_dir) / "config.yaml"
             manager = ConfigManager(config_file=cfg_path)
             manager.config["ui"]["theme"] = "Mid night!"
+            # Junk is what a missing value is (System), not the new install's.
             self.assertEqual(manager.get_ui_settings()["theme"], THEME_SYSTEM)
 
     def test_setting_an_unknown_value_stores_the_default(self):
