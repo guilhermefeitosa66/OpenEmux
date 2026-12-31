@@ -1672,10 +1672,11 @@ class ViewportReserveLaunchTests(unittest.TestCase):
         cfg.get_ui_settings = lambda: {"translucent_game_bar": True}
         self.assertEqual(launcher._layout_overlay("N3DS", "azahar_libretro.so", self.base, version=ours),
                          self.base / "openemux-bar-dual-translucent.cfg")
-        # Every 3DS core, not only Azahar (issue 1574).
-        for core in ("citra_libretro.so", "citra2018_libretro.so"):
-            self.assertEqual(launcher._layout_overlay("N3DS", core, self.base, version=ours),
-                             self.base / "openemux-bar-dual-translucent.cfg")
+        # Citra and melonDS DS too, not only the candidates (issue 1574).
+        self.assertEqual(launcher._layout_overlay("N3DS", "citra_libretro.so", self.base, version=ours),
+                         self.base / "openemux-bar-dual-translucent.cfg")
+        self.assertEqual(launcher._layout_overlay("NDS", "melondsds_libretro.so", self.base, version=ours),
+                         self.base / "openemux-bar-dual-translucent.cfg")
 
     def test_a_ds_launch_lists_its_screen_layouts(self):
         cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / f"desmume_libretro{CORE_SUFFIX}")

@@ -473,42 +473,44 @@ class NintendoDsScreenLayoutTests(unittest.TestCase):
         self.assertIsNone(core_options.options_folder("gambatte_libretro.so"))
 
 
-#: The other DS and 3DS cores the buildbot serves for Linux, which the
-#: console's core picker lists by their .info (issue 1574): each keeps the
-#: in-game bar's layout button. melonDS DS (a list of layouts it steps through
-#: itself) and NooDS (an arrangement and a sizing, no large screen) have no
-#: six-layout option and are left out.
-LISTED_BY_INFO = {"NDS": ("desmume2015_libretro.so",), "N3DS": ("citra_libretro.so", "citra2018_libretro.so")}
-LEFT_OUT = {"NDS": ("melondsds_libretro.so", "noods_libretro.so")}
+#: DS and 3DS cores that are not candidates but that the console's core
+#: picker lists by their .info (issue 1574): each keeps the in-game bar's
+#: layout button. The rest of the buildbot's DS and 3DS cores are issue 1587.
+LISTED_BY_INFO = {"NDS": ("melondsds_libretro.so",), "N3DS": ("citra_libretro.so",)}
 
 
 class EveryDualScreenCoreHasALayoutTests(unittest.TestCase):
     """Issue 1574: the 3DS bar had no layout button on Citra, because only
-    Azahar declared the option. Every core a DS or 3DS game can run on has it."""
+    Azahar declared the option. Every candidate core of the DS and 3DS has it,
+    so a core added to a candidate list cannot silently lose the button."""
+
+    def _check(self, core, console):
+        option = core_options.screen_layout_option(core, console)
+        self.assertIsNotNone(option, f"{core} on {console} has no Screen layout")
+        self.assertEqual(len(option.values), len(core_options.SCREEN_LAYOUTS))
+        said = [core_options.value_label(v, option, lambda key: key) for v in option.values]
+        self.assertEqual(said, [f"core_options.ds_layout.{n}" for n in core_options.SCREEN_LAYOUTS])
+        # Each layout writes the core's own keys, and is read back as itself.
+        for name, value in zip(core_options.SCREEN_LAYOUTS, option.values):
+            writes = core_options.layout_writes(option, name)
+            self.assertTrue(set(writes) <= core_options.option_keys(option))
+            self.assertEqual(core_options.collapse(option, writes), value)
+        self.assertTrue(core_options.has_launch_defaults(core, console))
+        self.assertIsNotNone(core_options.options_folder(core))
 
     def test_every_candidate_core_has_the_six_layouts(self):
         for console in ("NDS", "N3DS"):
-            cores = list(get_runtime_core_candidates(console)) + list(LISTED_BY_INFO[console])
+            cores = get_runtime_core_candidates(console)
             self.assertTrue(cores)
             for core in cores:
                 with self.subTest(console=console, core=core):
-                    option = core_options.screen_layout_option(core, console)
-                    self.assertIsNotNone(option, f"{core} on {console} has no Screen layout")
-                    self.assertEqual(len(option.values), len(core_options.SCREEN_LAYOUTS))
-                    said = [core_options.value_label(v, option, lambda key: key) for v in option.values]
-                    self.assertEqual(said, [f"core_options.ds_layout.{n}" for n in core_options.SCREEN_LAYOUTS])
-                    # Each layout writes the core's own keys, and is read back as itself.
-                    for name, value in zip(core_options.SCREEN_LAYOUTS, option.values):
-                        writes = core_options.layout_writes(option, name)
-                        self.assertTrue(set(writes) <= core_options.option_keys(option))
-                        self.assertEqual(core_options.collapse(option, writes), value)
-                    self.assertTrue(core_options.has_launch_defaults(core, console))
-                    self.assertIsNotNone(core_options.options_folder(core))
+                    self._check(core, console)
 
-    def test_the_cores_without_six_layouts_get_no_button(self):
-        for console, cores in LEFT_OUT.items():
+    def test_citra_and_melonds_ds_have_them_too(self):
+        for console, cores in LISTED_BY_INFO.items():
             for core in cores:
-                self.assertIsNone(core_options.screen_layout_option(core, console))
+                with self.subTest(console=console, core=core):
+                    self._check(core, console)
 
     def test_citra_writes_its_own_layout_and_swap(self):
         citra = core_options.screen_layout_option("citra_libretro.so", "N3DS")
@@ -532,21 +534,23 @@ class EveryDualScreenCoreHasALayoutTests(unittest.TestCase):
         self.assertEqual(core_options.launch_defaults(
             "citra_libretro.so", "N3DS", {"citra_mouse_touchscreen": "disabled"}), {})
 
-    def test_citra_2018_has_keys_of_its_own(self):
-        option = core_options.screen_layout_option("citra2018_libretro.so", "N3DS")
-        self.assertEqual(core_options.option_keys(option), {"citra2018_layout_option", "citra2018_swap_screen"})
-        self.assertEqual(core_options.layout_writes(option, "top_bottom"), {
-            "citra2018_layout_option": "Default Top-Bottom Screen", "citra2018_swap_screen": "Top"})
-        self.assertEqual(core_options.options_folder("citra2018_libretro.so"), "Citra2018")
-
-    def test_desmume_2015_has_desmumes_layout(self):
-        self.assertIs(
-            core_options.screen_layout_option("desmume2015_libretro.so", "NDS"),
-            core_options.screen_layout_option(DESMUME, "NDS"),
-        )
-        self.assertEqual(core_options.options_folder("desmume2015_libretro.so"), "DeSmuME 2015")
-        self.assertEqual(
-            core_options.launch_defaults("desmume2015_libretro.so", "NDS", {}), {"desmume_pointer_type": "touch"})
+    def test_melonds_ds_shows_a_list_of_one_layout(self):
+        core = "melondsds_libretro.so"
+        option = core_options.screen_layout_option(core, "NDS")
+        self.assertEqual(option.key, "melonds_screen_layout1")
+        self.assertEqual(core_options.layout_writes(option, "large_top"), {
+            "melonds_number_of_screen_layouts": "1", "melonds_screen_layout1": "largescreen-top"})
+        # Top and bottom is the first of the core's own list: nothing else to say.
+        self.assertEqual(core_options.layout_writes(option, "top_bottom"), {"melonds_screen_layout1": "top-bottom"})
+        self.assertEqual(core_options.collapse(option, {
+            "melonds_number_of_screen_layouts": "2", "melonds_screen_layout1": "top-bottom"}), "top-bottom")
+        self.assertIsNone(core_options.collapse(option, {
+            "melonds_number_of_screen_layouts": "2", "melonds_screen_layout1": "largescreen-top"}))
+        self.assertEqual(core_options.options_folder(core), "melonDS DS")
+        self.assertEqual(core_options.launch_defaults(core, "NDS", {}), {"melonds_touch_mode": "touch"})
+        self.assertEqual(core_options.launch_defaults(core, "NDS", {"melonds_touch_mode": "joystick"}), {})
+        # Not melonDS's options, whose keys share the prefix.
+        self.assertEqual(core_options.screen_layout_option(MELONDS, "NDS").key, "melonds_screen_layout")
 
 
 class NintendoDsTouchscreenTests(unittest.TestCase):

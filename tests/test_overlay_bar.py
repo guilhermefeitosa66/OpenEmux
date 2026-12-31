@@ -806,7 +806,7 @@ class ScreenLayoutBarTests(unittest.TestCase):
 
     def test_no_list_for_a_core_without_a_layout(self):
         self.assertEqual(overlay_bar.screen_layouts_override("mgba_libretro.so", "GBA"), {})
-        self.assertEqual(overlay_bar.screen_layouts_override("melondsds_libretro.so", "NDS"), {})
+        self.assertEqual(overlay_bar.screen_layouts_override("noods_libretro.so", "NDS"), {})
 
     def test_a_bezel_goes_under_the_dual_bar_too(self):
         image = Path(self._tmp.name) / "frame.png"

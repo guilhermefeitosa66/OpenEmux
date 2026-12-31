@@ -34960,22 +34960,25 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 - **Mode:** MANUAL
 - **Preconditions:** The packages' own RetroArch (`1.22.2-openemux.3` or later), a Nintendo DS
   game on DeSmuME and a Nintendo 3DS game on Azahar, no layout chosen for either; Citra
-  (`citra_libretro.so`) installed too, the 3DS core the picker also lists.
+  (`citra_libretro.so`) and melonDS DS (`melondsds_libretro.so`) installed too, cores the
+  picker also lists.
 - **Steps:**
   1. Launch the DS game and look at the control bar.
   2. Click "Screen layout" six times, looking at the game after each click.
   3. Hide the bar, show it again, and click "Screen layout" once more.
   4. Repeat steps 1 and 2 with the 3DS game on Azahar.
   5. In the 3DS game's details, set its core to Citra, and repeat steps 1 and 2.
-  6. Repeat steps 1 and 2 with a Game Boy Advance game.
+  6. In the DS game's details, set its core to melonDS DS, and repeat steps 1 and 2.
+  7. Repeat steps 1 and 2 with a Game Boy Advance game.
 - **Expected:** Step 1: the bar has a "Screen layout" button (two stacked screens) between
   "Fullscreen" and "Hide controls". Step 2: without a restart, the game goes through "Side by
   side", "Top screen only", "Bottom screen only", "Top screen large", "Bottom screen large" and back
   to "Top and bottom"; the bar stays on the same state (fast forward, mute) through each change.
   Step 3: the next layout. Steps 4 and 5: the 3DS behaves the same on Azahar and on Citra (the
-  Citra bar had no button in 1.32.0). Step 6: the Game Boy Advance bar has no "Screen layout"
-  button. Every DS and 3DS core of the picker has the button (DeSmuME, DeSmuME 2015, melonDS,
-  Azahar, Citra, Citra 2018), except melonDS DS and NooDS, which have no such layouts.
+  Citra bar had no button in 1.32.0). Step 6: the same on melonDS DS, whose "Top screen large"
+  is its "Large Screen" layout. Step 7: the Game Boy Advance bar has no "Screen layout" button.
+  The candidate cores (DeSmuME, melonDS, Azahar), Citra and melonDS DS have the button; the
+  buildbot's other DS and 3DS cores are issue 1587.
 - **Check:** human only; the game's log has `[Core Options] Screen layout N of 6.` per click.
   Suite files `tests/test_overlay_bar.py` (`ScreenLayoutBarTests`),
   `tests/test_retroarch_launcher.py` (`test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only`)
