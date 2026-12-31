@@ -901,13 +901,8 @@ class EveryDsCoreScreenLayoutTests(unittest.TestCase):
                 if core_options.has_no_screen_layout(filename):
                     self.assertIsNone(option, "a core with a layout is listed as having none")
                     continue
-                self.assertIsNotNone(option, "neither a layout nor a NO_SCREEN_LAYOUT entry")
-                # The bar steps through the six by position.
-                self.assertEqual(len(option.values), len(core_options.SCREEN_LAYOUTS))
-                self.assertEqual(
-                    [option.value_label_keys[value] for value in option.values],
-                    [f"core_options.ds_layout.{name}" for name in core_options.SCREEN_LAYOUTS],
-                )
+                # The six, in the bar's order, each read back as itself.
+                EveryDualScreenCoreHasALayoutTests._check(self, filename, console)
 
     def test_every_core_without_a_layout_says_why(self):
         for core, reason in core_options.NO_SCREEN_LAYOUT.items():
@@ -936,6 +931,24 @@ class EveryDsCoreScreenLayoutTests(unittest.TestCase):
                 self.assertEqual(core_options.layout_writes(option, name), written)
                 self.assertEqual(core_options.collapse(option, written), name)
         self.assertEqual(core_options.option_keys(option), {"noods_screenArrangement", "noods_screenSizing"})
+
+    def test_citra_2018_writes_its_own_layout_and_swap(self):
+        option = core_options.screen_layout_option("citra2018_libretro.so", "N3DS")
+        self.assertEqual(option.key, "citra2018_layout_option")
+        self.assertEqual(core_options.layout_writes(option, "large_bottom"), {
+            "citra2018_layout_option": "Large Screen, Small Screen", "citra2018_swap_screen": "Bottom"})
+        self.assertEqual(core_options.options_folder("citra2018_libretro.so"), "Citra2018")
+        self.assertEqual(
+            core_options.launch_defaults("citra2018_libretro.so", "N3DS", {}),
+            {"citra2018_mouse_touchscreen": "enabled"},
+        )
+
+    def test_desmume_2015_has_desmumes_layout(self):
+        option = core_options.screen_layout_option("desmume2015_libretro.so", "NDS")
+        self.assertIs(option, core_options.screen_layout_option(DESMUME, "NDS"))
+        self.assertEqual(core_options.options_folder("desmume2015_libretro.so"), "DeSmuME 2015")
+        self.assertEqual(
+            core_options.launch_defaults("desmume2015_libretro.so", "NDS", {}), {"desmume_pointer_type": "touch"})
 
     def test_noods_own_layouts_collapse_to_none(self):
         option = core_options.screen_layout_option(self.NOODS, "NDS")
