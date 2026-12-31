@@ -196,6 +196,10 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Thu Dec 31 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.32.4-1
+- A ready-made OpenEmux theme, the default for new installs
+- The Table view scrolls sideways in a narrow window instead of hiding the header bar buttons
+
 * Thu Dec 31 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.32.2-1
 - The new-version check runs at every start again; core checks stay weekly
 - The DS/3DS screen layout button works with every DS and 3DS emulator that supports it

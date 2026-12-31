@@ -121,6 +121,15 @@
   </keywords>
 
   <releases>
+    <release version="1.32.4" date="2026-12-31">
+      <description>
+        <p>An official theme and a Table that fits any window.</p>
+        <ul>
+          <li>A ready-made OpenEmux theme with the website's colours, the default for new installs</li>
+          <li>The Table view scrolls sideways in a narrow window, and the header bar keeps every button</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.32.2" date="2026-12-31">
       <description>
         <p>A small fix release.</p>
