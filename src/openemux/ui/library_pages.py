@@ -21,7 +21,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk, Pango
+from gi.repository import Adw, GLib, GObject, Gtk, Pango
 
 from openemux.core.library_groups import group_roms_by_console
 from openemux.core.library_view import (
@@ -73,6 +73,61 @@ logger = logging.getLogger(__name__)
 #: one that slept builds every card again. Past this, the page shown longest
 #: ago sleeps -- what bounds a big library's memory (issue 900).
 HIDDEN_CARD_BUDGET = 1000
+
+
+def _follow_sideways(header_row, spacer, header, rows):
+    """Keep the Table header lined up with the rows sideways (issue 1596).
+
+    ``header`` and ``rows`` are the two scrollers' horizontal adjustments.
+    Both ways: the rows' scrollbar moves the header, and the header moving on
+    its own -- a wheel over it, the keyboard focus on a sort button out of
+    view -- moves the rows.
+
+    The two ranges are made the same: the rows' view is narrower than the
+    header's by the grid's margins, so a header only as wide as its columns
+    would stop short of the rows' end, its columns no longer over theirs.
+    While the rows overflow, the difference goes to ``spacer``, the room after
+    the header's last column, and not to the row's width: a wider row would
+    hand it to Title, which the rows have at its narrowest.
+    """
+    leading = [False]
+    base_width = spacer.get_size_request()[0]
+
+    def rows_moved(_adjustment):
+        leading[0] = True
+        header.set_value(rows.get_value())
+        leading[0] = False
+
+    def header_moved(_adjustment):
+        if leading[0]:
+            return
+        value = header.get_value()
+        # A header whose range has not caught up with the rows' yet is
+        # clamped at its end: that is not the user moving it, and must not
+        # pull the rows back. Its ``changed`` lines it up again.
+        if value < rows.get_value() and value >= header.get_upper() - header.get_page_size():
+            return
+        rows.set_value(value)
+
+    def rows_resized(_adjustment):
+        overflow = rows.get_upper() - rows.get_page_size()
+        width = base_width
+        if overflow > 0 and header.get_page_size() > 0:
+            needed = int(round(overflow + header.get_page_size()))
+            # The row's own minimum, without the room added last time.
+            added = spacer.get_size_request()[0] - base_width
+            bare = header_row.measure(Gtk.Orientation.HORIZONTAL, -1)[0] - added
+            width = base_width + max(0, needed - bare)
+        if spacer.get_size_request()[0] != width:
+            spacer.set_size_request(width, -1)
+        rows_moved(rows)
+
+    rows.connect("value-changed", rows_moved)
+    rows.connect("changed", rows_resized)
+    header.connect("value-changed", header_moved)
+    # The header's range settles a layout pass after the rows' -- or first
+    # gets a page size when a hidden header is shown: size and line it up then.
+    header.connect("changed", lambda _adjustment: rows_resized(rows))
 
 
 def _teardown(grid):
@@ -294,9 +349,25 @@ class LibraryPages:
         badges_spacer.set_size_request(TABLE_BADGES_WIDTH, -1)
         header.append(badges_spacer)
         header.set_visible(False)
+        # The header scrolls sideways with the rows (issue 1596). Outside a
+        # scroller, the sum of its columns was the page's minimum width: the
+        # content grew wider than the window, which clipped it -- the header
+        # bar's buttons first -- and the last columns could not be reached.
+        # No scrollbar of its own, and no width asked of the page: it follows
+        # the rows' scroller, which shows the one scrollbar.
+        header_scroll = Gtk.ScrolledWindow()
+        header_scroll.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
+        header_scroll.set_kinetic_scrolling(False)
+        header_scroll.set_child(header)
+        header.bind_property(
+            "visible", header_scroll, "visible", GObject.BindingFlags.SYNC_CREATE
+        )
 
         scroll = Gtk.ScrolledWindow()
         scroll.set_vexpand(True)
+        _follow_sideways(
+            header, badges_spacer, header_scroll.get_hadjustment(), scroll.get_hadjustment()
+        )
         # Empty-space clicks and the rubber band are handled by the grid's
         # band gesture, which attaches itself to this scroller on map so it
         # covers the whole page, not just the card rows. The band is drawn on
@@ -308,13 +379,14 @@ class LibraryPages:
         stack.set_vexpand(True)
         stack.set_child(scroll)
         stack.add_overlay(band_layer)
-        page.append(header)
+        page.append(header_scroll)
         page.append(stack)
 
         # Stashed for render(); the guard breaks the feedback loop between
         # the master checkbox and the selection it reflects.
         page.scroll = scroll
         page.header = header
+        page.header_scroll = header_scroll
         page.columns = columns
         page.art_cell = art_cell
         page.master_check = check

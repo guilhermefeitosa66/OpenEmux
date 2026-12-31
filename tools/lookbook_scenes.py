@@ -565,6 +565,23 @@ def table_dividers(ctx):
     ctx.cleanups.append(lambda: ctx.win.leave_selection_mode(clear=True))
 
 
+@scene("desktop/table-narrow", state="scrolled sideways", size=(1000, 720), themes=("dark",), settle=0.8)
+def table_narrow(ctx):
+    # Issue 1596: more columns than the window holds. The header bar keeps its
+    # buttons, and the Table scrolls sideways, header and rows together: the
+    # picture is taken at the last column.
+    from openemux.core.game_metadata import TABLE_FIELDS
+
+    config = ctx.win.config_manager
+    before = config.get_table_columns()
+    ctx.actions.tool_set_table_columns({"columns": list(TABLE_FIELDS)})
+    ctx.cleanups.append(lambda: ctx.actions.tool_set_table_columns({"columns": before}))
+    ctx.show("SFC", view_mode="list")
+    ctx.pump(0.5)
+    rows = ctx.win.pages.page_for("SFC").scroll.get_hadjustment()
+    rows.set_value(rows.get_upper() - rows.get_page_size())
+
+
 @scene("desktop/all-grouped", settle=1.0)
 def all_grouped(ctx):
     ctx.show("all", view_mode="cover")

@@ -219,9 +219,9 @@ class TheWidgetTests(unittest.TestCase):
         original = self.body._allocate_children
         passes = []
 
-        def allocate(width, height, scroll):
+        def allocate(width, height, scroll, left):
             passes.append(scroll)
-            original(width, height, scroll)
+            original(width, height, scroll, left)
             if len(passes) == 1:
                 self.vadj.set_value(500)
 
@@ -230,12 +230,41 @@ class TheWidgetTests(unittest.TestCase):
         _settle()
         self.assertEqual(passes[:2], [0, 500])
 
-    def test_the_width_is_the_widest_child_and_never_scrolls(self):
+    def test_the_width_is_the_widest_child_and_no_sideways_scroll_when_it_fits(self):
         minimum, natural, _, _ = self.body.measure(Gtk.Orientation.HORIZONTAL, -1)
         self.assertGreaterEqual(natural, minimum)
         hadj = self.scroller.get_hadjustment()
         self.assertIs(self.body.get_hadjustment(), hadj)
         self.assertEqual(hadj.get_upper(), hadj.get_page_size())
+
+    def test_a_group_wider_than_the_page_scrolls_sideways(self):
+        # A Table with more columns than the window holds (issue 1596): laid
+        # out at its own width, never squeezed below it, and scrolled across.
+        self.headers[1].set_size_request(2000, -1)
+        hadj = self.scroller.get_hadjustment()
+        _pump_until(lambda: hadj.get_upper() == 2000)
+        self.assertEqual(hadj.get_upper(), 2000)
+        self.assertLess(hadj.get_page_size(), 2000)
+        hadj.set_value(hadj.get_upper() - hadj.get_page_size())
+        _pump_until(lambda: self.grids[0].compute_bounds(self.body)[1].get_x() < 0)
+        ok, bounds = self.grids[0].compute_bounds(self.body)
+        self.assertTrue(ok)
+        self.assertEqual(bounds.get_x(), -hadj.get_value())
+        self.assertEqual(bounds.get_width(), 2000)
+
+    def test_a_new_horizontal_adjustment_replaces_the_old_one(self):
+        old = self.body.get_hadjustment()
+        new = Gtk.Adjustment()
+        self.body.set_hadjustment(new)
+        self.assertIs(self.body.get_hadjustment(), new)
+        # The old one no longer lays the page out.
+        with mock.patch.object(self.body, "queue_allocate") as queue:
+            old.set_value(old.get_value() + 1)
+            queue.assert_not_called()
+            new.emit("value-changed")
+            queue.assert_called_once()
+        self.body.set_hadjustment(None)
+        self.assertIsNone(self.body.get_hadjustment())
 
     def test_destroying_it_lets_go_of_its_children(self):
         self.scroller.set_child(None)
