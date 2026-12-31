@@ -1181,7 +1181,7 @@ staff, update your `.env`, and cut a new release — no source change needed.
 The website, https://openemux.libre-apps.org, lives in its own repository:
 [`guilhermefeitosa66/site-openemux-libre-apps-org`](https://github.com/guilhermefeitosa66/site-openemux-libre-apps-org)
 (private), checked out at `../site-openemux-libre-apps-org`. It holds the
-source (`site/page.html`, `site/manual.html`, one string table per language),
+source (`site/page.html`, one string table per language),
 the generator (`tools/build_site.py`), the link-preview drawer
 (`tools/site_art.py`), the site's tests and the generated pages with every
 asset they use (`public/`), which Vercel deploys on each push to its `main`.
@@ -1192,9 +1192,8 @@ a notice with a link to the new address (the `pages-redirect` branch), without
 redirecting on their own.
 
 The site speaks the app's languages (`LANGUAGE_META` in
-`src/openemux/i18n/__init__.py`, copied into its `site/languages.json`), its
-manual quotes the app's own UI strings, and its "What's new" links the release
-notes in `release/`; its tests compare them with an OpenEmux checkout at
+`src/openemux/i18n/__init__.py`, copied into its `site/languages.json`), and its
+"What's new" links the release notes in `release/`; its tests compare them with an OpenEmux checkout at
 `../OpenEmux`. A new language here means a new language there. Renaming a
 release artifact in `packaging/` means updating the download pattern
 (`data-asset`) in the site too.
@@ -1240,7 +1239,6 @@ each capture.
 | `public/assets/carts/<console>-<slug>.webp` (84) | site: cartridge wall | `tools/demo_library.py --wall` | 400 px wide |
 | `public/assets/og-opening.png`, `logo-128.png` | site: `og:image`, header and favicon | the site's `tools/site_art.py` | 1200×630, 128×128 |
 | `openemux-promo.mp4`, `openemux-promo-poster.jpg` (no longer published: the site dropped the video on 2026-11-13) | nowhere | `openemux-video` (Remotion; its README) | 1920×1080, 30 fps, 44 s (the 66 s render sped up 1.5x with ffmpeg); poster = frame 495 of the render |
-| `public/manual/img/*.webp` (64) | site: the manual; `overview.webp` is also its `og:image` | devbox crops of a 1880×1280 window, lossless WebP (issue 524) | as in the site's `site/manual.html` |
 | `docs/assets/logo.png` | README, promo video (the app ships its own copy, `src/openemux/ui/assets/images/logo.png`; the site has one in `public/assets/`) | original art, not re-made | 735×776 |
 | `docs/assets/openemux-{roms-nes,roms-snes,settings}.png` | AppStream `<screenshots>` (pinned to a commit) | devbox, 1320×878 window | 1320×878 |
 | `docs/assets/openemux-gameplay-gba.png` | AppStream `<screenshots>` (pinned) | devbox: a `demo_gameplay.py` frame in RetroArch over the library | 1300×860 |

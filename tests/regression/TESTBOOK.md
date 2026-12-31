@@ -14829,21 +14829,6 @@ NAT, so discovery itself is checked only on hardware.
   with TCP 53319 and UDP 53318. Step 2: the two devices list each other and a game goes across.
 - **Check:** human only (screenshots of both screens after each step).
 
-### RT-563 — The manual explains Share Nearby in every language and the README links to it
-- **Area:** Share nearby — cross-device
-- **Mode:** AUTO-PROBE
-- **Preconditions:** None.
-- **Steps:**
-  1. Open the manual (https://openemux.libre-apps.org/manual/; its source is in the site
-     repository, `guilhermefeitosa66/site-openemux-libre-apps-org`), find "Share Nearby" in the
-     contents and follow "When devices do not see each other".
-  2. Open the README and follow its Share Nearby links.
-- **Expected:** The chapter is in the contents of the manual in every language, with sections on
-  sending, receiving, what goes with a game, the verification code, conflicts, Connect by Address,
-  troubleshooting (with TCP 53319 and UDP 53318) and the device name. The README links to
-  `manual/#share` and `manual/#share-trouble`.
-- **Check:** `python3 -c "import pathlib; readme = pathlib.Path('README.md').read_text(encoding='utf-8'); assert 'https://openemux.libre-apps.org/manual/#share)' in readme and 'https://openemux.libre-apps.org/manual/#share-trouble' in readme; print('RT-563 OK')"`. The manual's half (the chapter in every language, `id="share-trouble"`, both ports) is held by `tests/test_site.py` in the site repository.
-
 ### RT-2607 — A computer with Docker or VM networks receives games from the phone
 - **Area:** Share nearby — cross-device
 - **Mode:** MANUAL
@@ -19987,6 +19972,23 @@ under `/sdcard/Android/data/$PKG/files/`. The scan rules are unit-tested in `Lib
 
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
+
+### RT-563 — The manual explains Share Nearby in every language and the README links to it
+- **Retired:** 2026-12-31 (issue 1589).
+- **Reason:** The website no longer has a user manual (removed as out of date; its addresses redirect to the home page), and the README no longer links to it: it names the Share Nearby ports itself. The troubleshooting hint is kept in the README.
+- **Area:** Share nearby — cross-device
+- **Mode:** AUTO-PROBE
+- **Preconditions:** None.
+- **Steps:**
+  1. Open the manual (https://openemux.libre-apps.org/manual/; its source is in the site
+     repository, `guilhermefeitosa66/site-openemux-libre-apps-org`), find "Share Nearby" in the
+     contents and follow "When devices do not see each other".
+  2. Open the README and follow its Share Nearby links.
+- **Expected:** The chapter is in the contents of the manual in every language, with sections on
+  sending, receiving, what goes with a game, the verification code, conflicts, Connect by Address,
+  troubleshooting (with TCP 53319 and UDP 53318) and the device name. The README links to
+  `manual/#share` and `manual/#share-trouble`.
+- **Check:** `python3 -c "import pathlib; readme = pathlib.Path('README.md').read_text(encoding='utf-8'); assert 'https://openemux.libre-apps.org/manual/#share)' in readme and 'https://openemux.libre-apps.org/manual/#share-trouble' in readme; print('RT-563 OK')"`. The manual's half (the chapter in every language, `id="share-trouble"`, both ports) is held by `tests/test_site.py` in the site repository.
 
 ### RT-1181 — Big Picture opens on the Shelf: the rail, the console cards in their colors
 - **Retired:** 2026-12-28 (issue 1534).
@@ -26593,6 +26595,24 @@ downloaded only when a user chooses one. Never Automatic, never fetched at first
 - **Check:** `tests/test_extra_cores.py`, `tests/test_window_extra_cores.py`,
   `tests/test_preferences.py`, `tests/test_game_session.py`.
 
+### RT-3103 — A release published since the last start shows on the next start (Android)
+- **Area:** Android — Online checks at start
+- **Mode:** MANUAL
+- **Preconditions:** A debug build older than the latest OpenEmux release (`VERSION_NAME` below
+  it), "Check for updates" on, network on; a `files/online_checks.json` whose `app_update` record
+  is from an hour ago with a `result` naming this build's version.
+- **Steps:**
+  1. `adb logcat -c`; force-stop and cold-start the app.
+  2. `adb logcat -c`; force-stop and cold-start again.
+  3. Turn "Check for updates" off in Settings; force-stop and cold-start.
+- **Expected:** 1: logcat shows `update: checking for a newer release` and the update banner names
+  the latest release although the last check was an hour ago. 2: the check runs again, logcat
+  shows `update: unchanged since the last check` (GitHub's 304) and the banner stays. 3: no
+  request, no banner. The emulator update check runs only on the first start of the week.
+- **Check:** `adb logcat -d -s OpenEmuxUpdate`; `adb shell run-as com.openemux.mobile cat
+  files/online_checks.json` (the `result` keeps an `etag`); `CheckScheduleTest.theNewVersionCheckIsDueAtEveryStart`,
+  `UpdatesTest` (`aNotModifiedReplyIsTheReleaseLastRead`, `theRealReplyFor132IsNewerThan131`).
+
 ### RT-1303 — An installed PokeDaisy core is updated when a new build is published
 - **Area:** Optional cores
 - **Mode:** AUTO-SUITE
@@ -32883,7 +32903,7 @@ so the screens are `MANUAL`; the order itself is covered by `./gradlew testDebug
   `tests/test_update_checker.py` (`WeeklyChecks`), `tests/test_extra_cores.py`
   (`WeeklyUpdateCheck`).
 
-### RT-2671 — The automatic online checks run at most once a week
+### RT-2671 — The automatic core checks run at most once a week (the new-version check at every start)
 - **Area:** Startup
 - **Mode:** AUTO-UI
 - **Preconditions:** As RT-2667, with a request counter in the mock (each request appended to a
@@ -32895,12 +32915,14 @@ so the screens are `MANUAL`; the order itself is covered by `./gradlew testDebug
   4. Write garbage into `online_checks.json` (`echo '{' > …`); start again.
   5. Move every `last_run` a day into the future (a clock set back); start again.
 - **Expected:** 1: one request each to GitHub's latest release, the optional cores' manifest and
-  the buildbot's core index (plus whatever download the library still owes). 2: none of those
-  three. 3: each of the three once more. 4: the app opens, the broken file is set aside as
+  the buildbot's core index (plus whatever download the library still owes). 2: one request to
+  GitHub's latest release (it runs at every start, issue 1585, RT-3102) and none to the other two.
+  3: each of the three once more. 4: the app opens, the broken file is set aside as
   `online_checks.json.broken-…` and the three checks run once. 5: the three checks run once. Between
   checks the update banner and the cores banner still show what the last check found.
 - **Check:** the request counter after each step; `ls "$DEVBOX_HOME/.openemux" | grep online_checks`.
-  The rules in `tests/test_check_schedule.py` (`WhenACheckIsDue`, `AnUnreadableRecord`),
+  The rules in `tests/test_check_schedule.py` (`WhenACheckIsDue`, `AnUnreadableRecord`,
+  `TheNewVersionCheckRunsAtEveryStart`),
   `tests/test_core_offers_ui.py` (`OnceAWeek`), `tests/test_window.py` (`TheUpdateBannerTests`).
 
 ### RT-2672 — A check asked for by hand ignores the week, says why it failed, and honours Retry-After
@@ -32921,7 +32943,7 @@ so the screens are `MANUAL`; the order itself is covered by `./gradlew testDebug
   `tests/test_retroarch_buildbot_updater.py`
   (`test_a_retry_after_holds_the_index_the_player_asked_for_too`).
 
-### RT-2780 — A weekly check that fails still shows the update banner the last one found
+### RT-2780 — A start-up check that fails still shows the update banner the last one found
 - **Area:** Startup
 - **Mode:** AUTO-UI
 - **Preconditions:** As RT-2670, with `online_checks.json` holding an `app_update` record from a
@@ -32933,19 +32955,47 @@ so the screens are `MANUAL`; the order itself is covered by `./gradlew testDebug
      days again, and start again.
   3. Quit, mock GitHub as answering a release no newer than this build, move `last_run` back 8 days
      again, and start again.
-- **Expected:** 1 and 2: the check is made (it was due) and fails, and the banner still reads
-  "Version v99.0.0 available", as on the days in between; Big Picture shows the same banner. The
+- **Expected:** 1 and 2: the check is made (it runs at every start, issue 1585) and fails, and
+  the banner still reads "Version v99.0.0 available"; Big Picture shows the same banner. The
   record keeps the v99.0.0 `result` with `"ok": false`. 3: the check succeeds and no banner shows.
 - **Check:** `make devbox-shot WIN=1 OUT=…` after each step; `cat
   "$DEVBOX_HOME/.openemux/online_checks.json"`. The rules in `tests/test_window.py`
   (`test_a_failed_due_check_still_shows_the_release_the_last_one_found`,
   `test_a_due_check_that_finds_this_version_latest_shows_nothing`).
 
+### RT-3102 — A release published since the last start shows on the next start
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2670, with `online_checks.json` holding an `app_update` record from a
+  successful check an hour ago whose `result` is this build's version with `"etag": "\"old\""`,
+  and GitHub mocked inside the devbox (the RT-2670 `usercustomize.py`) with a request counter that
+  also notes the `If-None-Match` header.
+- **Steps:**
+  1. Mock GitHub as answering a newer release (`tag_name: "v99.0.0"`, header `ETag: "new"`);
+     `make devbox-app`; wait 10 seconds.
+  2. Quit; mock GitHub as answering `304 Not Modified`; start again; wait 10 seconds.
+  3. Quit; mock GitHub as answering `429` with `Retry-After: 3600`; start twice.
+  4. Quit; set `updates.check_on_startup: false`, remove `online_checks.json`; start again.
+- **Expected:** 1: one request, sent with `If-None-Match: "old"`, and the banner reads "Version
+  v99.0.0 available" although the last check was an hour ago. 2: one request, sent with
+  `If-None-Match: "new"`; the banner still reads "Version v99.0.0 available" and the record keeps
+  v99.0.0 with `"ok": true`. 3: the window opens at once both times; one request the first time,
+  none the second (the `Retry-After` holds it), and the banner still shows v99.0.0. 4: no request.
+  The optional cores' manifest and the buildbot's core index are asked only on the first start of
+  the week throughout (RT-2671).
+- **Check:** the request counter and its `If-None-Match` notes after each step; `make devbox-shot
+  WIN=1 OUT=…`; `cat "$DEVBOX_HOME/.openemux/online_checks.json"`. The rules in
+  `tests/test_update_checker.py` (`ConditionalRequestTests`,
+  `test_every_start_asks_and_a_304_keeps_the_release_it_found`), `tests/test_window.py`
+  (`test_a_check_that_ran_yesterday_asks_github_again`,
+  `test_under_a_retry_after_github_is_not_asked_and_the_last_answer_shows`).
+
 ## Android — Online checks at start (issue 1423)
 
 The update check (GitHub), the PokeDaisy core update (the `openemux-cores` manifest) and the
-emulator update check (the buildbot's core index) used to run at every start. They now run at most
-once a week, each recording when it last ran (success or failure) in `files/online_checks.json`,
+emulator update check (the buildbot's core index) used to run at every start. The two core checks
+now run at most once a week; the new-version check runs at every start again (issue 1585, RT-3103),
+conditional on the ETag of its last answer. All three each recording when it last ran (success or failure) in `files/online_checks.json`,
 honour a server's `Retry-After`, and nothing they throw can take the app down. The desktop has the
 same rules (RT-2670 to RT-2672).
 
@@ -32975,10 +33025,11 @@ same rules (RT-2670 to RT-2672).
   2. `adb logcat -c`; force-stop and cold-start again.
   3. Edit the record so every `last_run` is 8 days old (or delete the file); cold-start again.
 - **Expected:** 1: the update banner and "Emulator updates available"; logcat shows
-  `update: checking for a newer release`. 2: the same two banners, and **no** request: logcat has no
-  `checking for a newer release`. 3: the checks run once more.
-- **Check:** `adb logcat -d -s OpenEmuxUpdate | grep -c checking` prints 1, then 0, then 1;
-  `UpdateStoreTest.atMostOnceAWeekWithTheLastReleaseInBetween`,
+  `update: checking for a newer release`. 2: the same two banners; the emulator update check makes
+  **no** request, while the new-version check asks again (issue 1585, RT-3103). 3: the checks run
+  once more.
+- **Check:** `adb logcat -d -s OpenEmuxUpdate | grep -c checking` prints 1, then 1, then 1;
+  `UpdateStoreTest.everyStartAsksAndARetryAfterShowsTheLastRelease`,
   `SetupUpdatesTest.atStartTheCheckRunsAtMostOnceAWeekAndOffersWhatItFoundInBetween`,
   `ExtraCoresTest.theStartUpUpdateAsksAtMostOnceAWeekAndHonoursRetryAfter`.
 
@@ -34910,21 +34961,30 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 - **Area:** In-game bar
 - **Mode:** MANUAL
 - **Preconditions:** The packages' own RetroArch (`1.22.2-openemux.3` or later), a Nintendo DS
-  game on DeSmuME and a Nintendo 3DS game on Azahar, no layout chosen for either.
+  game on DeSmuME and a Nintendo 3DS game on Azahar, no layout chosen for either; Citra
+  (`citra_libretro.so`) and melonDS DS (`melondsds_libretro.so`) installed too, cores the
+  picker also lists.
 - **Steps:**
   1. Launch the DS game and look at the control bar.
   2. Click "Screen layout" six times, looking at the game after each click.
   3. Hide the bar, show it again, and click "Screen layout" once more.
-  4. Repeat steps 1 and 2 with the 3DS game, and with a Game Boy Advance game.
+  4. Repeat steps 1 and 2 with the 3DS game on Azahar.
+  5. In the 3DS game's details, set its core to Citra, and repeat steps 1 and 2.
+  6. In the DS game's details, set its core to melonDS DS, and repeat steps 1 and 2.
+  7. Repeat steps 1 and 2 with a Game Boy Advance game.
 - **Expected:** Step 1: the bar has a "Screen layout" button (two stacked screens) between
   "Fullscreen" and "Hide controls". Step 2: without a restart, the game goes through "Side by
   side", "Top screen only", "Bottom screen only", "Top screen large", "Bottom screen large" and back
   to "Top and bottom"; the bar stays on the same state (fast forward, mute) through each change.
-  Step 3: the next layout. Step 4: the 3DS behaves the same; the Game Boy Advance bar has no
-  "Screen layout" button.
+  Step 3: the next layout. Steps 4 and 5: the 3DS behaves the same on Azahar and on Citra (the
+  Citra bar had no button in 1.32.0). Step 6: the same on melonDS DS, whose "Top screen large"
+  is its "Large Screen" layout. Step 7: the Game Boy Advance bar has no "Screen layout" button.
+  The candidate cores (DeSmuME, melonDS, Azahar), Citra and melonDS DS have the button; the
+  buildbot's other DS and 3DS cores are RT-3104.
 - **Check:** human only; the game's log has `[Core Options] Screen layout N of 6.` per click.
-  Suite files `tests/test_overlay_bar.py` (`ScreenLayoutBarTests`) and
-  `tests/test_retroarch_launcher.py` (`test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only`).
+  Suite files `tests/test_overlay_bar.py` (`ScreenLayoutBarTests`),
+  `tests/test_retroarch_launcher.py` (`test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only`)
+  and `tests/test_core_options.py` (`EveryDualScreenCoreHasALayoutTests`).
 - **Restore:** "Screen layout" back to "Top and bottom" in the game's "Graphics".
 
 ### RT-3090 — "Next screen layout" is a control, on F7 by default, and can be rebound
@@ -34947,15 +35007,17 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 ### RT-3091 — The layout a game ends on is that game's, and shows in its Graphics
 - **Area:** In-game bar
 - **Mode:** MANUAL
-- **Preconditions:** As RT-3089, two DS games A and B.
+- **Preconditions:** As RT-3089, two DS games A and B on DeSmuME, and the 3DS game on Citra.
 - **Steps:**
   1. Launch A, switch to "Side by side" with the bar or F7, quit.
   2. Open A's details → "Graphics", then launch A again.
   3. Launch B.
   4. In A's "Graphics", reset "Screen layout"; launch A.
+  5. Repeat steps 1 and 2 with the 3DS game.
 - **Expected:** Step 2: "Screen layout" shows "Side by side" as A's own value, and A starts side by
   side. Step 3: B starts on the console's layout ("Top and bottom"). Step 4: A is back on the
-  console's layout. Ending on the console's layout keeps nothing for the game.
+  console's layout. Ending on the console's layout keeps nothing for the game. Step 5: the same on
+  Citra.
 - **Check:** human only; suite files `tests/test_core_options.py` (`KeepingTheScreenLayoutTests`),
   `tests/test_runtime_manager.py` (`test_the_screen_layout_the_game_ended_on_is_kept_first`),
   `tests/test_retroarch_user_layer.py`
@@ -34964,10 +35026,12 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 ### RT-3092 — Big Picture's pause menu changes the layout live
 - **Area:** Big Picture
 - **Mode:** MANUAL
-- **Preconditions:** As RT-3089, in Big Picture, with a pad.
+- **Preconditions:** As RT-3089 (DS game on DeSmuME, 3DS game on Azahar), in Big Picture, with a
+  pad.
 - **Steps:**
   1. Launch the DS game, open the pause menu → "Graphics", press A on "Screen layout" until it
      shows "Top screen large", and resume.
+  2. The same with the 3DS game.
 - **Expected:** Each press changes the game's layout at once, without a restart; on resume the game
   is in "Top screen large" (the bottom screen small beside it), and the game keeps it next time.
 - **Check:** human only; suite file `tests/test_bigpicture_pause.py`.
@@ -34975,14 +35039,46 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 ### RT-3093 — The mouse touches under the pointer in every layout
 - **Area:** In-game bar
 - **Mode:** MANUAL
-- **Preconditions:** As RT-3089, a DS game with buttons on the bottom screen.
+- **Preconditions:** As RT-3089, a DS game on DeSmuME with buttons on the bottom screen, and the
+  3DS game on Azahar and on Citra.
 - **Steps:**
   1. In each layout that shows the bottom screen ("Top and bottom", "Side by side", "Bottom screen
      only", "Top screen large", "Bottom screen large"), click a button drawn on the bottom screen,
      with the bar shown and hidden.
+  2. The same with the 3DS game, on each of its two cores.
 - **Expected:** Every click touches the button under the pointer. In "Top screen large" the touch
   screen is the small one.
 - **Check:** human only.
+
+### RT-3104 — The other DS and 3DS cores switch the layout too, or keep the plain bar on purpose
+- **Area:** In-game bar
+- **Mode:** MANUAL
+- **Preconditions:** As RT-3089 (the packages' own RetroArch), a Nintendo DS game and a Nintendo
+  3DS game, no layout chosen for either; NooDS (`noods_libretro.so`), DeSmuME 2015
+  (`desmume2015_libretro.so`), Citra 2018 (`citra2018_libretro.so`) and Panda3DS
+  (`panda3ds_libretro.so`) installed, cores the console's picker lists by their `.info`.
+- **Steps:**
+  1. In the DS game's details, set its core to NooDS, launch it and click "Screen layout" six
+     times, looking at the game after each click; then press F7 once.
+  2. Quit on "Bottom screen only", open the game's "Graphics", then set "Screen layout" to "Side
+     by side" there and launch it again.
+  3. Repeat step 1 with the DS game on DeSmuME 2015 and the 3DS game on Citra 2018.
+  4. Set the 3DS game's core to Panda3DS, open its "Graphics", and launch it.
+  5. With the optional PokeDaisy (Nintendo DS) core installed, launch the DS game on it.
+- **Expected:** Steps 1 and 3: the bar has "Screen layout"; without a restart the game goes
+  through "Side by side", "Top screen only", "Bottom screen only", "Top screen large", "Bottom
+  screen large" and back to "Top and bottom", and F7 is the next layout. On NooDS "Top screen
+  large" is one screen enlarged, the other small beside it. Step 2: "Screen layout" shows "Bottom
+  screen only" as the game's own value, and the game opens side by side. Step 4: no "Screen
+  layout" in "Graphics", and a plain bar with no "Screen layout" button, no error. Step 5: the
+  plain bar; PokeDaisy's own menu changes the layout as before (issue 1587: these cores cannot
+  change the layout from outside, `NO_SCREEN_LAYOUT`).
+- **Check:** human only; the game's log has `[Core Options] Screen layout N of 6.` per click.
+  Suite file `tests/test_core_options.py` (`EveryDsCoreScreenLayoutTests`: every DS and 3DS core
+  of the candidates, the optional cores and the buildbot has the six layouts or is in
+  `NO_SCREEN_LAYOUT`).
+- **Restore:** "Screen layout" back to "Top and bottom" in the game's "Graphics"; each game's core
+  back to "Automatic".
 
 ### RT-3094 — Another RetroArch keeps the plain bar
 - **Area:** In-game bar

@@ -392,7 +392,7 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 ![A game's Graphics: its own Resolution and a test's answer](img/desktop/graphics-game.webp)
 ![A console's Graphics, from Preferences › Cores](img/desktop/graphics-console.webp)
 ![A DS game's Graphics: "Screen layout" first, the game's own layout](img/desktop/graphics-ds.webp)
-For the DS and 3DS, "Screen layout" is the first setting (issue 1574): six values in the same order everywhere ("Top and bottom", "Side by side", "Top screen only", "Bottom screen only", "Top screen large", "Bottom screen large"), whatever the core calls them; the layout a game ends on, changed from the in-game bar or its key, becomes the game's own value here.
+For the DS and 3DS, "Screen layout" is the first setting (issue 1574): six values in the same order everywhere ("Top and bottom", "Side by side", "Top screen only", "Bottom screen only", "Top screen large", "Bottom screen large"), whatever the core calls them; the layout a game ends on, changed from the in-game bar or its key, becomes the game's own value here. Every DS and 3DS core OpenEmux can list has it (issue 1587), except the few that cannot change the layout from outside, by decision (`NO_SCREEN_LAYOUT` in `core_options.py`, each with its reason): PokeDaisy DS, whose own menu owns the layout; Panda3DS, which has no layout option; and the 3DS cores that exist only as an `.info`. Their games keep the plain in-game bar and have no "Screen layout" here.
 Big Picture: a list on the details page, a group on the console's Settings page and a pause-menu page ([Big Picture](big-picture.md#game-details)). Android: issue 1529's other part.
 
 ### In-game bar

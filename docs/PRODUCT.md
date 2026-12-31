@@ -98,6 +98,10 @@ first if you think the reasoning should change.
 - **Accounts or cloud services of its own.** No sign-in, no sync service, no
   server the project would have to run.
 - **ROM or BIOS sourcing,** in any form (see Principles).
+- **Current consoles.** No console whose generation is still sold and
+  supported by its maker (PlayStation 4/5, Nintendo Switch, Xbox One/Series).
+  Today the scope ends at the PlayStation 2 (with the PSP) and the Wii (with
+  the handhelds up to the 3DS), and no Xbox.
 
 ## Design system
 

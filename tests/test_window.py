@@ -2658,17 +2658,36 @@ class TheUpdateBannerTests(WindowCase):
             self.win._start_update_check()
         check.assert_called_once()
 
-    def test_within_the_week_github_is_not_asked_and_the_last_answer_shows(self):
-        # Issue 1423: at most one automatic check a week.
+    def _start_with_a_record(self, **recorded):
         from openemux.core.check_schedule import schedule_for
 
         settings = self.config.get_update_settings()
         settings["check_on_startup"] = True
-        schedule_for(self.config).record("app_update", result={"version": "v99.0.0", "url": "https://x.invalid"})
+        schedule_for(self.config).record("app_update", **recorded)
         with mock.patch.object(
             self.config, "get_update_settings", return_value=settings
         ), mock.patch.object(window_module, "check_for_update_async") as check:
             self.win._start_update_check()
+        return check
+
+    def test_a_check_that_ran_yesterday_asks_github_again(self):
+        # Issue 1585: the new-version check runs at every start.
+        check = self._start_with_a_record(result={"version": "v0.0.1", "url": "https://x.invalid"})
+        check.assert_called_once()
+
+    def test_under_a_retry_after_github_is_not_asked_and_the_last_answer_shows(self):
+        # Issue 1423: a server's Retry-After still holds it.
+        import email.message
+        import io
+        import urllib.error
+
+        headers = email.message.Message()
+        headers["Retry-After"] = "3600"
+        error = urllib.error.HTTPError("u", 429, "Too Many Requests", headers, io.BytesIO(b""))
+        with self.assertLogs("openemux.core.check_schedule", level="INFO"):
+            check = self._start_with_a_record(
+                error=error, result={"version": "v99.0.0", "url": "https://x.invalid"}
+            )
         check.assert_not_called()
         self.assertTrue(self.win.update_banner.get_revealed())
         self.assertEqual(self.win._update_download_url, "https://x.invalid")
