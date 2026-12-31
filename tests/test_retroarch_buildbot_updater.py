@@ -551,11 +551,23 @@ class WhereCoresAreDownloadedToTests(unittest.TestCase):
             settings.pop("core_dir")
             return settings
 
-    def _updater(self, tmp_dir, home, bundled=None):
+    def _updater(self, tmp_dir, home, bundled=None, flatpak=None):
         with patch.object(
             retroarch_buildbot_updater, "platform_bundled_core_dir", return_value=bundled
+        ), patch.object(
+            retroarch_buildbot_updater, "flatpak_retroarch_dir", return_value=flatpak
         ), patch.object(Path, "home", classmethod(lambda _cls: home)):
             return RetroArchBuildbotUpdater(self._NoCoreDir(tmp_dir))
+
+    def test_the_flatpak_downloads_into_its_own_retroarchs_folder(self):
+        # Never the Flathub RetroArch's, whose cores are another runtime's
+        # (issue 1558), even when that folder is there.
+        with TemporaryDirectory() as tmp_dir:
+            home = Path(tmp_dir) / "home"
+            (home / ".config" / "retroarch" / "cores").mkdir(parents=True)
+            own = Path(tmp_dir) / "sandbox" / "config" / "retroarch"
+            updater = self._updater(tmp_dir, home, flatpak=own)
+        self.assertEqual(updater.core_dir, own / "cores")
 
     def test_the_windows_bundle_keeps_its_cores_beside_the_executable(self):
         with TemporaryDirectory() as tmp_dir:
@@ -1506,6 +1518,27 @@ class UpdatingTheInstalledCoresTests(unittest.TestCase):
         self.assertEqual((summary["downloaded"], summary["failed"]), (1, 0))
         self.assertEqual(again, [])
 
+    def test_an_updated_core_fetches_its_system_files_again(self):
+        # A newer dolphin may want newer Sys files (issue 1513); mGBA has none.
+        installed = {_core("ppsspp"): self.OLD, _core("mgba"): self.OLD}
+        index = "\n".join(
+            [self._index_line("ppsspp", self.NEW), self._index_line("mgba", self.NEW)]
+        )
+        for only, expected in (([_core("ppsspp")], [system_packs.PPSSPP]), ([_core("mgba")], None)):
+            with self.subTest(only=only), TemporaryDirectory() as tmp_dir:
+                updater = self._updater(tmp_dir, installed)
+                _fetched, fake = self._serve(index, {_core("ppsspp"): self.NEW, _core("mgba"): self.NEW})
+                with fake, patch.object(
+                    updater, "download_system_packs_if_missing", return_value={"downloaded": 1}
+                ) as packs:
+                    summary = updater.update_installed_cores(only=only)
+                if expected is None:
+                    packs.assert_not_called()
+                    self.assertNotIn("packs", summary)
+                else:
+                    packs.assert_called_once_with(cancel_event=None, packs=expected, refresh=True)
+                    self.assertEqual(summary["packs"], {"downloaded": 1})
+
     def test_only_limits_the_update_to_those_cores(self):
         # A console page updates its own cores (issue 1394).
         installed = {_core("ppsspp"): self.OLD, _core("mgba"): self.OLD}
@@ -1781,6 +1814,7 @@ class TheSystemPacksTests(unittest.TestCase):
             urls.append(str(url))
             return _FakeResponse(payload)
 
+        kwargs.setdefault("packs", [system_packs.PPSSPP])
         with patch("urllib.request.urlopen", side_effect=_fake_urlopen):
             summary = updater.download_system_packs_if_missing(**kwargs)
         return summary, urls, payload
@@ -1811,7 +1845,7 @@ class TheSystemPacksTests(unittest.TestCase):
             updater = self._updater(tmp_dir)
             self._download(updater)
             with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
-                summary = updater.download_system_packs_if_missing()
+                summary = updater.download_system_packs_if_missing(packs=[system_packs.PPSSPP])
         self.assertEqual((summary["skipped"], summary["downloaded"]), (1, 0))
 
     def test_a_disabled_updater_fetches_nothing(self):
@@ -1819,7 +1853,7 @@ class TheSystemPacksTests(unittest.TestCase):
             updater = self._updater(tmp_dir)
             updater.settings["enabled"] = False
             with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
-                summary = updater.download_system_packs_if_missing()
+                summary = updater.download_system_packs_if_missing(packs=[system_packs.PPSSPP])
         self.assertTrue(summary["disabled"])
         self.assertEqual((summary["total"], summary["failed"]), (0, 0))
 
@@ -1829,14 +1863,14 @@ class TheSystemPacksTests(unittest.TestCase):
         with TemporaryDirectory() as tmp_dir:
             updater = self._updater(tmp_dir)
             with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
-                summary = updater.download_system_packs_if_missing(cancel_event=cancel)
+                summary = updater.download_system_packs_if_missing(cancel_event=cancel, packs=[system_packs.PPSSPP])
         self.assertEqual((summary["cancelled"], summary["failed"]), (1, 0))
 
     def test_no_url_is_a_failure(self):
         with TemporaryDirectory() as tmp_dir:
             updater = RetroArchBuildbotUpdater(_FakeConfigManager(tmp_dir))
             with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
-                summary = updater.download_system_packs_if_missing()
+                summary = updater.download_system_packs_if_missing(packs=[system_packs.PPSSPP])
         self.assertEqual(summary["failed"], 1)
         self.assertEqual(summary["failures"], [{"artifact": "PPSSPP", "error": "missing url"}])
 
@@ -1847,7 +1881,7 @@ class TheSystemPacksTests(unittest.TestCase):
             with patch("urllib.request.urlopen", side_effect=error), self.assertLogs(
                 "openemux.core.retroarch_buildbot_updater", level="WARNING"
             ):
-                summary = updater.download_system_packs_if_missing()
+                summary = updater.download_system_packs_if_missing(packs=[system_packs.PPSSPP])
             self.assertFalse(system_packs.pack_dir(updater.runtime_dir, system_packs.PPSSPP).exists())
             self.assertEqual(list(updater.cache_dir.iterdir()), [])
         self.assertEqual(summary["failed"], 1)
@@ -1914,7 +1948,7 @@ class TheSystemPacksTests(unittest.TestCase):
             with patch("urllib.request.urlopen", side_effect=error) as urlopen, self.assertLogs(
                 "openemux.core.retroarch_buildbot_updater", level="WARNING"
             ):
-                summary = updater.download_system_packs_if_missing(quick=True)
+                summary = updater.download_system_packs_if_missing(quick=True, packs=[system_packs.PPSSPP])
         self.assertEqual(urlopen.call_count, 1)
         self.assertEqual(summary["failed"], 1)
 
@@ -1925,5 +1959,49 @@ class TheSystemPacksTests(unittest.TestCase):
             ready = iter([False, True])
             with patch.object(system_packs, "pack_ready", side_effect=lambda *_a: next(ready)), \
                     patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
-                summary = updater.download_system_packs_if_missing()
+                summary = updater.download_system_packs_if_missing(packs=[system_packs.PPSSPP])
         self.assertEqual((summary["skipped"], summary["downloaded"]), (1, 0))
+
+    def test_every_pack_by_default(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")), \
+                    patch.object(updater, "_download_system_pack") as download:
+                summary = updater.download_system_packs_if_missing()
+        self.assertEqual([c.args[0] for c in download.call_args_list], list(system_packs.PACKS))
+        self.assertEqual(summary["downloaded"], len(system_packs.PACKS))
+
+    def test_dolphins_pack_is_its_dolphin_emu_folder(self):
+        # Dolphin.zip holds dolphin-emu/, not Dolphin/ (issue 1513).
+        members = {
+            "dolphin-emu/Sys/codehandler.bin": b"GECKO",
+            "dolphin-emu/Sys/GC/font_western.bin": b"FONT",
+            "dolphin-emu/Sys/wiitdb-en.txt": b"TITLES",
+            "dolphin-emu/license.txt": b"GPL",
+            "Dolphin/Sys/codehandler.bin": b"not this one",
+        }
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            summary, urls, _ = self._download(updater, members=members, packs=[system_packs.DOLPHIN])
+            root = system_packs.pack_dir(updater.runtime_dir, system_packs.DOLPHIN)
+            kept = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+            code = (root / "Sys/codehandler.bin").read_bytes()
+        self.assertEqual(urls, ["https://example.invalid/system/Dolphin.zip"])
+        self.assertEqual(summary["downloaded"], 1)
+        self.assertEqual(
+            kept,
+            [".openemux-pack", "Sys/GC/font_western.bin", "Sys/codehandler.bin", "Sys/wiitdb-en.txt", "license.txt"],
+        )
+        self.assertEqual(code, b"GECKO")
+
+    def test_a_refresh_fetches_a_pack_already_there_again(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            self._download(updater)
+            first = system_packs.read_stamp(system_packs.pack_dir(updater.runtime_dir, system_packs.PPSSPP))
+            members = dict(_PPSSPP_ZIP_MEMBERS, **{"PPSSPP/compat.ini": b"[Newer]\n"})
+            summary, urls, _ = self._download(updater, members=members, refresh=True)
+            second = system_packs.read_stamp(system_packs.pack_dir(updater.runtime_dir, system_packs.PPSSPP))
+        self.assertEqual((summary["downloaded"], summary["skipped"]), (1, 0))
+        self.assertEqual(len(urls), 1)
+        self.assertNotEqual(first, second)

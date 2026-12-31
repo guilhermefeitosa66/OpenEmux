@@ -10,6 +10,7 @@ import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 try:
     from PIL import Image
@@ -119,6 +120,61 @@ class ExportControllerArtTests(unittest.TestCase):
             self.assertEqual(knob.size, (15, 15))
         with Image.open(folder / "a.png") as button:
             self.assertEqual(button.size, (a["width"], a["height"]))
+
+    def test_the_wiis_controller_key_is_covered(self):
+        # Issue 1513: the key painted under the menu key opens an Android
+        # sheet; the desktop drawing covers it with the background around it.
+        layout = {"elements": [{"id": "menu", "type": "button", "x": 60, "y": 20, "width": 40, "height": 20}]}
+        background = Image.new("RGBA", (200, 120), (100, 100, 100, 255))
+        key = (60 - 14, 45 - 14, 60 + 40 + 14, 45 + 20 + 14)
+        background.paste((255, 0, 0, 255), (60, 45, 100, 65))
+        covered = self.tool.cover_twin_key(background, layout)
+        self.assertEqual(covered.crop(key).getcolors(), [(68 * 48, (100, 100, 100, 255))])
+        self.assertEqual(background.getpixel((70, 50)), (255, 0, 0, 255))
+        # A layout with no menu key is left as it is.
+        self.assertIs(self.tool.cover_twin_key(background, {"elements": []}), background)
+
+    def test_only_the_wii_has_it_covered(self):
+        skin = skin_json(console="WII")
+        skin["layouts"]["phone-portrait"]["elements"].append(
+            {"id": "menu", "type": "button", "bind": "menu", "x": 80, "y": 150, "width": 30, "height": 10})
+        images = default_images()
+        images["menu.png"] = png((30, 10), (90, 90, 90, 255))
+        self.make_zip("WII.zip", skin=skin, images=images)
+        code, _out, err = self.run_tool("WII")
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.out / "WII" / "background.png").exists())
+
+    def test_the_wii_controllers_packages_are_exported_and_covered(self):
+        # Issue 1576: each Wii controller has a package of its own, named
+        # WII_<CONTROLLER>; the GameCube controller's says it is the GameCube's
+        # and still carries the Android key under its menu key.
+        for name, console in (("WII_REMOTE", "WII"), ("WII_GAMECUBE", "GC")):
+            skin = skin_json(console=console)
+            skin["layouts"]["phone-portrait"]["elements"].append(
+                {"id": "menu", "type": "button", "bind": "menu", "x": 20, "y": 140, "width": 30, "height": 10})
+            images = default_images()
+            images["menu.png"] = png((30, 10), (90, 90, 90, 255))
+            images["background.png"] = png((100, 200), (100, 100, 100, 255))
+            self.make_zip(f"{name}.zip", skin=skin, images=images)
+        self.make_zip("GC.zip")
+        covered = []
+        real_cover = self.tool.cover_twin_key
+        with mock.patch.object(self.tool, "cover_twin_key",
+                               side_effect=lambda bg, layout: covered.append(1) or real_cover(bg, layout)):
+            code, out, err = self.run_tool()
+        self.assertEqual(code, 0, err)
+        for name in ("GC", "WII_GAMECUBE", "WII_REMOTE"):
+            self.assertTrue((self.out / name / "layout.json").exists(), name)
+        # GC.zip, the GameCube's own skin, is not covered: only the two packages.
+        self.assertEqual(len(covered), 2)
+        self.assertEqual(json.loads((self.out / "WII_GAMECUBE" / "layout.json").read_text())["console"], "GC")
+
+    def test_which_packages_have_the_twin_key(self):
+        for name in ("WII", "WII_REMOTE", "WII_SIDEWAYS", "WII_CLASSIC", "WII_GAMECUBE"):
+            self.assertTrue(self.tool.has_twin_key(name), name)
+        for name in ("GC", "N64", "WIIU", "WIIX_REMOTE"):
+            self.assertFalse(self.tool.has_twin_key(name), name)
 
     def test_rerun_is_byte_identical_and_drops_stale_files(self):
         self.make_zip()

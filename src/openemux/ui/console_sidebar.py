@@ -30,6 +30,7 @@ from openemux.ui.context_menu import (
     SEPARATOR,
     Submenu,
     build_context_popover,
+    pointing_rect,
     present_context_popover,
     unparent_when_idle,
 )
@@ -573,7 +574,7 @@ class ConsoleSidebar:
                 ),
             ])
             popover.set_parent(lb)
-            popover.set_pointing_to(Gdk.Rectangle(x=int(_x), y=int(y), width=1, height=1))
+            popover.set_pointing_to(pointing_rect(_x, y))
             popover.connect("closed", unparent_when_idle)
             present_context_popover(popover)
 
@@ -639,8 +640,8 @@ class ConsoleSidebar:
             if submenu is not None:
                 entries.append(submenu)
         # Next to Core and Shader: the third per-console setting, and the only
-        # one that needs the dialog. The header button reaches the same page,
-        # but only while that console is the one on screen.
+        # one that needs a dialog. The header button opens the same quick
+        # setup, but only while that console is the one on screen.
         entries.append(
             (t("context.controller"), "sidebar.controller", "input-gaming-symbolic")
         )
@@ -759,7 +760,7 @@ class ConsoleSidebar:
 
     def _present(self, popover, row, x, y):
         popover.set_parent(row)
-        popover.set_pointing_to(Gdk.Rectangle(x=int(x), y=int(y), width=1, height=1))
+        popover.set_pointing_to(pointing_rect(x, y))
         self._menu_row = row
         popover.connect("closed", lambda p, r=row: self._on_popover_closed(p, r))
         present_context_popover(popover)
@@ -974,7 +975,8 @@ class ConsoleSidebar:
     def _act_controller(self, _action, _param):
         console = self._menu_console
         logger.info("sidebar context action: controller console=%s", console)
-        self.win._open_preferences(page="input", console=console)
+        # The quick setup (issue 1578); its Advanced button is the full page.
+        self.win.open_quick_controller(console)
 
     def _act_open_folder(self, _action, _param):
         console = self._menu_console

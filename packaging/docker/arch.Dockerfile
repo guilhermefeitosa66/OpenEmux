@@ -33,6 +33,9 @@ RUN pacman -Syu --noconfirm \
       webp-pixbuf-loader \
       adwaita-icon-theme \
       hicolor-icon-theme \
+      # The AUR source package unpacks libretro's RetroArch archive on x86_64
+      # (packaging/aur/openemux/PKGBUILD, issue 1557).
+      7zip \
  && pacman -Scc --noconfirm
 
 # makepkg refuses to run as root, and rightly: it unpacks and executes a

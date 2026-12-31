@@ -620,6 +620,7 @@ the Android app has such skins: the desktop app neither sends nor takes one.
 | `NDS` | Nintendo DS | `O2` | Odyssey² |
 | `GC` | Nintendo GameCube | `DC` | Sega Dreamcast |
 | `N3DS` | Nintendo 3DS | `PS2` | PlayStation 2 |
+| `WII` | Nintendo Wii | `POKEMINI` | Pokémon Mini |
 
 A receiver that does not support a console answers its items
 `skip` / `unsupported_console`.

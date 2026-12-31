@@ -548,7 +548,19 @@ class TheThemeButtonTests(WindowCase):
         self.assertIsNotNone(self.win._style_manager_handler)
         self.win._on_close_disconnect_style_manager()
         self.assertIsNone(self.win._style_manager_handler)
+        self.assertIsNone(self.win._high_contrast_handler)
         self.win._on_close_disconnect_style_manager()
+
+    def test_the_window_follows_the_desktops_high_contrast(self):
+        # Issue 1543: the Table's dividers key off .high-contrast, which
+        # follows Adw.StyleManager since GTK 4.14 has no prefers-contrast.
+        manager = self.win._style_manager
+        with mock.patch.object(manager, "get_high_contrast", return_value=True):
+            self.assertTrue(self.win._sync_high_contrast_class())
+        self.assertTrue(self.win.has_css_class("high-contrast"))
+        with mock.patch.object(manager, "get_high_contrast", return_value=False):
+            self.assertFalse(self.win._sync_high_contrast_class())
+        self.assertFalse(self.win.has_css_class("high-contrast"))
 
 
 @needs_display
@@ -2927,6 +2939,37 @@ class BootstrapReportingTests(WindowCase):
             self.said("toast.bootstrap.failed", step="cores_download"), self.toasts
         )
 
+    def test_the_flatpak_migration_is_announced_once(self):
+        # Issue 1558: what the first start of the new Flatpak copied.
+        self.config.set_flatpak_migration({"status": "copied", "copied": {"system": 2, "saves": 1}})
+        self.win._maybe_announce_flatpak_migration()
+        self.assertEqual(self.toasts, [self.said("toast.flatpak_migration.copied", count=3)])
+        self.win._maybe_announce_flatpak_migration()
+        self.assertEqual(len(self.toasts), 1)
+        self.assertTrue(self.config.get_flatpak_migration()["announced"])
+
+    def test_each_flatpak_migration_outcome_says_its_own(self):
+        for status in ("unreadable", "no_space", "failed"):
+            with self.subTest(status=status):
+                self.toasts.clear()
+                self.config.set_flatpak_migration({"status": status, "copied": {}})
+                self.win._maybe_announce_flatpak_migration()
+                self.assertEqual(self.toasts, [self.said(f"toast.flatpak_migration.{status}", count=0)])
+
+    def test_a_copy_given_up_does_not_promise_another_try(self):
+        self.config.set_flatpak_migration({"status": "failed", "copied": {"system": 1}, "attempts": 3})
+        self.win._maybe_announce_flatpak_migration()
+        self.assertEqual(self.toasts, [self.said("toast.flatpak_migration.stopped", count=1)])
+
+    def test_nothing_to_say_says_nothing(self):
+        self.win._maybe_announce_flatpak_migration()  # never ran: no state
+        for state in ({"status": "nothing", "copied": {}}, {"status": "copied", "copied": {}}):
+            with self.subTest(state=state):
+                self.config.set_flatpak_migration(state)
+                self.win._maybe_announce_flatpak_migration()
+                self.assertTrue(self.config.get_flatpak_migration()["announced"])
+        self.assertEqual(self.toasts, [])
+
     def test_a_successful_retry_is_announced(self):
         self.win.on_bootstrap_finished({"success": True})
         self.assertIn(self.said("toast.bootstrap.completed"), self.toasts)
@@ -3519,6 +3562,108 @@ class TheLanguageChangeTests(WindowCase):
         button = self.win.selection_share_button
         self.assertEqual(button.get_child().get_label(), "Compartilhar")
         self.assertEqual(button.get_tooltip_text(), "Compartilhar por perto")
+
+    def selection_bar_actions(self):
+        """The selection bar's action buttons, in order, without the clear button."""
+        box = self.win.selection_bar.get_child()
+        buttons = []
+        child = box.get_first_child()
+        while child is not None:
+            if isinstance(child, Gtk.Button) and isinstance(child.get_child(), Adw.ButtonContent):
+                buttons.append(child)
+            child = child.get_next_sibling()
+        return buttons
+
+    def test_every_selection_bar_action_has_an_icon_and_a_label(self):
+        # Only Share had one (issue 1568).
+        buttons = self.selection_bar_actions()
+        self.assertEqual(
+            [(b.get_child().get_icon_name(), b.get_child().get_label()) for b in buttons],
+            [
+                (icons.SELECT_ALL_ICON, "Select all"),
+                (icons.SYNC_COVERS_ICON, "Sync covers"),
+                (icons.EDIT_ICON, "Edit"),
+                (icons.SHARE_ICON, "Share"),
+                (icons.DELETE_ICON, "Delete"),
+            ],
+        )
+        for button in buttons:
+            # A toolbar would draw an icon-and-label button flat.
+            self.assertTrue(button.has_css_class("raised"))
+            # A narrow window ellipsizes the labels rather than being held wide.
+            self.assertTrue(button.get_child().get_can_shrink())
+        self.assertIs(buttons[-1], self.win.selection_delete_button)
+        self.assertTrue(self.win.selection_delete_button.has_css_class("destructive-action"))
+        self.assertEqual(
+            [b for b in buttons if b.has_css_class("destructive-action")],
+            [self.win.selection_delete_button],
+        )
+
+    def test_the_selection_bar_follows_the_new_locale(self):
+        # Four of its labels and the clear tooltip were set once (gap P-13).
+        with mock.patch.object(self.win, "refresh_library"):
+            self.win._apply_language_change("pt_BR")
+        buttons = self.selection_bar_actions()
+        self.assertEqual(
+            [b.get_child().get_label() for b in buttons],
+            ["Selecionar tudo", "Sincronizar capas", "Editar", "Compartilhar", "Excluir"],
+        )
+        self.assertEqual(buttons[0].get_child().get_icon_name(), icons.SELECT_ALL_ICON)
+        clear = self.win.selection_bar.get_child().get_last_child()
+        self.assertEqual(clear.get_tooltip_text(), "Limpar seleção")
+
+    def test_a_narrow_window_keeps_the_icons_and_drops_the_labels(self):
+        buttons = self.selection_bar_actions()
+        share = self.win.selection_share_button
+        self.assertIsNone(buttons[0].get_tooltip_text())
+        self.win.narrow_breakpoint.emit("apply")
+        self.assertEqual([b.get_child().get_label() for b in buttons], [""] * 5)
+        self.assertEqual(
+            [b.get_child().get_icon_name() for b in buttons],
+            [icons.SELECT_ALL_ICON, icons.SYNC_COVERS_ICON, icons.EDIT_ICON, icons.SHARE_ICON,
+             icons.DELETE_ICON],
+        )
+        # The tooltip names an icon-only button; Share keeps its own.
+        self.assertEqual(
+            [b.get_tooltip_text() for b in buttons],
+            ["Select all", "Sync covers", "Edit", "Share Nearby", "Delete"],
+        )
+        # A language change while narrow does not bring the labels back.
+        with mock.patch.object(self.win, "refresh_library"):
+            self.win._apply_language_change("pt_BR")
+        self.assertEqual(buttons[0].get_child().get_label(), "")
+        self.assertEqual(buttons[0].get_tooltip_text(), "Selecionar tudo")
+        self.win.narrow_breakpoint.emit("unapply")
+        self.assertEqual(buttons[0].get_child().get_label(), "Selecionar tudo")
+        self.assertIsNone(buttons[0].get_tooltip_text())
+        self.assertEqual(share.get_child().get_label(), "Compartilhar")
+        self.assertEqual(share.get_tooltip_text(), "Compartilhar por perto")
+
+    def test_an_icon_only_button_keeps_its_accessible_name(self):
+        named = []
+        real = Gtk.Button.update_property
+
+        def record(button, properties, values):
+            if properties == [Gtk.AccessibleProperty.LABEL]:
+                named.append(values[0])
+            return real(button, properties, values)
+
+        with mock.patch.object(Gtk.Button, "update_property", record):
+            self.win.narrow_breakpoint.emit("apply")
+        self.assertEqual(named, ["Select all", "Sync covers", "Edit", "Share", "Delete"])
+        self.win.narrow_breakpoint.emit("unapply")
+
+    def test_the_icons_leave_the_selection_bar_narrower_than_before(self):
+        # Before the icons its labels could not shrink at all, so the bar asked
+        # for 601 px in English and 653 px in Portuguese, the longest labels.
+        # With them the labels ellipsize: the icons add nothing to its minimum.
+        with mock.patch.object(self.win, "refresh_library"):
+            self.win._apply_language_change("pt_BR")
+        minimum, natural, _b, _b2 = self.win.selection_bar.get_child().measure(
+            Gtk.Orientation.HORIZONTAL, -1
+        )
+        self.assertLess(minimum, natural)
+        self.assertLess(minimum, 601)
 
     def test_the_translated_strings_follow_the_new_locale(self):
         english = self.win.t("app.title")
@@ -4130,10 +4275,19 @@ class TheDeferredAssetDownloadTests(WindowCase):
         self.assertFalse(self.win._start_deferred_asset_download())
         self.assertEqual(len(self.win.tasks), 0)
 
-    def test_inside_a_flatpak_nothing_starts(self):
-        self.config.mark_deferred_assets_pending()
-        with mock.patch.object(window_module, "is_running_in_flatpak", return_value=True):
-            self.assertFalse(self.win._start_deferred_asset_download())
+    def test_with_the_sweep_done_only_the_system_files_are_fetched(self):
+        # Issue 1513, on every package since the Flatpak bundles RetroArch.
+        fake = mock.Mock()
+        fake.download_menu_assets.return_value = {"assets_only": True, "failed": 0, "cancelled": False}
+        with mock.patch.object(window_module, "owed_packs", return_value=["Dolphin"]), \
+                mock.patch.object(window_module, "FirstBootBootstrapper", return_value=fake), \
+                mock.patch.object(window_module, "Thread") as thread:
+            self.assertTrue(self.win._start_deferred_asset_download())
+            self.assertEqual(self.win.banner.get_title(), self.said("status.system_files.downloading"))
+            thread.call_args.kwargs["target"]()
+        fake.download_menu_assets.assert_called_once()
+        fake.download_deferred_assets.assert_not_called()
+        self.assertTrue(self.pump_until(lambda: not self.win._core_job_running))
 
     def test_a_second_start_while_one_runs_is_refused(self):
         self.config.mark_deferred_assets_pending()
@@ -4379,13 +4533,6 @@ class TheMissingCoreRepairTests(WindowCase):
         ] = {"enabled": False}
         with mock.patch.object(window_module, "Thread") as thread:
             self.assertFalse(REAL_CORE_REPAIR(self.win))
-        thread.assert_not_called()
-
-    def test_inside_a_flatpak_nothing_starts(self):
-        with mock.patch.object(
-            window_module, "is_running_in_flatpak", return_value=True
-        ), mock.patch.object(window_module, "Thread") as thread:
-            self.assertFalse(REAL_CORE_REPAIR(self.win, manual=True))
         thread.assert_not_called()
 
     def test_what_each_outcome_says(self):
@@ -4730,13 +4877,6 @@ class UpdatingTheInstalledCoresTests(WindowCase):
             self.assertFalse(self.win._start_core_update())
         thread.assert_not_called()
         self.assertEqual(self.toasts, [self.said("toast.cores.verify.busy")])
-
-    def test_inside_a_flatpak_nothing_starts(self):
-        with mock.patch.object(
-            window_module, "is_running_in_flatpak", return_value=True
-        ), mock.patch.object(window_module, "Thread") as thread:
-            self.assertFalse(self.win._start_core_update())
-        thread.assert_not_called()
 
     def test_what_each_outcome_says(self):
         say = self.win._core_update_message

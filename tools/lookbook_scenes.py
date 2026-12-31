@@ -155,6 +155,16 @@ def prefs_bios_ps2(ctx):
     ctx.dialog_cleanup()
 
 
+@scene("desktop/prefs-bios-pokemini", state="optional", settle=1.0)
+def prefs_bios_pokemini(ctx):
+    """The Pokémon Mini's BIOS row (issue 1513): bios.min, optional, since
+    PokeMini boots with a free BIOS of its own."""
+    _add_pokemini_games(ctx, count=1)
+    ctx.show("SFC", view_mode="cover")
+    ctx.win.open_bios_settings("POKEMINI")
+    ctx.dialog_cleanup()
+
+
 @scene("patterns/undo-toast", state="toast", themes=("dark",))
 def undo_toast(ctx):
     from gi.repository import Adw
@@ -230,6 +240,13 @@ def _selection(ctx):
 
 scene("desktop/selection", state="selection")(_selection)
 scene("patterns/selection-bar", state="selection", themes=("dark",))(_selection)
+
+
+@scene("desktop/selection-narrow", state="selection, narrow", size=(520, 800), themes=("dark",))
+def selection_narrow(ctx):
+    # The labels ellipsize before the bar outgrows the window (issue 1568).
+    _selection(ctx)
+    ctx.win.split_view.set_show_content(True)
 
 
 @scene("desktop/context-menu", state="open", settle=1.0)
@@ -371,6 +388,66 @@ def cartridge_grid_ps2(ctx):
     ctx.show("PS2", view_mode="cartridge")
 
 
+def _add_games(ctx, console, shelf, count=6, labels=True):
+    """Games of a console the demo library has none of, for one scene (the
+    Wii and the Pokémon Mini, issue 1513), as the 3DS's: ``shelf``'s made-up
+    titles and drawings, empty files; a label only for a frame that has one."""
+    import shutil
+
+    import demo_library
+    from openemux.core.scraper import COVER_ART, LABEL_ART, get_art_path_candidates
+
+    folder = ctx.stage.roms / console
+    ctx.cleanups.append(lambda: shutil.rmtree(folder, ignore_errors=True))
+    aspect = demo_library.label_aspect(console) if labels else None
+    for index, title in enumerate(demo_library.TITLES[shelf][:count]):
+        rom = folder / demo_library.rom_filename(title, console)
+        rom.parent.mkdir(parents=True, exist_ok=True)
+        rom.write_bytes(b"")
+        art = [(COVER_ART, demo_library.cover_svg(shelf, index, title))]
+        if labels:
+            art.append((LABEL_ART, demo_library.label_svg(shelf, index, title, aspect)))
+        for kind, svg in art:
+            path = get_art_path_candidates(ctx.stage.roms, console, rom.stem, kind)[0]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(demo_library.render_png(svg))
+    done = []
+    ctx.win._rescan_all_consoles(show_toast=False)
+    ctx.win.run_after_rescan(lambda: done.append(True))
+    for _ in range(200):
+        if done:
+            break
+        ctx.pump(0.05)
+
+
+def _add_wii_games(ctx, count=6):
+    _add_games(ctx, "WII", "SFC", count, labels=False)
+
+
+def _add_pokemini_games(ctx, count=6):
+    _add_games(ctx, "POKEMINI", "GB", count)
+
+
+@scene("desktop/cartridge-grid-wii", settle=1.5)
+def cartridge_grid_wii(ctx):
+    """The Wii keep case (issue 1513): the box art behind its sleeve."""
+    _add_wii_games(ctx)
+    games = ctx.win.playlist_manager.load_playlist("WII")
+    for game, color in zip(games, ("default", "black", "red", "clear")):
+        ctx.win.config_manager.cartridge_colors.set_rom_color(game["path"], "WII", color)
+    ctx.show("WII", view_mode="cartridge")
+
+
+@scene("desktop/cartridge-grid-pokemini", settle=1.5)
+def cartridge_grid_pokemini(ctx):
+    """The Pokémon Mini cartridge (issue 1513), its label in the window."""
+    _add_pokemini_games(ctx)
+    games = ctx.win.playlist_manager.load_playlist("POKEMINI")
+    for game, color in zip(games, ("default", "blue", "green", "clear")):
+        ctx.win.config_manager.cartridge_colors.set_rom_color(game["path"], "POKEMINI", color)
+    ctx.show("POKEMINI", view_mode="cartridge")
+
+
 @scene("desktop/cartridge-grid-3ds", settle=1.5)
 def cartridge_grid_3ds(ctx):
     _add_3ds_games(ctx)
@@ -444,6 +521,48 @@ def statistics_empty(ctx):
 @scene("desktop/table-view")
 def table_view(ctx):
     ctx.show("SFC", view_mode="list")
+
+
+@scene("desktop/table-achievements", state="achievements")
+def table_achievements(ctx):
+    # Issue 1545: the trophy and the bar in the Table's Achievements column,
+    # one game of each state the card has (in progress, none unlocked,
+    # mastered, no set), from a made-up progress, never an account.
+    from openemux.core.achievements_cache import Progress
+
+    win = ctx.win
+    roms = win.playlist_manager.load_playlist("SFC")
+    sets = [(15, 40), (0, 24), (32, 32), None, (7, 50), (41, 60)]
+    progress = {
+        rom["path"]: Progress(index + 1, total, awarded, 0)
+        for index, (rom, counts) in enumerate(zip(roms, sets))
+        if counts is not None
+        for awarded, total in [counts]
+    }
+    achievements = win.achievements
+    ctx.patch_object(achievements, "_enabled", new=True)
+    ctx.patch_object(achievements.cache, "progress_for", side_effect=lambda path: progress.get(str(path)))
+    config = win.config_manager
+    before = config.get_table_columns()
+    ctx.actions.tool_set_table_columns({"columns": ["achievements"]})
+    ctx.cleanups.append(lambda: ctx.actions.tool_set_table_columns({"columns": before}))
+    ctx.show("SFC", view_mode="list")
+    win.pages.invalidate_contents()
+    win._reload_current_page()
+
+
+@scene("desktop/table-dividers", state="selection")
+def table_dividers(ctx):
+    # Issue 1543: the column dividers over striped and selected rows, with
+    # columns that fit the window, so the last one shows it has none.
+    config = ctx.win.config_manager
+    before = config.get_table_columns()
+    ctx.actions.tool_set_table_columns({"columns": ["genre", "players", "region", "release_date"]})
+    ctx.cleanups.append(lambda: ctx.actions.tool_set_table_columns({"columns": before}))
+    ctx.show("SFC", view_mode="list")
+    grid = ctx.grid("SFC")
+    grid.selection._apply(grid.entries()[1:3])
+    ctx.cleanups.append(lambda: ctx.win.leave_selection_mode(clear=True))
 
 
 @scene("desktop/all-grouped", settle=1.0)
@@ -583,6 +702,102 @@ def details_play_together(ctx):
     ctx.pump(0.5)
     details = ctx.win.get_visible_dialog()
     details._on_play_together(details.play_together_button)
+    ctx.dialog_cleanup()
+
+
+def _retroarch_changes(ctx, rom):
+    """Made-up settings the user changed in RetroArch for ``rom`` (issue 1567)."""
+    store = ctx.win.config_manager.retroarch_user
+    store.merge(rom["path"], rom["console"], "config", {"rewind_granularity": "4"})
+    ctx.cleanups.append(lambda: store.discard(rom["path"]))
+
+
+@scene("desktop/details-retroarch-changes", state="changed in RetroArch", settle=1.0)
+def details_retroarch_changes(ctx):
+    ctx.show("SFC", view_mode="cover")
+    rom = ctx.game("SFC", 0)
+    _retroarch_changes(ctx, rom)
+    ctx.win.open_game_details(rom, tab="summary")
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/details-retroarch-discard", state="discard question", settle=1.0)
+def details_retroarch_discard(ctx):
+    ctx.show("SFC", view_mode="cover")
+    rom = ctx.game("SFC", 0)
+    _retroarch_changes(ctx, rom)
+    ctx.win.open_game_details(rom, tab="summary")
+    ctx.pump(0.5)
+    ctx.win.get_visible_dialog().ask_discard_changes()
+    ctx.dialog_cleanup()
+
+
+# -- desktop: Graphics settings (issue 1530) --------------------------------
+
+def _graphics_game(ctx):
+    """A made-up GameCube game on dolphin: the demo library has no 3D console.
+
+    The dialog asks which core the game runs with; the gallery's box has no
+    dolphin installed, so the answer is pinned for the scene.
+    """
+    from openemux.ui import graphics_dialog
+
+    real = graphics_dialog.game_core
+    graphics_dialog.game_core = lambda win, rom: "dolphin_libretro.so"
+    ctx.cleanups.append(lambda: setattr(graphics_dialog, "game_core", real))
+    rom = {"path": "/demo/GC/Star Racer.iso", "console": "GC", "name": "Star Racer"}
+    store = ctx.win.config_manager.core_options
+    store.set_for_rom(rom["path"], "GC", "dolphin_libretro.so", "dolphin_efb_scale", "3")
+    ctx.cleanups.append(lambda: store.forget_rom(rom["path"]))
+    return rom
+
+
+@scene("desktop/graphics-game", state="a game's own value, a test result", size=(1280, 1000), settle=1.0)
+def graphics_game(ctx):
+    from openemux.core import graphics_bench
+    from openemux.ui.graphics_dialog import BenchController, GraphicsDialog
+
+    ctx.show("SFC", view_mode="cover")
+    rom = _graphics_game(ctx)
+    dialog = GraphicsDialog(ctx.win, rom=rom)
+    # The answer a test gave: what the dialog shows before anything is saved.
+    dialog.controller = BenchController(ctx.win, rom)
+    dialog._on_done(graphics_bench.Recommendation(
+        "dolphin_efb_scale", "4", "3", graphics_bench.REASON_LIMIT, {"value": "4", "missed": "5"},
+        {"1": 410.0, "2": 260.0, "3": 140.0, "4": 82.0, "5": 51.0}, True,
+    ), None)
+    dialog.present(ctx.win)
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/graphics-console", state="a console's settings", size=(1280, 1000), settle=1.0)
+def graphics_console(ctx):
+    from openemux.ui.graphics_dialog import GraphicsDialog
+
+    config = ctx.win.config_manager
+    before = config.get_console_core_override("PS2")
+    config.set_console_core_override("PS2", "pcsx2_libretro.so")
+    ctx.cleanups.append(lambda: config.set_console_core_override("PS2", before))
+    ctx.show("SFC", view_mode="cover")
+    GraphicsDialog(ctx.win, console="PS2").present(ctx.win)
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/graphics-ds", state="the DS screen layout", size=(1280, 1000), settle=1.0)
+def graphics_ds(ctx):
+    """Issue 1574: "Screen layout" first, a game's own layout kept from play."""
+    from openemux.ui import graphics_dialog
+    from openemux.ui.graphics_dialog import GraphicsDialog
+
+    real = graphics_dialog.game_core
+    graphics_dialog.game_core = lambda win, rom: "desmume_libretro.so"
+    ctx.cleanups.append(lambda: setattr(graphics_dialog, "game_core", real))
+    rom = {"path": "/demo/NDS/Pocket Garden.nds", "console": "NDS", "name": "Pocket Garden"}
+    store = ctx.win.config_manager.core_options
+    store.set_for_rom(rom["path"], "NDS", "desmume_libretro.so", "desmume_screens_layout", "hybrid/top")
+    ctx.cleanups.append(lambda: store.forget_rom(rom["path"]))
+    ctx.show("SFC", view_mode="cover")
+    GraphicsDialog(ctx.win, rom=rom).present(ctx.win)
     ctx.dialog_cleanup()
 
 
@@ -897,6 +1112,16 @@ def _versioned_cores(ctx):
 
 scene("desktop/prefs-library", settle=0.5)(_prefs("library"))
 scene("desktop/prefs-input", settle=0.5)(_prefs("input", "SFC"))
+
+
+@scene("desktop/prefs-console-folders", settle=1.0)
+def prefs_console_folders(ctx):
+    """Library's Console Folders subpage: a row per console, its icon first (issue 1544)."""
+    ctx.show("SFC", view_mode="cover")
+    prefs = ctx.win._open_preferences(page="library")
+    ctx.dialog_cleanup()
+    ctx.pump(0.3)
+    prefs._console_folders_row.emit("activated")
 # Each core named with its version, "melonDS v1.1" (issue 1405).
 scene("desktop/prefs-cores", settle=0.5)(_prefs("cores", before=_versioned_cores))
 
@@ -1016,17 +1241,54 @@ def library_restore_narrow(ctx):
 
 @scene("desktop/prefs-input-ps2", settle=1.0)
 def prefs_input_ps2(ctx):
+    _prefs_input_drawing(ctx, "PS2")
+
+
+@scene("desktop/quick-controller", size=(1280, 1000), settle=1.0)
+def quick_controller(ctx):
+    """The quick controller setup of a console page (issue 1578)."""
+    ctx.show("PS", view_mode="cover")
+    ctx.win.open_quick_controller("PS")
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/quick-controller-narrow", state="capturing, narrow", size=(520, 900),
+       themes=("dark",), settle=1.0)
+def quick_controller_narrow(ctx):
+    """Narrow: a bottom sheet, the bar wrapping, Save state waiting for a key."""
+    ctx.show("SFC", view_mode="cover")
+    dialog = ctx.win.open_quick_controller("SFC")
+    ctx.dialog_cleanup()
+    ctx.pump(0.3)
+    dialog._start_capture("save_state", False)
+    ctx.cleanups.append(dialog._cancel_capture)
+
+
+def _prefs_input_drawing(ctx, console, anchor="_drawing_group", above=70):
+    """Preferences, Input, scrolled to ``console``'s ``anchor`` widget."""
     from gi.repository import Graphene, Gtk
 
     ctx.show("SFC", view_mode="cover")
-    prefs = ctx.win._open_preferences(page="input", console="PS2")
+    prefs = ctx.win._open_preferences(page="input", console=console)
     ctx.dialog_cleanup()
     ctx.pump(1.0)
-    group = prefs._drawing_group
+    group = getattr(prefs, anchor)
     scroller = group.get_ancestor(Gtk.ScrolledWindow)
     _ok, point = group.compute_point(scroller, Graphene.Point())
     adjustment = scroller.get_vadjustment()
-    adjustment.set_value(adjustment.get_value() + point.y - 70)
+    adjustment.set_value(adjustment.get_value() + point.y - above)
+
+
+@scene("desktop/prefs-input-wii", settle=1.0)
+def prefs_input_wii(ctx):
+    """The Wii (issue 1513): the Wii Remote and Nunchuk drawing, the
+    controller the "Controller type" row's Automatic gives most games."""
+    _prefs_input_drawing(ctx, "WII")
+
+
+@scene("desktop/prefs-input-pokemini", settle=1.0)
+def prefs_input_pokemini(ctx):
+    _prefs_input_drawing(ctx, "POKEMINI")
 
 
 @scene("desktop/theme-picker", settle=0.5, themes=("dark", "light", "nord"))
@@ -1164,23 +1426,93 @@ BP = dict(size=BIG_PICTURE, themes=("dark",))
 BP_THEMED = dict(size=BIG_PICTURE, themes=("dark", "nord", "gruvbox-light"))
 
 
-@scene("big-picture/shelf", state="focus", **BP_THEMED)
-def bp_shelf(ctx):
+def _bp_lift(ctx):
+    """Draw a focused picture lifted, as with animations on (issue 1534).
+
+    The gallery runs with ``gtk-enable-animations`` off, the reduced-motion
+    look: only the shadow. ``.animated`` on the window adds the scale.
+    """
+    if not ctx.win.has_css_class("animated"):
+        ctx.win.add_css_class("animated")
+        ctx.cleanups.append(lambda: ctx.win.remove_css_class("animated"))
+
+
+def _bp_played(ctx):
+    """Three games played at different times, so Home's row is in an order."""
+    _play_log(ctx)
+    ctx.win.play_history.update_many({
+        ctx.game(console)["path"]: {"last_played": time.time() - hours * 3600, "play_count": 1}
+        for console, hours in (("PS", 2), ("SFC", 5), ("GBA", 30))
+    })
+
+
+@scene("big-picture/home", state="focus", settle=1.0, **BP_THEMED)
+def bp_home(ctx):
+    """Home (issue 1534): Jump back in over the consoles, the first game focused."""
+    _bp_lift(ctx)
+    _bp_played(ctx)
     shell = ctx.big_picture()
-    shell.shelf.cards[0].grab_focus()
+    shell.home.refresh()
+    ctx.pump(0.5)
+    shell.home.focus_default()
     ctx.win.navigation.refresh_hints(force=True)
 
 
-@scene("big-picture/shelf-trophies", state="Trophy Case focus", **BP)
-def bp_shelf_trophies(ctx):
+@scene("big-picture/home-nothing-played", state="card focus", **BP)
+def bp_home_nothing_played(ctx):
+    ctx.patch_object(ctx.win.pages, "recent_entries", return_value=[])
+    shell = ctx.big_picture()
+    shell.home.refresh()
+    shell.home.cards[0].grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/home-empty", state="empty library", **BP)
+def bp_home_empty(ctx):
+    shell = ctx.big_picture()
+    ctx.patch_object(shell, "game_count", return_value=0)
+    shell.home.refresh()
+    shell.home.focus_default()
+    ctx.win.navigation.refresh_hints(force=True)
+    ctx.pump(0.3)
+    ctx.win.queue_draw()  # the sections just hidden leave no trace in the capture
+
+
+def _bp_collections(ctx):
+    _trophies(ctx)
+    win = ctx.win
+    win.playlist_manager.toggle_favorite(ctx.game("SFC", 0))  # no toast in the picture
+    slug = win.collection_manager.create("Couch co-op")
+    win.collection_manager.add(slug, [ctx.game("SFC", 1)["path"], ctx.game("FC", 0)["path"]])
+    win.refresh_library(force=True)
+    ctx.pump(0.3)
+    shell = ctx.big_picture()
+    shell.switch_tab("collections")
+    ctx.pump(0.3)
+    return shell
+
+
+@scene("big-picture/collections", state="Trophy Case focus", **BP)
+def bp_collections(ctx):
     from openemux.ui.scopes import TROPHIES_ID
 
-    _trophies(ctx)
-    shell = ctx.big_picture()
-    shell.shelf.refresh()
-    ctx.pump(0.3)
-    next(card for card in shell.shelf.cards if card.scope_id == TROPHIES_ID).grab_focus()
+    shell = _bp_collections(ctx)
+    page = shell.collections_page()
+    next(card for card in page.cards if card.scope_id == TROPHIES_ID).grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/collections-empty", state="empty", **BP)
+def bp_collections_empty(ctx):
+    shell = ctx.big_picture()
+    shell.switch_tab("collections")
+    page = shell.collections_page()
+    ctx.patch_object(page, "scopes", return_value=[])
+    page.refresh()
+    page.focus_default()
+    ctx.pump(0.3)
+    ctx.win.navigation.refresh_hints(force=True)
+    ctx.win.queue_draw()
 
 
 @scene("big-picture/trophy-case", **BP, settle=1.0)
@@ -1189,43 +1521,78 @@ def bp_trophy_case(ctx):
 
     _trophies(ctx)
     shell = ctx.big_picture()
-    shell.open_library(TROPHIES_ID)
+    shell.switch_tab("collections")
+    shell.open_collection(TROPHIES_ID)
     ctx.pump(0.8)
 
 
-@scene("big-picture/shelf-3ds", state="focus", **BP)
-def bp_shelf_3ds(ctx):
+@scene("big-picture/home-3ds", state="focus", **BP)
+def bp_home_3ds(ctx):
     _add_3ds_games(ctx)
-    shell = ctx.big_picture()
-    card = next(card for card in shell.shelf.cards if card.has_css_class("bp-shelf-n3ds"))
-    card.grab_focus()
-    ctx.win.navigation.refresh_hints(force=True)
+    _focus_console_card(ctx, "bp-shelf-n3ds")
 
 
-@scene("big-picture/shelf-ps2", state="focus", **BP)
-def bp_shelf_ps2(ctx):
+@scene("big-picture/home-ps2", state="focus", **BP)
+def bp_home_ps2(ctx):
     _add_ps2_games(ctx)
+    _focus_console_card(ctx, "bp-shelf-ps2")
+
+
+@scene("big-picture/home-wii", state="focus", **BP)
+def bp_home_wii(ctx):
+    _add_wii_games(ctx)
+    _focus_console_card(ctx, "bp-shelf-wii")
+
+
+@scene("big-picture/home-pokemini", state="focus", **BP)
+def bp_home_pokemini(ctx):
+    _add_pokemini_games(ctx)
+    _focus_console_card(ctx, "bp-shelf-pokemini")
+
+
+def _focus_console_card(ctx, css_class):
+    """A console's tall card on Home, focused and scrolled to."""
+    ctx.patch_object(ctx.win.pages, "recent_entries", return_value=[])
     shell = ctx.big_picture()
-    card = next(card for card in shell.shelf.cards if card.has_css_class("bp-shelf-ps2"))
+    shell.home.refresh()
+    card = next(card for card in shell.home.cards if card.has_css_class(css_class))
     card.grab_focus()
+    ctx.pump(0.3)
     ctx.win.navigation.refresh_hints(force=True)
 
 
 @scene("foundations/focus-fill-big-picture", state="gamepad focus", **BP)
 def bp_focus_fill(ctx):
+    ctx.patch_object(ctx.win.pages, "recent_entries", return_value=[])
     shell = ctx.big_picture()
-    shell.shelf.cards[1].grab_focus()
+    shell.home.refresh()
+    shell.home.cards[1].grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 
 
-@scene("big-picture/rail-desktop", state="focus", **BP)
-def bp_rail(ctx):
+@scene("big-picture/tabs-desktop", state="focus", **BP)
+def bp_tabs_desktop(ctx):
     shell = ctx.big_picture()
-    shell.rail.desktop.grab_focus()
+    shell.tab_bar.desktop_button.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/tabs-gamepad", state="gamepad, tab focus", **BP)
+def bp_tabs_gamepad(ctx):
+    """The bar with a pad in hand: LB and RB beside the tabs (issue 1534)."""
+    shell = ctx.big_picture()
+    shell.switch_tab("library")
+    ctx.pump(0.5)
+    nav = ctx.win.navigation
+    ctx.patch_object(nav, "gamepad_connected", new=True)
+    nav._set_source("gamepad")
+    shell.tab_bar.focus_current()
+    ctx.pump(0.2)
+    nav.refresh_hints(force=True)
 
 
 def _bp_games(ctx, view):
+    _bp_lift(ctx)
     ctx.win.config_manager.set_big_picture_view_mode(view)
     shell = ctx.big_picture()
     shell.open_library("GBA")
@@ -1252,15 +1619,58 @@ def bp_games_list(ctx):
     _bp_games(ctx, "list")
 
 
-@scene("big-picture/games-chips", state="chip focus", **BP, settle=1.0)
-def bp_games_chips(ctx):
+@scene("big-picture/games-filter", state="two facets on", **BP, settle=1.0)
+def bp_games_filter(ctx):
+    """The Filter chip's chooser (issue 1534): any number of facets, All clears."""
     from openemux.core import library_facets
 
     shell = _bp_games(ctx, "cover")
     games = shell.library
-    games.toggle_facet(library_facets.FAVORITES)
-    games.sync_facets()
-    games.facet_chips[library_facets.FAVORITES].grab_focus()
+    games.set_facets({library_facets.FAVORITES, library_facets.NEVER_PLAYED})
+    games.open_filter()
+    ctx.pump(0.5)
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/games-header", state="Sort focus", **BP, settle=1.0)
+def bp_games_header(ctx):
+    """Menu on the games: the Sort chip, Filter beside it (issue 1534)."""
+    from openemux.core import library_facets
+
+    shell = _bp_games(ctx, "cover")
+    games = shell.library
+    games.set_facets({library_facets.FAVORITES})
+    games.focus_header()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/games-collection", state="from Collections", **BP, settle=1.0)
+def bp_games_collection(ctx):
+    """A collection's games, pushed over Collections with the way back."""
+    shell = _bp_collections(ctx)
+    from openemux.ui.scopes import FAVORITES_ID
+
+    shell.open_collection(FAVORITES_ID)
+    ctx.pump(0.8)
+    shell.library.focus_default()
+    ctx.pump(0.3)
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/games-notices", state="task and cores chips", **BP, settle=1.0)
+def bp_games_notices(ctx):
+    """The tasks as chips in the games page's header row (issue 1527)."""
+    from openemux.core.core_offers import CoreOfferState
+
+    shell = _bp_games(ctx, "cartridge")
+    task = ctx.win.tasks.begin("covers", "Syncing covers", total=278)
+    ctx.win.tasks.update(task, current=4)
+    ctx.cleanups.append(lambda: ctx.win.tasks.finish(task))
+    outdated = ["mgba_libretro.so", "gpsp_libretro.so"]
+    _cores_offer(ctx, CoreOfferState(outdated=outdated, outdated_by_console={"GBA": outdated}))
+    shell.sync_status()
+    ctx.pump(0.3)
+    shell.library.banners.cores.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 
 
@@ -1272,39 +1682,85 @@ def bp_games_selection(ctx):
     ctx.cleanups.append(lambda: ctx.win.leave_selection_mode(clear=True))
 
 
+def _bp_card(ctx, console="GBA", index=0, view=None):
+    """A game's details card over the games page it opens from (issue 1535).
+
+    The card's backdrop is a still of that page, so the page is drawn first.
+    """
+    config = ctx.win.config_manager
+    if view is not None:
+        before = config.get_big_picture_settings()["view_mode"]
+        config.set_big_picture_view_mode(view)
+        ctx.cleanups.append(lambda: config.set_big_picture_view_mode(before))
+    shell = ctx.big_picture()
+    shell.open_library(console)
+    ctx.pump(0.8)
+    shell.library.focus_default()
+    ctx.pump(0.5)
+    shell.open_details(ctx.game(console, index))
+    ctx.pump(0.8)
+    return shell
+
+
 @scene("big-picture/details", **BP, settle=1.0)
 def bp_details(ctx):
-    # Big Picture's cartridge view (its default): the page shows the
-    # cartridge (issue 1275).
-    shell = ctx.big_picture()
-    shell.open_details(ctx.game("GBA", 0))
+    # Big Picture's cartridge view (its default): the card shows the
+    # cartridge (issue 1275), Continue focused.
+    _bp_card(ctx)
 
 
 @scene("big-picture/details-cover", state="opened from the cover view", **BP, settle=1.0)
 def bp_details_cover(ctx):
-    config = ctx.win.config_manager
-    before = config.get_big_picture_settings()["view_mode"]
-    config.set_big_picture_view_mode("cover")
-    ctx.cleanups.append(lambda: config.set_big_picture_view_mode(before))
-    shell = ctx.big_picture()
-    shell.open_details(ctx.game("GBA", 0))
+    _bp_card(ctx, view="cover")
+
+
+@scene("big-picture/details-card-states", state="a save state focused", **BP, settle=1.0)
+def bp_details_card_states(ctx):
+    """The card's save states row (issue 1535): the automatic state and two slots."""
+    from openemux.core import save_states
+
+    win = ctx.win
+    game = ctx.game("GBA", 0)
+    win.config_manager.set_auto_resume(True)
+    states = win.config_manager.get_console_states_dir("GBA")
+    states.mkdir(parents=True, exist_ok=True)
+    stem = save_states.rom_state_stem(game["path"])
+    from pathlib import Path
+
+    from gi.repository import GdkPixbuf
+
+    made = [states / f"{stem}.state.auto"]
+    made[0].write_bytes(b"\0")
+    for slot, colour in ((1, 0x3B82F6FF), (2, 0xF59E0BFF)):
+        # A plain made-up screenshot per slot: a colour, never a game's frame.
+        state = states / f"{stem}.state{slot}"
+        state.write_bytes(b"\0")
+        shot = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 160, 120)
+        shot.fill(colour)
+        shot.savev(str(state) + ".png", "png", [], [])
+        made += [state, Path(str(state) + ".png")]
+    ctx.cleanups.append(lambda: [path.unlink(missing_ok=True) for path in made])
+    shell = _bp_card(ctx)
+    detail = shell._details.detail
+    detail.state_tiles[1].grab_focus()
+    win.navigation.refresh_hints(force=True)
 
 
 @scene("big-picture/details-rows", state="row focus", **BP, settle=0.5)
 def bp_details_rows(ctx):
     _versioned_cores(ctx)
-    shell = ctx.big_picture()
-    shell.open_details(ctx.game("GBA", 0))
-    ctx.pump(0.8)
+    shell = _bp_card(ctx)
     shell._details.detail.core_row.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 
 
 @scene("big-picture/details-hidden", state="Unhide row focus", **BP, settle=0.5)
 def bp_details_hidden(ctx):
-    shell = ctx.big_picture()
     game = ctx.game("GBA", 0)
     _hide(ctx, game)
+    shell = ctx.big_picture()
+    shell.open_library("GBA")
+    ctx.pump(0.8)
     shell.open_details(game)
     ctx.pump(0.8)
     shell._details.detail.hide_row.grab_focus()
@@ -1320,14 +1776,34 @@ def bp_chooser(ctx):
     shell._details.detail._open_core_chooser()
 
 
+@scene("big-picture/graphics", state="a game's Graphics list", **BP, settle=0.5)
+def bp_graphics(ctx):
+    """The details page's Graphics list (issue 1530): the test first, then each setting."""
+    rom = _graphics_game(ctx)
+    shell = ctx.big_picture()
+    shell.open_details(ctx.game("GBA", 0))
+    ctx.pump(0.5)
+    detail = shell._details.detail
+    detail.rom = rom
+    detail._open_graphics()
+
+
 @scene("big-picture/details-play-together", state="Play together focus", **BP, settle=1.0)
 def bp_details_play_together(ctx):
-    """A game that plays together: Play and Play together on one line (issue 1274)."""
-    shell = ctx.big_picture()
-    shell.open_details(ctx.game("SFC", 0))
-    ctx.pump(0.8)
+    """A game that plays together: its Play together row (issues 1274, 1535)."""
+    shell = _bp_card(ctx, "SFC")
     detail = shell._details.detail
-    detail.play_together_button.grab_focus()
+    detail.play_together_row.grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/details-retroarch-changes", state="Discard changes focus", **BP, settle=1.0)
+def bp_details_retroarch_changes(ctx):
+    """A game changed in RetroArch: the badge, and Discard changes (issue 1567)."""
+    _retroarch_changes(ctx, ctx.game("SFC", 0))
+    shell = _bp_card(ctx, "SFC")
+    detail = shell._details.detail
+    detail.discard_changes_button.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 
 
@@ -1411,12 +1887,8 @@ def bp_recent_empty(ctx):
 
 @scene("big-picture/recent", state="focus", settle=0.8, **BP)
 def bp_recent(ctx):
-    _play_log(ctx)
     # Last played in an order that is not by name: the picture shows which one it is.
-    ctx.win.play_history.update_many({
-        ctx.game(console)["path"]: {"last_played": time.time() - hours * 3600, "play_count": 1}
-        for console, hours in (("PS", 2), ("SFC", 5), ("GBA", 30))
-    })
+    _bp_played(ctx)
     ctx.big_picture().open_recent()
 
 
@@ -1509,15 +1981,15 @@ def _bp_task_banner(ctx):
     task = ctx.win.tasks.begin("covers", "Syncing covers", total=278)
     ctx.win.tasks.update(task, current=4)
     shell.sync_status()
-    shell.shelf.cards[0].grab_focus()
+    shell.home.cards[0].grab_focus()
     ctx.cleanups.append(lambda: ctx.win.tasks.finish(task))
 
 
-scene("big-picture/shelf-banner", state="task", **BP)(_bp_task_banner)
+scene("big-picture/home-banner", state="task", **BP)(_bp_task_banner)
 scene("patterns/bp-task-banner", state="task", **BP)(_bp_task_banner)
 
 
-@scene("big-picture/shelf-cores-banner", state="update", **BP)
+@scene("big-picture/home-cores-banner", state="update", **BP)
 def bp_cores_banner(ctx):
     from openemux.core.core_offers import CoreOfferState
 
@@ -1525,7 +1997,53 @@ def bp_cores_banner(ctx):
     outdated = ["snes9x_libretro.so", "genesis_plus_gx_libretro.so", "mgba_libretro.so"]
     _cores_offer(ctx, CoreOfferState(outdated=outdated, outdated_by_console={"SFC": outdated[:1]}))
     shell.sync_status()
-    shell.shelf.cards[0].grab_focus()
+    shell.home.cards[0].grab_focus()
+
+
+class _RunningGame:
+    """A stand-in for a running RetroArch: the pause menu needs one to open over."""
+
+    def poll(self):
+        return None
+
+
+def _bp_pause(ctx, hardcore=False):
+    """The pause menu over a demo game, its command channel stubbed (issue 1536)."""
+    from openemux.ui.bigpicture.pause_menu import PauseMenuWindow
+
+    ctx.big_picture()
+    win = ctx.win
+    runtime = win.runtime_manager
+    rom = ctx.game("SFC", 0)
+    runtime.active_process = _RunningGame()
+    runtime.active_rom = {"path": rom["path"], "console": "SFC"}
+    runtime._launched_at = time.monotonic() - 12 * 60
+    ctx.patch_object(runtime, "send_command", return_value=True)
+    ctx.patch_object(PauseMenuWindow, "fullscreen")
+    if hardcore:
+        store = win.config_manager.achievements
+        for name in ("is_signed_in", "get_enabled", "get_hardcore"):
+            ctx.patch_object(store, name, return_value=True)
+    win.pause_menu = PauseMenuWindow(win)
+    win.pause_menu.set_default_size(*win.get_default_size())
+    win.open_pause_menu()
+    ctx.capture_window = win.pause_menu
+
+    def close():
+        win.pause_menu.close_menu()
+        runtime.active_process = None
+        win.pause_menu.destroy()
+    ctx.cleanups.append(close)
+
+
+@scene("big-picture/pause", state="Continue focus", **BP, settle=1.0)
+def bp_pause(ctx):
+    _bp_pause(ctx)
+
+
+@scene("big-picture/pause-hardcore", state="hardcore", **BP, settle=1.0)
+def bp_pause_hardcore(ctx):
+    _bp_pause(ctx, hardcore=True)
 
 
 @scene("big-picture/splash-error", state="error", **BP)
@@ -1545,4 +2063,4 @@ def bp_text_150(ctx):
     ctx.win.config_manager.set_big_picture_text_size(150)
     shell = ctx.big_picture()
     shell.apply_scale()
-    shell.shelf.cards[0].grab_focus()
+    shell.home.cards[0].grab_focus()

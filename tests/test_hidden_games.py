@@ -422,9 +422,11 @@ class BigPictureTests(BigPictureCase):
         self.pump()
 
     def cards(self):
-        return {card.scope_id: card for card in self.shell.shelf.cards}
+        page = self.shell.collections_page()
+        page.refresh()
+        return {card.scope_id: card for card in page.cards}
 
-    def test_the_shelf_card_and_the_counts(self):
+    def test_the_collections_card_and_the_counts(self):
         self.assertNotIn(HIDDEN_ID, self.cards())
         self.win.playlist_manager.toggle_favorite(self.rom("SFC"))
         self.win.play_history.record_launch(self.rom("SFC")["path"])
@@ -441,13 +443,10 @@ class BigPictureTests(BigPictureCase):
 
     def test_the_hidden_page_names_itself(self):
         self.hide(self.rom("SFC"))
-        self.shell.open_library(HIDDEN_ID)
+        self.shell.open_collection(HIDDEN_ID)
         self.pump()
         self.assertEqual(self.win.current_console, HIDDEN_ID)
-        labels = [self.said("sidebar.hidden"), self.said("big_picture.shelf.library").upper()]
-        self.assertEqual(
-            [self.visible_page().title_label.get_label(), self.visible_page().eyebrow_label.get_label()], labels
-        )
+        self.assertEqual(self.visible_page().title_label.get_label(), self.said("sidebar.hidden"))
 
     def test_the_details_row_hides_and_shows_again_in_place(self):
         rom = self.rom("SFC")

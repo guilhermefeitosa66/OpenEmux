@@ -45,7 +45,6 @@ from openemux.core.paths import (
     default_config_dir,
     default_roms_path,
     from_stored_path,
-    is_running_in_flatpak,
     store_path,
     to_stored_path,
 )
@@ -55,6 +54,7 @@ from openemux.core.cores import CoreConfigStore
 from openemux.core.cartridge_colors import CartridgeColorStore
 from openemux.core.cheats import CheatStore
 from openemux.core.core_options import CoreOptionsStore
+from openemux.core.retroarch_user_layer import UserLayerStore
 from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.retroachievements import AchievementsStore
 from openemux.core.retroarch_log import clamp_volume_db
@@ -190,10 +190,9 @@ def migrate_retroarch_binary(stored):
 #: changing it in triplicate, or the copies drifted apart in silence
 #: (issue #239).
 #:
-#: ``enabled`` is the one value that is not simply a default: a fresh config
-#: turns the updater off inside Flatpak, where core management belongs to the
-#: RetroArch Flatpak's own updater and OpenEmux must not download cores. A
-#: config that already exists keeps whatever it says, and an older one that
+#: ``enabled`` is on everywhere, the Flatpak included since it bundles its own
+#: RetroArch (issue 1558; before that a fresh Flatpak config turned it off,
+#: and the Flatpak migration turns it on once, see first_boot). A config that
 #: predates the key is read as on -- which is what it was.
 #:
 #: ``parallel_downloads`` ships at the ceiling the updater allows itself,
@@ -438,9 +437,7 @@ DEFAULT_CONFIG = {
             "cores": {system_id: [] for system_id in SYSTEM_IDS},
             "updater": {
                 **UPDATER_DEFAULTS,
-                # In Flatpak, core management is delegated to the RetroArch
-                # Flatpak's own updater; OpenEmux must not download cores.
-                "enabled": not is_running_in_flatpak(),
+                "enabled": True,
             },
         },
     },
@@ -649,6 +646,9 @@ class ConfigManager:
         # Per-console core options (issue #296), beside the per-console core
         # and shader choices they sit next to in the UI.
         self.core_options = CoreOptionsStore(self.store_path("core_options"))
+        # What the user changed inside RetroArch, per game (issue 1567).
+        self.retroarch_user = UserLayerStore(self.store_path("retroarch_user"))
+        self.core_options.on_choice = self.retroarch_user.drop_core_options
         # The RetroAchievements account (issue #300). Its own file, owner-only:
         # it holds a token, and config.yaml is not a credential store.
         self.achievements = AchievementsStore(self.store_path("achievements"))
@@ -2171,6 +2171,33 @@ class ConfigManager:
     def _set_deferred_assets(self, value):
         bootstrap = self.config.setdefault("setup", {}).setdefault("bootstrap", {})
         bootstrap["deferred_assets"] = value
+        self.save_config()
+
+    def get_flatpak_migration(self):
+        """What the Flatpak's copy from Flathub's RetroArch did (issue 1558), or ``None``.
+
+        ``{"status", "copied", "kept", "error", "at", "announced"}``, as
+        ``flatpak_migration.MigrationResult.to_state`` stores it; ``None`` until
+        the step has run once.
+        """
+        stored = self.config.get("setup", {}).get("flatpak_retroarch_migration")
+        return dict(stored) if isinstance(stored, dict) else None
+
+    def set_flatpak_migration(self, state):
+        setup = self.config.setdefault("setup", {})
+        setup["flatpak_retroarch_migration"] = {**state, "at": _utc_stamp(), "announced": False}
+        self.save_config()
+
+    def mark_flatpak_migration_announced(self):
+        stored = self.config.get("setup", {}).get("flatpak_retroarch_migration")
+        if isinstance(stored, dict):
+            stored["announced"] = True
+            self.save_config()
+
+    def enable_retroarch_updater(self):
+        """Turn the core updater on (the Flatpak migration, issue 1558)."""
+        retroarch = self.config.setdefault("runtime", {}).setdefault("retroarch", {})
+        retroarch.setdefault("updater", {})["enabled"] = True
         self.save_config()
 
     def get_unavailable_cores(self):

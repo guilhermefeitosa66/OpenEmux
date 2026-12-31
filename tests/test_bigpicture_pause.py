@@ -13,7 +13,8 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 if HAVE_DISPLAY:
     from gi.repository import Gdk, GdkPixbuf, GLib
 
-    from openemux.core import pause_session
+    from openemux.core import core_options, pause_session, pause_trigger
+    from openemux.core.systems import get_system_display_name
     from openemux.ui.bigpicture import pause_menu as pause_module
     from openemux.ui.bigpicture import splash as splash_module
     from openemux.ui.navigation import CTX_BP_PAUSE, CTX_DIALOG
@@ -288,12 +289,17 @@ class ThePauseMenu(BigPictureCase):
         self.assertTrue(menu.has_css_class("big-picture"))
         # Already open: asked again, nothing more.
         self.assertFalse(self.win.open_pause_menu())
-        hints = menu.hints(self.win.navigation.glyphs(), self.win.t)
-        self.assertEqual(hints[-1][1], self.said("big_picture.pause.back_to_game"))
+        g = self.win.navigation.glyphs()
+        hints = menu.hints(g, self.win.t)
+        self.assertEqual(hints, [
+            (g["confirm"], self.said("big_picture.hints.select")),
+            (g["back"], self.said("big_picture.pause.continue")),
+            (g["guide"], self.said("big_picture.pause.continue")),
+        ])
 
     def test_continue_resumes_and_gives_the_screen_back(self):
         menu = self.open()
-        menu.continue_tile.emit("clicked")
+        menu.continue_row.emit("clicked")
         self.assertFalse(self.win.pause_menu_open)
         self.assertEqual(self.sent, [pause_session.PAUSE, pause_session.PAUSE])
         # Escape is B: back to the game; any other key is left alone.
@@ -306,7 +312,7 @@ class ThePauseMenu(BigPictureCase):
         session = menu.session
         self.open()
         self.assertIs(menu.session, session)
-        menu.close_button.emit("clicked")
+        self.assertTrue(menu.handle_back())
         self.assertFalse(self.win.pause_menu_open)
         # Closed by the compositor: Continue too.
         self.open()
@@ -320,23 +326,23 @@ class ThePauseMenu(BigPictureCase):
 
     def test_save_load_and_the_slot(self):
         menu = self.open()
-        self.assertFalse(menu.load_tile.get_sensitive())  # slot 0 is empty
-        self.assertEqual(menu.save_tile.count_label.get_label(), self.said("big_picture.pause.slot_empty", slot=0))
+        self.assertFalse(menu.load_row.get_sensitive())  # slot 0 is empty
+        self.assertEqual(menu.save_row.subtitle_label.get_label(), self.said("big_picture.pause.slot_empty", slot=0))
         self.assertTrue(menu.step_slot(1))
         self.assertEqual(menu.session.slot, 1)
         self.assertEqual(menu.slot_label.get_label(), self.said("details.states.slot", slot=1))
         self.assertTrue(menu.slot_scale.step(-5))  # past the end: stays
         self.assertEqual(menu.session.slot, 1)
-        menu.save_tile.emit("clicked")
+        menu.save_row.emit("clicked")
         self.assertIn("SAVE_STATE_SLOT 1", self.sent)
         self.assertEqual(menu.note_label.get_label(), self.said("big_picture.pause.saved", slot=1))
         states = Path(self.config.get_console_states_dir("SFC"))
         states.mkdir(parents=True, exist_ok=True)
         (states / f"{Path(self.rom_['path']).stem}.state1").write_text("x")
         menu._sync_slot()
-        self.assertTrue(menu.load_tile.get_sensitive())
-        self.assertEqual(menu.load_tile.count_label.get_label(), self.said("big_picture.pause.slot_used", slot=1))
-        menu.load_tile.emit("clicked")
+        self.assertTrue(menu.load_row.get_sensitive())
+        self.assertEqual(menu.load_row.subtitle_label.get_label(), self.said("big_picture.pause.slot_used", slot=1))
+        menu.load_row.emit("clicked")
         self.assertIn("LOAD_STATE_SLOT 1", self.sent)
         self.assertFalse(self.win.pause_menu_open)
         # The navigator's shoulders step the slot.
@@ -359,7 +365,7 @@ class ThePauseMenu(BigPictureCase):
         states = Path(self.config.get_console_states_dir("SFC"))
         states.mkdir(parents=True, exist_ok=True)
         (states / f"{Path(self.rom_['path']).stem}.state5").write_text("x")
-        menu.see_all_button.emit("clicked")
+        menu.see_all_row.emit("clicked")
         self.assertEqual(len(menu.state_rows), 1)
         menu.show_states()  # rebuilt over its rows
         self.assertEqual(len(menu.state_rows), 1)
@@ -376,17 +382,17 @@ class ThePauseMenu(BigPictureCase):
 
     def test_the_toggles_the_screenshot_and_retroarchs_menu(self):
         menu = self.open()
-        menu.fast_tile.emit("clicked")
-        self.assertTrue(menu.fast_tile.has_css_class("bp-on"))
-        menu.fast_tile.emit("clicked")
-        self.assertFalse(menu.fast_tile.has_css_class("bp-on"))
-        menu.slow_tile.emit("clicked")
-        menu.audio_tile.emit("clicked")
-        self.assertTrue(menu.audio_tile.has_css_class("bp-on"))
-        menu.shot_tile.emit("clicked")
+        menu.fast_row.emit("clicked")
+        self.assertTrue(menu.fast_row.has_css_class("bp-on"))
+        menu.fast_row.emit("clicked")
+        self.assertFalse(menu.fast_row.has_css_class("bp-on"))
+        menu.slow_row.emit("clicked")
+        menu.audio_row.emit("clicked")
+        self.assertTrue(menu.audio_row.has_css_class("bp-on"))
+        menu.shot_row.emit("clicked")
         self.assertEqual(menu.note_label.get_label(), self.said("big_picture.pause.screenshot_taken"))
         self.assertIn(pause_session.SLOW_MOTION, self.sent)
-        menu.menu_tile.emit("clicked")
+        menu.menu_row.emit("clicked")
         self.assertEqual(self.sent[-1], pause_session.MENU)
         self.assertFalse(self.win.pause_menu_open)
 
@@ -394,15 +400,15 @@ class ThePauseMenu(BigPictureCase):
         menu = self.open()
         dialogs = []
         with mock.patch.object(pause_module.Adw.AlertDialog, "present", lambda dialog, parent: dialogs.append(dialog)):
-            menu.restart_tile.emit("clicked")
+            menu.restart_row.emit("clicked")
             dialogs[-1].emit("response", "cancel")
             self.assertNotIn(pause_session.RESET, self.sent)
-            menu.restart_tile.emit("clicked")
+            menu.restart_row.emit("clicked")
             dialogs[-1].emit("response", "confirm")
             self.assertIn(pause_session.RESET, self.sent)
             self.assertFalse(self.win.pause_menu_open)
             self.open()
-            menu.quit_tile.emit("clicked")
+            menu.quit_row.emit("clicked")
             dialogs[-1].emit("response", "confirm")
         self.assertEqual(self.sent[-1], pause_session.QUIT)
         self.assertFalse(self.win.pause_menu_open)
@@ -414,8 +420,8 @@ class ThePauseMenu(BigPictureCase):
         ), mock.patch.object(store, "get_hardcore", return_value=True):
             menu = self.open()
         self.assertTrue(menu.hardcore_tag.get_visible())
-        self.assertFalse(menu.fast_tile.get_sensitive())
-        self.assertFalse(menu.slow_tile.get_sensitive())
+        self.assertFalse(menu.fast_row.get_sensitive())
+        self.assertFalse(menu.slow_row.get_sensitive())
 
     def test_the_watchdog_falls_back_to_retroarchs_menu(self):
         menu = self.open()
@@ -503,17 +509,17 @@ class ThePauseMenuDuringASession(BigPictureCase):
         self.assertEqual(self.sent, [])
         self.assertTrue(menu.netplay_tag.get_visible())
         self.assertEqual(menu.netplay_tag.get_label(), self.said("netplay.pause_off"))
-        self.assertFalse(menu.fast_tile.get_sensitive())
-        self.assertFalse(menu.slow_tile.get_sensitive())
-        self.assertFalse(menu.load_tile.get_sensitive())
-        self.assertFalse(menu.menu_tile.get_sensitive())
+        self.assertFalse(menu.fast_row.get_sensitive())
+        self.assertFalse(menu.slow_row.get_sensitive())
+        self.assertFalse(menu.load_row.get_sensitive())
+        self.assertFalse(menu.menu_row.get_sensitive())
 
     def test_the_host_can_still_load(self):
         self._side("host")
         self._used_slot()
         menu = self.open()
         self.assertTrue(menu.netplay_tag.get_visible())
-        self.assertTrue(menu.load_tile.get_sensitive())
+        self.assertTrue(menu.load_row.get_sensitive())
 
     def test_outside_a_session_the_tag_is_hidden(self):
         menu = self.open()
@@ -530,13 +536,13 @@ class StartingPointTileTests(ThePauseMenu):
 
     def test_the_tile_saves_and_the_note_says_how_it_went(self):
         menu = self.open()
-        self.assertTrue(menu.point_tile.get_sensitive())
+        self.assertTrue(menu.point_row.get_sensitive())
         answers = []
         with mock.patch.object(
             self.win.starting_point_actions, "save_running",
             side_effect=lambda rom, done: answers.append(done) or True,
         ) as save:
-            menu.point_tile.emit("clicked")
+            menu.point_row.emit("clicked")
         self.assertEqual(save.call_args.args[0], menu.rom)
         self.assertEqual(menu.note_label.get_label(), self.said("big_picture.pause.starting_point.saving"))
         point = mock.Mock()
@@ -557,4 +563,256 @@ class StartingPointTileTests(ThePauseMenu):
         menu = self.open()
         menu.session.hardcore = True
         menu._sync()
-        self.assertFalse(menu.point_tile.get_sensitive())
+        self.assertFalse(menu.point_row.get_sensitive())
+
+
+@needs_display
+class SideSheetTests(ThePauseMenu):
+    """The side sheet over the game's blurred picture (issue 1536)."""
+
+    def inline_loads(self):
+        submit = mock.patch.object(pause_module.cover_cache, "submit", side_effect=lambda fn, *a, **k: fn())
+        submit.start()
+        self.addCleanup(submit.stop)
+
+    def test_the_rows_are_one_list_in_the_verbs_order(self):
+        menu = self.open()
+        children = []
+        child = menu.rows_box.get_first_child()
+        while child is not None:
+            children.append(child)
+            child = child.get_next_sibling()
+        self.assertEqual(children, [
+            menu.continue_row, menu.save_row, menu.load_row, menu.slot_scale.get_parent(), menu.see_all_row,
+            menu.shot_row, menu.fast_row, menu.slow_row, menu.audio_row, menu.point_row, menu.graphics_row,
+            menu.restart_row, menu.menu_row, menu.quit_row,
+        ])
+        self.assertTrue(menu.continue_row.has_css_class("bp-primary"))
+        # A verb acts at once, so it has no ›; "See all" and Graphics open a page and keep it.
+        def chevron(row):
+            return row.get_child().get_last_child()
+        self.assertFalse(chevron(menu.quit_row).get_visible())
+        self.assertTrue(chevron(menu.see_all_row).get_visible())
+        self.assertTrue(chevron(menu.graphics_row).get_visible())
+        # A row whose end is something else is left as it is.
+        switch_row = pause_module.Row("x", kind=pause_module.ROW_CHOICE)
+        switch_row.get_child().append(pause_module.Gtk.Label())
+        self.assertIs(pause_module.without_chevron(switch_row), switch_row)
+        self.assertTrue(menu.quit_row.has_css_class("bp-danger"))
+        # Every page scrolls on a short screen (1280x720), never sideways.
+        for name in ("main", "states", "graphics"):
+            page = menu.stack.get_child_by_name(name)
+            self.assertIsInstance(page, pause_module.Gtk.ScrolledWindow)
+            self.assertEqual(page.get_policy(), (pause_module.Gtk.PolicyType.NEVER,
+                                                 pause_module.Gtk.PolicyType.AUTOMATIC))
+        self.assertEqual(menu.status_label.get_label(),
+                         self.said("big_picture.pause.paused_on", console=get_system_display_name("SFC")))
+
+    def test_a_game_with_no_console_has_no_status_line(self):
+        menu = self.open()
+        menu.rom = {"name": "x", "path": self.rom_["path"]}
+        menu._sync()
+        self.assertEqual(menu.status_label.get_label(), "")
+
+    def test_no_picture_leaves_the_dark(self):
+        self.inline_loads()
+        menu = self.open()
+        self.pump()
+        self.assertIsNone(menu.backdrop.get_paintable())
+        self.assertFalse(menu.thumbnail.get_visible())
+
+    def test_the_cover_fills_the_backdrop_and_the_thumbnail(self):
+        self.inline_loads()
+        covers = self.home.console_dir("SFC") / "covers"
+        covers.mkdir(parents=True, exist_ok=True)
+        pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 8, 4)
+        pixbuf.savev(str(covers / f"{self.rom_['name']}.png"), "png", [], [])
+        menu = self.open()
+        self.pump()
+        self.assertIsNotNone(menu.backdrop.get_paintable())
+        self.assertTrue(menu.thumbnail.get_visible())
+        size = pause_module.theme.px("pause_thumb", self.shell.scale())
+        self.assertEqual(menu.thumbnail.get_pixel_size(), size)
+        # A load that finishes after the next open lands nowhere.
+        job = menu._picture_job
+        menu.thumbnail.set_visible(False)
+        self.assertEqual(menu._apply_picture(job - 1, pixbuf, size), GLib.SOURCE_REMOVE)
+        self.assertFalse(menu.thumbnail.get_visible())
+        # Outside the couch layout's shell the thumbnail keeps the 1080p size.
+        with mock.patch.object(self.win, "big_picture_shell", None):
+            menu._load_picture()
+        self.pump()
+        self.assertEqual(menu.thumbnail.get_pixel_size(), pause_module.theme.px("pause_thumb", 1.0))
+
+    def test_the_thumbnail_is_the_pictures_middle_square(self):
+        wide = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 16, 8)
+        thumb = pause_module.square(wide, 4)
+        self.assertEqual((thumb.get_width(), thumb.get_height()), (4, 4))
+        tall = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 6, 12)
+        self.assertEqual(pause_module.square(tall, 3).get_height(), 3)
+
+    def test_the_note_names_the_gesture(self):
+        g = self.win.navigation.glyphs()
+        cases = {
+            pause_trigger.GUIDE: g["guide"],
+            pause_trigger.HOLD_START: f"{g['start']}⏳",
+            pause_trigger.START_SELECT: f"{g['start']} + {g['menu']}",
+            pause_trigger.L3_R3: "L3 + R3",
+        }
+        for mode, glyph in cases.items():
+            with self.subTest(mode=mode):
+                self.config.set_big_picture_pause_trigger(mode)
+                menu = self.open()
+                self.assertTrue(menu.gesture_key.get_visible())
+                self.assertEqual(menu.gesture_key.get_label(), glyph)
+                sentence = " ".join(part for part in (menu.gesture_before.get_label(), glyph,
+                                                      menu.gesture_label.get_label()) if part)
+                self.assertEqual(sentence, self.said("big_picture.pause.note", gesture=glyph))
+                menu.close_menu()
+        self.config.set_big_picture_pause_trigger(pause_trigger.OFF)
+        menu = self.open()
+        self.assertFalse(menu.gesture_key.get_visible())
+        self.assertFalse(menu.gesture_before.get_visible())
+        self.assertEqual(menu.gesture_label.get_label(), self.said("big_picture.pause.note_off"))
+
+    def test_a_locale_that_puts_the_gesture_mid_sentence(self):
+        menu = self.open()
+        with mock.patch.object(menu, "t", side_effect=lambda key, **kw: f"Press {kw.get('gesture', '')} to see"):
+            menu._sync_gesture()
+        self.assertTrue(menu.gesture_before.get_visible())
+        self.assertEqual(menu.gesture_before.get_label(), "Press")
+        self.assertEqual(menu.gesture_label.get_label(), "to see")
+
+    def test_slot_shows_in_the_hints_only_on_save_load_and_the_slider(self):
+        menu = self.open()
+        g = self.win.navigation.glyphs()
+        slot = (g["consoles"], self.said("big_picture.pause.slot_hint"))
+        self.assertNotIn(slot, menu.hints(g, self.win.t))
+        for widget in (menu.save_row, menu.load_row, menu.slot_scale):
+            with mock.patch.object(menu, "get_focus", return_value=widget):
+                self.assertEqual(menu.hints(g, self.win.t)[-1], slot)
+        with mock.patch.object(menu, "get_focus", return_value=menu.quit_row):
+            self.assertNotIn(slot, menu.hints(g, self.win.t))
+        # On "See all" B goes back to the rows, not to the game.
+        menu.show_states()
+        self.assertEqual(menu.hints(g, self.win.t)[1], (g["back"], self.said("hints.back")))
+
+    def test_the_sheet_carries_the_hint_bar(self):
+        menu = self.open()
+        self.assertFalse(menu.hint_bar.clock.get_visible())
+        self.shell.set_hints([("A", "Pick")])
+        _slot, key, text = menu.hint_bar.slots[0]
+        self.assertEqual((key.get_label(), text.get_label()), ("A", "Pick"))
+        menu.close_menu()
+        self.shell.set_hints([("B", "Elsewhere")])
+        self.assertEqual(text.get_label(), "Pick")
+
+    def test_a_focus_move_redraws_the_hints_while_open(self):
+        menu = self.open()
+        with mock.patch.object(self.win.navigation, "refresh_hints") as refresh:
+            menu._on_focus_moved()
+        refresh.assert_called_once_with(force=True)
+        menu.close_menu()
+        with mock.patch.object(self.win.navigation, "refresh_hints") as refresh:
+            menu._on_focus_moved()
+        refresh.assert_not_called()
+
+
+@needs_display
+class GraphicsPageTests(BigPictureCase):
+    """The game's Graphics settings, tried from the pause menu (issue 1530)."""
+
+    BSNES = "bsnes_libretro.so"
+    MODE7 = "bsnes_mode7_scale"
+
+    open = ThePauseMenu.open
+
+    def setUp(self):
+        super().setUp()
+        ThePauseMenu.start_a_game(self)
+        process = self.win.runtime_manager.active_process
+        process._openemux_core_path = f"/cores/{self.BSNES}"
+        process._openemux_core_options = mock.Mock()
+
+    def test_the_tile_opens_the_games_settings_at_their_values(self):
+        self.config.core_options.set_for_console("SFC", self.BSNES, self.MODE7, "2x")
+        menu = self.open()
+        self.assertTrue(menu.graphics_row.get_visible())
+        menu.graphics_row.emit("clicked")
+        self.assertEqual(menu.stack.get_visible_child_name(), "graphics")
+        self.assertEqual(list(menu.graphics_rows), [self.MODE7])
+        self.assertEqual(menu.graphics_rows[self.MODE7].value_label.get_label(), "2x")
+        self.assertFalse(menu.graphics_restart_row.get_visible())
+        # B goes back to the tiles.
+        self.assertTrue(menu.handle_back())
+        self.assertEqual(menu.stack.get_visible_child_name(), "main")
+
+    def test_a_step_is_the_games_own_and_reaches_the_game_at_once(self):
+        menu = self.open()
+        menu.show_graphics()
+        menu.graphics_rows[self.MODE7].emit("clicked")
+        self.assertEqual(self.config.core_options.game_values(self.rom_["path"]), {self.MODE7: "2x"})
+        self.assertIn(f"SET_CORE_OPTION {self.MODE7} 2x", self.sent)
+        process = self.win.runtime_manager.active_process
+        process._openemux_core_options.own.assert_called_once_with({self.MODE7: "2x"})
+        self.assertTrue(menu.graphics_restart_row.get_visible())
+        # Shown again: the restart is still offered for this game.
+        menu.show_graphics()
+        self.assertTrue(menu.graphics_restart_row.get_visible())
+        for _ in range(3):
+            menu.step_graphics(menu._graphics_options()[0])
+        self.assertEqual(self.config.core_options.game_values(self.rom_["path"]), {self.MODE7: "1x"})
+
+    def test_a_restart_setting_waits_for_the_restart(self):
+        import copy
+
+        option = copy.copy(core_options.option_for_key(self.BSNES, self.MODE7, "SFC"))
+        option.restart = True
+        menu = self.open()
+        with mock.patch.object(pause_module.core_options, "graphics_options", return_value=[option]):
+            menu.show_graphics()
+            self.assertEqual(
+                menu.graphics_rows[self.MODE7].subtitle_label.get_label(), self.said("graphics.pause.after_restart")
+            )
+            menu.step_graphics(option)
+        self.assertFalse(any(cmd.startswith("SET_CORE_OPTION") for cmd in self.sent))
+        with mock.patch.object(self.win.game, "apply_input_changes", return_value=True) as relaunch:
+            menu.graphics_restart_row.emit("clicked")
+        relaunch.assert_called_once_with(saving_key="graphics.pause.applying")
+        self.assertFalse(self.win.pause_menu_open)
+
+    def test_a_value_the_core_no_longer_lists_steps_to_the_first(self):
+        menu = self.open()
+        menu.show_graphics()
+        with mock.patch.object(menu, "_graphics_value", return_value="gone"):
+            self.assertEqual(menu.step_graphics(menu._graphics_options()[0]), "1x")
+
+    def test_a_game_without_its_options_file_is_still_changed(self):
+        self.win.runtime_manager.active_process._openemux_core_options = None
+        menu = self.open()
+        menu.show_graphics()
+        menu.step_graphics(menu._graphics_options()[0])
+        self.assertIn(f"SET_CORE_OPTION {self.MODE7} 2x", self.sent)
+
+    def test_a_core_without_settings_has_no_row(self):
+        self.win.runtime_manager.active_process._openemux_core_path = "/cores/nestopia_libretro.so"
+        menu = self.open()
+        self.assertFalse(menu.graphics_row.get_visible())
+        menu.show_graphics()  # reached anyway: an empty page
+        self.assertEqual(menu.graphics_rows, {})
+
+    def test_no_core_or_no_game_has_no_settings(self):
+        menu = self.open()
+        menu._process._openemux_core_path = None
+        self.assertEqual(menu._graphics_options(), [])
+        menu.rom = None
+        self.assertEqual(menu._graphics_options(), [])
+
+    def test_a_session_played_together_has_no_row(self):
+        from openemux.core.netplay import NetplayLaunch
+
+        runtime = self.win.runtime_manager
+        runtime.active_netplay = NetplayLaunch("host", "K7MQ2P", "pc", self.BSNES)
+        self.addCleanup(setattr, runtime, "active_netplay", None)
+        menu = self.open()
+        self.assertFalse(menu.graphics_row.get_visible())

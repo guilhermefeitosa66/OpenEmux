@@ -417,7 +417,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `shaders_slang` for Windows' `d3d11`) and the other one, then RetroArch's fonts and icons on Linux
   (RT-1460). A game launched before its core arrived
   fetches that console's core on the spot ("Preparing Super Nintendo… (1/2)" on the banner, Stop
-  cancels it) and then starts. Inside Flatpak, or with the updater off, nothing is owed. Cores that
+  cancels it) and then starts. With the updater off nothing is owed; the Flatpak owes them like every
+  other package, since it bundles its own RetroArch (issue 1558). Cores that
   later go missing from disk are restored at start-up without re-running the first boot (RT-370).
 - **Check:** suite files `tests/test_first_boot.py` (`TheFirstBootWaitsForNoDownloadTests`,
   `TheDeferredDownloadTests`, `DownloadingACoreOnDemandTests`), `tests/test_window.py`
@@ -441,9 +442,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `xmb/monochrome/png/menu_check.png` exist; `buildbot_cache` holds no `assets.zip` and there is no
   `retroarch_assets.part` folder. If the download fails, the sweep stays owed and the retry banner
   appears, as for the cores; Cancel on the banner stops the download within a moment. On Windows
-  nothing is downloaded (the bundled RetroArch ships its own `assets/`), nor inside Flatpak (the
-  RetroArch Flatpak ships its own), nor where no RetroArch is vendored (the ARM packages use the
-  distribution's, which has its own).
+  nothing is downloaded (the bundled RetroArch ships its own `assets/`), nor where no RetroArch is
+  vendored (the ARM `.deb`/`.rpm` use the distribution's, which has its own). The Flatpak downloads
+  them like the other Linux packages: its RetroArch is linked at the vendored path (issue 1558).
 - **Check:** `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets"` prints `COPYING glui ozone pkg xmb`
   and `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets/xmb"` prints `monochrome`; suite files
   `tests/test_retroarch_buildbot_updater.py` (`TheMenuAssetsTests`), `tests/test_first_boot.py`
@@ -486,7 +487,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   latest `~/.openemux/runtime/runtime_*.cfg` has `assets_directory` pointing at
   `~/.openemux/runtime/retroarch_assets`; the user's own `~/.config/retroarch/retroarch.cfg` is
   not changed. With a RetroArch of the user's own (`runtime.retroarch.binary`, a distribution
-  package, the RetroArch Flatpak) no `assets_directory` is written: it keeps its own assets.
+  package) no `assets_directory` is written: it keeps its own assets.
 - **Check:** human only (the look); `grep assets_directory "$(ls -t ~/.openemux/runtime/runtime_*.cfg | head -1)"`
   prints the folder; suite file `tests/test_retroarch_launcher.py` (`RetroArchsAssetsTests`).
 
@@ -502,8 +503,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   (issue 1359) and kept its `PPSSPP/` folder whole: `compat.ini`, `ppge_atlas.zim`, `flash0/`,
   `lang/`, `shaders/` and an `.openemux-pack` marker holding a 64-character SHA-256. The cache holds
   no `PPSSPP.zip` and there is no `PPSSPP.part` folder. If the download fails, the sweep stays owed
-  and the retry banner appears, as for the cores. Inside Flatpak, or with the updater off, nothing
-  is downloaded.
+  and the retry banner appears, as for the cores. With the updater off nothing is downloaded. The
+  Flatpak downloads both, into its own RetroArch's folders in the sandbox (issue 1558).
 - **Check:** `ls "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/compat.ini" "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/ppge_atlas.zim"`
   succeeds and `wc -c < "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/.openemux-pack"` prints
   `65`; suite files `tests/test_retroarch_buildbot_updater.py` (`TheSystemPacksTests`),
@@ -625,7 +626,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   its place, and both are tried again at the next launch.
   On a healthy install nothing is shown and no request reaches the buildbot. Before this, the
   completed first boot was never re-run, and the only way out was deleting `~/.openemux`, settings
-  and all (issue #512). Inside Flatpak, or with the updater off, nothing starts.
+  and all (issue #512). With the updater off nothing starts; the Flatpak repairs like the rest
+  (issue 1558).
 - **Check:** screenshots of steps 2 and 3; `grep -A3 "status: completed"
   ~/.local/share/openemux-devbox/home/.openemux/config.yaml`; `ls
   ~/.local/share/openemux-devbox/home/.config/retroarch/cores | grep -c _libretro` is not 0. The
@@ -636,7 +638,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Startup
 - **Mode:** AUTO-UI
 - **Preconditions:** A **throwaway** `HOME` with a completed first boot, the updater on and network
-  (the devbox: `make devbox-app` once, then quit it). Not inside Flatpak.
+  (the devbox: `make devbox-app` once, then quit it). Any package, the Flatpak included.
 - **Steps:**
   1. With the app closed, overwrite one installed core with something else, so its build no longer
      matches the buildbot's: `printf old > "$DEVBOX_HOME/.config/retroarch/cores/ppsspp_libretro.so"`
@@ -690,8 +692,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Startup
 - **Mode:** AUTO-UI
 - **Preconditions:** As RT-2603 (throwaway `HOME`, completed first boot, updater on, network,
-  "Check for updates at startup" on), with games for "Super Nintendo" in the library. Not inside
-  Flatpak.
+  "Check for updates at startup" on), with games for "Super Nintendo" in the library. Any package,
+  the Flatpak included.
 - **Steps:**
   1. With the app closed, delete every Super Nintendo core from OpenEmux's folder:
      `rm -f "$DEVBOX_HOME/.config/retroarch/cores/"{snes9x,bsnes,bsnes_hd_beta,snes9x2010,mesen-s}_libretro.so`
@@ -756,7 +758,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   The rules in `tests/test_core_offers_ui.py` (`TheStartUpCheck`, `TheBanner`) and
   `tests/test_retroarch_buildbot_updater.py` (`test_only_limits_the_update_to_those_cores`).
 
-### RT-2636 — Offline, with checks off, with the updater off or in Flatpak, nothing unworkable is offered
+### RT-2636 — Offline, with checks off or with the updater off, nothing unworkable is offered
 - **Area:** Startup
 - **Mode:** AUTO-UI
 - **Preconditions:** As RT-2635 (one outdated core) and RT-2633 (one console without cores).
@@ -766,11 +768,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Turn "Check for updates at startup" off in "Preferences", restart (network on).
   3. Turn the core updater off (`runtime.retroarch.updater.enabled: false` in
      `$DEVBOX_HOME/.openemux/config.yaml`), restart.
-  4. Run the Flatpak build.
+  4. (Retired step: the Flatpak build used to offer nothing; since issue 1558 it bundles RetroArch
+     and offers cores like every package.)
 - **Expected:** 1: no cores banner, no toast, no error in the log beyond an INFO line
   `core offers: no check: …`. 2: no update offer and no request to the buildbot at start; the
-  console without cores still reads "No core for … yet" (a launch would fetch the same core). 3 and
-  4: no cores banner at all.
+  console without cores still reads "No core for … yet" (a launch would fetch the same core). 3: no
+  cores banner at all.
 - **Check:** screenshots; `grep "core offers" "$DEVBOX_HOME/.devbox/app.log"`. The rules in
   `tests/test_core_offers_ui.py` (`WhenItApplies`, `TheStartUpCheck`).
 
@@ -779,7 +782,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-UI
 - **Preconditions:** As RT-2635, plus a console without cores as in RT-2633.
 - **Steps:**
-  1. Start with `--big-picture` and look at the Shelf.
+  1. Start with `--big-picture` and look at Home.
   2. Open the console without cores, then the console with the outdated core.
   3. Press A on the cores banner.
 - **Expected:** 1: under the progress and update banners, a banner with a download icon reads the
@@ -1851,18 +1854,18 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox app running on the synthetic library.
 - **Steps:**
-  1. Open Big Picture (F11) at scale 1 and capture the shelf
-     (`make devbox-shot OUT=$SCRATCH/bp-shelf-1x.png`); zoom into a console card's icon.
-  2. Open a console's page and capture its chip row; then the "Import" tab and its
+  1. Open Big Picture (F11) at scale 1 and capture Home
+     (`make devbox-shot OUT=$SCRATCH/bp-home-1x.png`); zoom into a console card's icon.
+  2. Open the "Library" tab and capture its console strip; then the "Import" tab and its
      "ACCEPTED FORMATS" rows.
   3. Restart the app at scale 2 (`./devbox/devbox.sh exec env GDK_SCALE=2 devbox-app restart`) and
      repeat steps 1 and 2. Restore: `make devbox-app ACTION=restart`.
   4. Leave Big Picture and zoom into the sidebar's console icons, at both scales.
-- **Expected:** 1 to 3: every console icon in Big Picture (shelf cards, console chips, import rows)
+- **Expected:** 1 to 3: every console icon in Big Picture (Home's console cards, the strip's tiles, import rows)
   shows the soft grid at scale 1 and at scale 2: every opaque pixel of the art has a thin seam on its
   right and bottom edge (an eighth of the pixel, at least one screen pixel), in the pixel's own colour
   slightly darker (80%); transparent pixels get nothing, so no grid shows on the card's background.
-  At scale 1 the chips and the import rows draw the 16 px art at 2x for it (issue 1257). The "All",
+  At scale 1 the strip and the import rows draw the 16 px art at 2x for it (issue 1257). The "All",
   "Favorites" and playlist glyphs are unchanged. 4: the sidebar's 16 px icons stay plain sharp pixels
   with no grid. No console icon anywhere is blurred or drawn at an uneven size.
 - **Check:** the screenshots show the above; `tests/test_console_icons.py` (`TheSoftGridTests`,
@@ -2075,6 +2078,33 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** a screenshot per step; the selection bar's count equals the window subtitle's; suite
   files `tests/test_grid_group.py` and `tests/test_grouped_scroll.py` (`TheAllPageTests`).
 - **Restore:** clear the selection and the search; step 4 leaves nothing behind.
+
+### RT-3082 — Every action in the selection bar has an icon beside its label
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on a console page in cover view, English, window at the default
+  size (wider than 550sp).
+- **Steps:**
+  1. Ctrl+click three games.
+  2. Read the selection bar at the bottom, in the dark theme and then in the light one (the theme
+     toggle in the header).
+  3. In Preferences, switch the language to "Português (Brasil)", close Preferences and read the bar
+     again.
+  4. Narrow the window to 520 px (`make devbox-res RES=520x900`), open a console page and select
+     three games again; hover each button.
+- **Expected:** 2: "3 selected", then "Select all", "Sync covers", "Edit", "Share" and "Delete",
+  each with a symbolic icon left of its label (a dotted selection square, a download arrow, a
+  pencil, three connected dots, a trash can), all on the same raised background; "Delete" and its
+  icon are red; the icons follow the theme's text colour in both themes; then the close button.
+  3: the labels read "Selecionar tudo", "Sincronizar capas", "Editar", "Compartilhar", "Excluir",
+  icons unchanged. 4: only the icons are shown, the count stays readable, and each tooltip names
+  its action (issue 1568).
+- **Check:** a screenshot per step; suite file `tests/test_window.py` (`TheLanguageChangeTests`:
+  `test_every_selection_bar_action_has_an_icon_and_a_label`,
+  `test_the_selection_bar_follows_the_new_locale`,
+  `test_a_narrow_window_keeps_the_icons_and_drops_the_labels`).
+- **Restore:** language back to English, theme back to dark, window size back
+  (`make devbox-res RES=1280x800`), selection cleared.
 
 ### RT-370 — "All" keeps every game on screen in a big library
 - **Area:** Views
@@ -2768,14 +2798,14 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** `tests/test_smart_playlists_ui.py` (`TheEditorTests`), `tests/test_smart_collections.py`
   (`Templates`).
 
-### RT-1968 — Big Picture shows smart playlists on the Shelf
+### RT-1968 — Big Picture shows smart playlists on Collections
 - **Area:** Smart playlists
 - **Mode:** AUTO-SUITE
 - **Preconditions:** A smart playlist that matches some games.
 - **Steps:**
-  1. Open Big Picture and look at the Shelf; press A on the smart playlist's card.
+  1. Open Big Picture, then the "Collections" tab; press A on the smart playlist's card.
 - **Expected:** The card sits with the playlists, with the smart-playlist icon and the number of
-  games that match; A opens those games, whose console chip shows the same icon.
+  games that match; A opens those games, with "‹ Collections" to go back.
 - **Check:** `tests/test_smart_playlists_ui.py` (`BigPictureTests`).
 
 ### RT-1969 — AI agents can make and change smart collections
@@ -3122,11 +3152,50 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   1. Look at the bottom of RetroArch's window; resize it wider (≈21:9) and narrower (≈4:3).
   2. Toggle fullscreen with the bar's fullscreen button, then back.
 - **Expected:** A flat, full-width bar is glued to the bottom edge at every size and in fullscreen
-  (16:9 and 16:10 alike); its buttons keep their shape and stay together — none drift away from the
-  bar. The game image ends where the bar begins: nothing of the game is under it (issue #469).
-  A Nintendo DS game is the exception: its bar is drawn over the game, so a click still touches
-  the screen under the pointer (RT-2617, issue 1306).
+  (16:9 and 16:10 alike, and narrower than 4:3: RT-3067); its buttons keep their shape and stay
+  together — none drift away from the bar. The game image ends where the bar begins: nothing of
+  the game is under it (issue #469), with "Semi-transparent control bar" off or on (issue 1546,
+  RT-3058). On the packages' own RetroArch (RetroArch 1.22.2 with OpenEmux patches, RT-3066) that
+  holds for every console, Nintendo DS and 3DS included (RT-3065, issue 1557). Only on another
+  RetroArch (a distribution's, a user's own, aarch64) is a DS or 3DS game the exception: its bar is
+  drawn over the game, so a click still touches the screen under the pointer (RT-2617, RT-3059,
+  issue 1306).
 - **Check:** human only. The geometry rules themselves: `tests/test_overlay_bar.py`.
+
+### RT-3066 — The x86_64 packages run RetroArch with OpenEmux patches; any other RetroArch keeps the margin pass
+- **Area:** Launch
+- **Mode:** AUTO-PROBE
+- **Preconditions:** An x86_64 checkout with `make vendor-retroarch` done (or an installed `.deb`,
+  `.rpm`, AppImage or AUR package, or the Flatpak, issue 1558), and any game that launches.
+- **Steps:**
+  1. Run the vendored RetroArch with `--version`.
+  2. Launch a game, quit it, and read the newest OpenEmux log line that starts with `retroarch:`.
+  3. Set `runtime.retroarch.binary` to a distribution RetroArch (e.g. `/usr/bin/retroarch`),
+     launch the same game, quit, and read the newest `retroarch:` line again.
+- **Expected:** Step 1 prints `Version: 1.22.2-openemux.1`. Step 2's line reads
+  `retroarch: version=1.22.2-openemux.1 in-game bar=viewport reserve`. Step 3's names the stock
+  version and `in-game bar=margin pass`, and the game looks as it did before issue 1557 (the
+  margin pass keeps the strip; a DS game draws its bar over the picture).
+- **Check:** `vendors/RetroArch-Linux-x86_64/usr/bin/retroarch --version 2>&1 | grep -F 1.22.2-openemux.`
+  and `make verify-vendors`; suite files `tests/test_retroarch_build.py`,
+  `tests/test_retroarch_launcher.py` (`ViewportReserveLaunchTests`), `tests/test_vendor_manifest.py`
+  (`OurLinuxBuildTests`, `PatchedBinaryTests`).
+- **Restore:** set `runtime.retroarch.binary` back to what it was.
+
+### RT-3067 — In a window narrower than 4:3 the bar stays on the bottom edge
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** RT-062 done in the same session, on a landscape console (GBA or SNES).
+- **Steps:**
+  1. Resize RetroArch's window to about 900×820, then to about 700×900.
+  2. Hide the bar with its eye button, then show it again.
+- **Expected:** At both sizes the bar is glued to the bottom edge, full width, never lifted over
+  the picture; the hidden bar's "show" button sits in the bottom-right corner. The picture is
+  above the bar, with at most a thin black gap between them (issue 1557; before it, the bar
+  floated up over the game in such a window). With a bezel on, the bezel's frame may sit higher
+  than the picture at these sizes: a known limit, not a failure.
+- **Check:** human only. The geometry: `tests/test_overlay_bar.py`
+  (`ViewportReserveTests.test_a_narrow_window_keeps_the_bar_on_the_bottom_edge`).
 
 ### RT-328 — Every button on the bar does what it says, and toggles show their state
 - **Area:** Launch
@@ -3147,8 +3216,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Launch
 - **Mode:** MANUAL
 - **Preconditions:** RT-062 done in the same session; note the modification time of the
-  RetroArch config OpenEmux launches with (`~/.config/retroarch/retroarch.cfg`, or the RetroArch
-  Flatpak's `~/.var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg`).
+  RetroArch config OpenEmux launches with (`~/.config/retroarch/retroarch.cfg`, or in the OpenEmux
+  Flatpak `~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch/retroarch.cfg`).
 - **Steps:**
   1. Start a game and click the bar's volume − four times. Quit the game.
   2. Start any game (another console is fine) and click volume − once.
@@ -3205,8 +3274,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   1. Pause the game and mute it, then click the bar's rightmost button, an eye with a slash.
   2. Click the faded eye that appears in the bottom-right corner.
 - **Expected:** Hidden, the bar is gone, the game grows to the full height of the window, and only
-  a small faded button with a plain eye remains in the bottom-right corner (RetroArch says
-  `Shader: "Controls hidden.glslp"`). Neither button is a chevron any more: the eye-slash hides,
+  a small faded button with a plain eye remains in the bottom-right corner, and RetroArch prints no
+  `Shader: ...` notice either way (RT-3087). Neither button is a chevron any more: the eye-slash hides,
   the eye shows, as in the Android app (issue #938). Shown again, the bar returns with its state
   intact — still paused (blue play), still muted (red) — and the game shrinks back above it.
 - **Check:** human only; the preset pair in `tests/test_overlay_bar.py` (`PrepareShadersTests`)
@@ -3322,19 +3391,20 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Launch
 - **Mode:** MANUAL
 - **Preconditions:** OpenEmux installed as a Flatpak (`make flatpak`, or the openemux-flatpak
-  repo) with RetroArch from Flathub (`org.libretro.RetroArch`); a game of any console.
+  repo), which bundles its own RetroArch (issue 1558; Flathub's `org.libretro.RetroArch` is not
+  needed); a game of any console.
 - **Steps:**
   1. Launch the game from the Flatpak OpenEmux.
   2. Hide the bar with its eye-slash button, then show it again with the faded eye.
 - **Expected:** The game opens with OpenEmux's bar on the bottom edge and the game above it, as
   in RT-327; hiding and showing behave as in RT-329. `~/.openemux/runtime/overlay/` holds
   `openemux-bar.cfg`, its PNGs and the margin shaders, and that is where the launch points
-  RetroArch — not at OpenEmux's `/app`, which the RetroArch Flatpak cannot see (issue #482).
+  RetroArch (issue #482; kept since issue 1558, although the bundled RetroArch could read `/app`).
 - **Check:** human only; `grep input_overlay ~/.openemux/runtime/runtime_*.cfg | tail -1` names
   `~/.openemux/runtime/overlay/openemux-bar.cfg`. Suite files `tests/test_overlay_bar.py`
   (`StageAssetsTests`) and `tests/test_retroarch_launcher.py`.
 
-### RT-338 — The semi-transparent bar is drawn over the full-size game
+### RT-338 — The semi-transparent bar is see-through and the game stays above it
 - **Area:** Launch
 - **Mode:** MANUAL
 - **Preconditions:** "Settings" → "Video" → "In-Game Bar" → "Semi-transparent control bar" turned
@@ -3344,14 +3414,16 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Hide the bar with its eye-slash button, then show it again with the faded eye in the
      bottom-right corner.
   3. Turn the switch off again and launch one of the games.
-- **Expected:** With the switch on, the game fills the whole height of the window and the bar is
-  drawn over its bottom edge, see-through: the game shows through the strip and the buttons, which
-  still respond (issue #477). Hiding and showing the bar does not resize the game. The faded "show"
-  button is as visible as with the switch off. The console's shader is still applied. With the
-  switch off, the opaque bar in its own strip is back (RT-327).
+- **Expected:** With the switch on, the bar is drawn see-through over a dark strip and its buttons
+  still respond (issue #477), but the game ends where the bar begins, exactly as with the opaque
+  bar: nothing of the game is under it (issue 1546). Hiding the bar gives the game the full height
+  and showing it moves the game back above the bar (as RT-329). The faded "show" button is as
+  visible as with the switch off. The console's shader is still applied. With the switch off, the
+  opaque bar in its own strip is back (RT-327).
 - **Check:** human only; `grep -E "input_overlay( |_opacity)" ~/.openemux/runtime/runtime_*.cfg |
   tail -2` names `openemux-bar-translucent.cfg` and `0.600000` with the switch on. Suite files
-  `tests/test_overlay_bar.py` (`TranslucentBarTests`), `tests/test_retroarch_launcher.py`,
+  `tests/test_overlay_bar.py` (`TranslucentBarTests`,
+  `test_the_strip_is_kept_for_either_bar_style`), `tests/test_retroarch_launcher.py`,
   `tests/test_preferences.py`.
 - **Restore:** turn "Semi-transparent control bar" off.
 
@@ -3447,11 +3519,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:**
   1. Launch an MD game; then turn "Semi-transparent control bar" on and launch it again.
 - **Expected:** With the shader, the CRT effect is drawn inside the frame's hole only and the frame
-  hugs the game. With the semi-transparent bar, the game fills the whole height, the frame covers
-  the full window beside it, slightly dimmer (the bar's overlay opacity applies to it too), and the
-  bar's buttons all still respond.
+  hugs the game. With the semi-transparent bar, the game still ends where the bar begins and the
+  frame hugs it the same way, slightly dimmer (the bar's overlay opacity applies to it too); hiding
+  the bar, the game and the frame grow to the full height (issue 1546). The bar's buttons all still
+  respond.
 - **Check:** human only; with the switch on the launch log has `bezel: console=MD mode=simple
-  image=simple.png margin=False`. Suite files `tests/test_overlay_bar.py` (`BezelOverlayTests`),
+  image=simple.png margin=True`. Suite files `tests/test_overlay_bar.py` (`BezelOverlayTests`),
   `tests/test_retroarch_launcher.py`.
 - **Restore:** turn "Semi-transparent control bar" off; set MD's bezel and shader back.
 
@@ -3514,8 +3587,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: confirm that stopping a game asks RetroArch to quit first, and that a
   game which ignores that — or the signal after it — is still ended.
 - **Expected:** The stop walks QUIT → SIGTERM → SIGKILL, stopping at the first step that works;
-  every launch is configured so a single QUIT command quits (`quit_press_twice = "false"`) and,
-  under Flatpak, so the sandbox dies with the process the app holds (`--die-with-parent`).
+  every launch is configured so a single QUIT command quits (`quit_press_twice = "false"`). In the
+  Flatpak RetroArch is a child process inside the same sandbox (issue 1558), so the signals reach
+  it directly.
 - **Check:** suite files `tests/test_runtime_manager.py`, `tests/test_retroarch_launcher.py`.
 
 ### RT-069 — A launch never writes into the user's RetroArch config
@@ -3523,7 +3597,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** MANUAL
 - **Preconditions:** A working core and ROM. Know which config the RetroArch you launch uses:
   `~/.config/retroarch/retroarch.cfg` for a native/vendored one,
-  `~/.var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg` for the Flatpak.
+  `~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch/retroarch.cfg` for the
+  Flatpak (issue 1558).
 - **Steps:**
   1. Note the file's timestamp: `stat -c %y <config>`.
   2. Launch a game, play briefly, close it.
@@ -4255,6 +4330,95 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   EOF
   ```
 
+<!-- RT-3058 to RT-3062: the Flatpak bundles RetroArch (issue 1558). -->
+
+### RT-3058 — The Flatpak runs its own RetroArch, with no Flathub RetroArch installed
+- **Area:** Packaging
+- **Mode:** MANUAL
+- **Preconditions:** A machine **without** `org.libretro.RetroArch` (`flatpak list | grep -i retroarch`
+  prints nothing); the OpenEmux Flatpak built from this branch (`make flatpak`, then
+  `flatpak install --user dist/OpenEmux-<version>.flatpak`); a game of any console in the library.
+- **Steps:**
+  1. Start OpenEmux from the applications menu and let the first start finish.
+  2. Launch the game; open RetroArch's menu with F1 and read "Information" → "System Information".
+  3. Quit the game from the in-game bar.
+  4. In "Preferences" → "System", use "Check Cores" and "Update Cores".
+- **Expected:** 1: the first start downloads the cores (no "install RetroArch from Flathub"
+  message anywhere). 2: the game runs with OpenEmux's bar; the version reads
+  `1.22.2-openemux.1`. 3: the game closes at once and the window comes back. 4: both rows are
+  shown and work, as on the AppImage. `flatpak list --app` lists one new app, OpenEmux; no second
+  RetroArch entry appears in the applications menu.
+- **Check:** human only (the game); `flatpak run --command=retroarch
+  io.github.guilhermefeitosa66.OpenEmux --version | grep -q 1.22.2-openemux.1`;
+  `ls ~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch/cores/*.so | head -1`.
+  Suite file `tests/test_flatpak_sandbox.py` (`TheBundledRetroArchTests`).
+
+### RT-3059 — Updating from the old Flatpak copies the Flathub RetroArch's files once
+- **Area:** Packaging
+- **Mode:** MANUAL
+- **Preconditions:** The previous release's OpenEmux Flatpak and Flathub's `org.libretro.RetroArch`,
+  used together: at least one BIOS file in its `system/`, a save and a save state of a game
+  (`~/.var/app/org.libretro.RetroArch/config/retroarch/{system,saves,states}`). Write down the
+  number of files in those folders and in `config/` (`find <folder> -type f | wc -l`).
+- **Steps:**
+  1. Install the Flatpak built from this branch over the old one and start it.
+  2. Read the start-up progress and the toast after it.
+  3. Launch the game that has a save: load its save state.
+  4. Quit OpenEmux and start it again.
+- **Expected:** 1: the progress screen shows "Copying your files from the RetroArch Flatpak", then
+  the cores step. 2: the toast says "Files copied from the RetroArch Flatpak: N. Its own folder was
+  left as it was." with N the files written down. 3: the save and the state are there; a console
+  that needs the BIOS starts. 4: no copy step and no toast this time. The Flathub RetroArch's folder
+  is unchanged (same file count, same modification times), and it can still be started on its own.
+- **Check:** human only; `find ~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch/system -type f | wc -l`
+  equals the count before for `system/`; `grep -A6 flatpak_retroarch_migration
+  ~/.var/app/io.github.guilhermefeitosa66.OpenEmux/.openemux/config.yaml` shows `status: copied`
+  and `announced: true`; no copied `config/**/*.cfg` has a `*_directory` line
+  (`grep -r "_directory" ~/.var/app/io.github.guilhermefeitosa66.OpenEmux/config/retroarch/config --include=*.cfg`
+  prints nothing). Suite files `tests/test_flatpak_migration.py`, `tests/test_first_boot.py`
+  (`TheFlatpakMigrationStepTests`).
+
+### RT-3060 — A fresh Flatpak install has nothing to copy and says nothing
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A machine that never had `org.libretro.RetroArch`.
+- **Steps:** As a QA person: install the OpenEmux Flatpak from this branch and start it.
+- **Expected:** The first start runs as usual; no migration toast. The state is stored as
+  `nothing`, so the step never runs again.
+- **Check:** `make devbox-tests CMD=tests.test_flatpak_migration` and
+  `make devbox-tests CMD=tests.test_first_boot` pass (`NothingToCopyTests`,
+  `test_a_fresh_flatpak_install_runs_it_in_order_with_nothing_to_copy`).
+
+### RT-3061 — A full disk during the copy leaves no half file, and the next start finishes it
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none (the suite fills the disk with a fake copy).
+- **Steps:** As a QA person: confirm that a copy that runs out of space keeps what it copied, leaves
+  no partial file, warns the user, and finishes at the next start without copying twice; that a
+  folder that cannot be read or a file that cannot be written is skipped and the rest still comes;
+  and that a copy that keeps failing is tried three times in all, never at every start.
+- **Expected:** The toast says the disk is full and the copy will finish next time; no
+  `.oe-*.partial` file remains; the next start copies the rest and turns nothing on twice. After the
+  third failed run the toast says some files could not be copied, without promising another try,
+  and the first-boot window no longer opens for it.
+- **Check:** `make devbox-tests CMD=tests.test_flatpak_migration` (`WriteErrorTests`) and
+  `make devbox-tests CMD=tests.test_first_boot` (`TheFlatpakMigrationStepTests`) pass.
+
+### RT-3062 — Steam shortcuts from the Flatpak ask the user to close Steam
+- **Area:** Steam
+- **Mode:** MANUAL
+- **Preconditions:** The OpenEmux Flatpak from this branch; Steam installed and **running**, signed
+  in once.
+- **Steps:**
+  1. Right-click a game → "Add to Steam".
+  2. Read the dialog; press "Cancel", then do it again and quit Steam by hand, then press
+     "Steam Is Closed".
+  3. Start Steam.
+- **Expected:** 1: a "Close Steam First" dialog explains that the Flatpak cannot close Steam by
+  itself. 2: Cancel writes nothing; after "Steam Is Closed" the shortcut is written and OpenEmux does
+  not try to start Steam. 3: the game is in the Steam library.
+- **Check:** human only; suite file `tests/test_steam_flow.py` (`FromOurFlatpakTests`).
+
 ### RT-217 — A package carries the sources, not the maintainer's build state
 - **Area:** Packaging
 - **Mode:** AUTO-PROBE
@@ -4749,13 +4913,13 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** MANUAL
 - **Preconditions:** Big Picture, a game running on a core with save states, hardcore off.
 - **Steps:**
-  1. Open the pause menu and choose the "Starting point" tile.
-  2. Read the note under the tiles. Quit the game and open its details.
+  1. Open the pause menu and choose the "Starting point" row.
+  2. Read the note under the rows. Quit the game and open its details.
 - **Expected:** The note says "Saving a starting point…", then "Saved as “Saved <date> <time>”.
   Rename it in the game's details." The details page shows the new starting point, and no slot 101
-  state is left in the states folder. With hardcore on, the tile is greyed out (issue 1215).
+  state is left in the states folder. With hardcore on, the row is greyed out (issue 1215).
 - **Check:** suite files `tests/test_starting_points_actions.py` (`SaveRunningTests`),
-  `tests/test_bigpicture_pause.py` (`StartingPointTileTests`); the human confirms the tile in a real
+  `tests/test_bigpicture_pause.py` (`StartingPointTileTests`); the human confirms the row in a real
   session.
 
 ### RT-2148 — A starting point made with another core asks which core plays it
@@ -4997,7 +5161,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Big Picture
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
-- **Steps:** As a QA person, with a controller, in Big Picture: open "Recent" and pick "Statistics"
+- **Steps:** As a QA person, with a controller, in Big Picture: open "See all" on Home and pick "Statistics"
   at the top. Press RB twice and LB once. Go down to a game and press A, then B twice.
 - **Expected:** "Statistics" is there only once a session was recorded. It shows the desktop's
   numbers; RB and LB change the period. A opens the game's details, the first B comes back to that
@@ -5015,7 +5179,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** The hidden game is in no list and its time is in no total, line or console, and the
   open page changes at once. "Undo" puts it all back. With both hidden, the open page says "No play
   time to show yet" (in Big Picture "Nothing played this week"), and "Statistics" is gone from the
-  sidebar once another page is open, and from Big Picture's "Recent". "Clear statistics…" deletes the sessions of hidden games too: it
+  sidebar once another page is open, and from Big Picture's recent list ("See all" on Home). "Clear statistics…" deletes the sessions of hidden games too: it
   says "every session" (issues 1458 and 1459).
 - **Check:** suite file `tests/test_statistics_page.py` (`HiddenGamesTests`, and
   `test_hiding_a_game_opened_from_here_takes_it_out_of_the_page_behind` and
@@ -5026,8 +5190,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
 - **Steps:** As a QA person, on a test profile where one game has the only play time: delete that
-  game from its menu ("Delete ROM…"). Look at the sidebar and at Big Picture's "Recent".
-- **Expected:** "Statistics" is gone from the sidebar and from "Recent" at once, with no click on
+  game from its menu ("Delete ROM…"). Look at the sidebar and at Big Picture's recent list ("See all" on Home).
+- **Expected:** "Statistics" is gone from the sidebar and from the recent list at once, with no click on
   another page first. A session with no start time or one dated after today (a clock set back)
   never brings the row on its own (issue 1458).
 - **Check:** suite file `tests/test_statistics_page.py` (`TheRowAndTheWindowTests`:
@@ -5230,9 +5394,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:**
   1. Right-click a console in the sidebar (or click its "⋯" button).
   2. Choose "Controller settings".
-- **Expected:** "Settings" opens on the "Input" page with the **right-clicked** console selected
-  in the console row — not the one the library was showing.
-- **Check:** screenshot of the Input page; the console row must name the console from step 1.
+  3. Click "Advanced…" at the bottom of the dialog.
+- **Expected:** 2: the quick controller setup opens for the **right-clicked** console — its title
+  names that console ("Sony PlayStation Controls"), not the one the library was showing (issue
+  1578). 3: "Settings" opens on the "Input" page with that console selected in the console row.
+- **Check:** a screenshot after steps 2 and 3; the dialog title and the console row must name the
+  console from step 1.
 
 ### RT-705 — A remapped control reaches the game as OpenEmux's, not RetroArch's
 - **Area:** Input
@@ -5328,12 +5495,16 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   (light grey for the SNES, the Game Boy's grey), from edge to edge and corner to corner: the art
   does not read as a rectangle pasted on a card of the theme's colour, and no seam shows where the
   art ends. The caption line sits under the card. Every console the app lists has one (issue 814
-  ships the art for all 31); a console whose layout cannot be read shows no group, only the list.
+  ships the art for all 31; issue 1576 adds "Arcade" and "Dreamcast", and
+  `tests/test_controller_layouts.py` fails for a console added without one); a console whose
+  layout cannot be read shows no group, only the list.
 - **Check:** the two screenshots show the group above "Game Controls" with each console's art on a
   card of the body's colour, no visible edge beside the art; suite files `tests/test_preferences.py`
   (`TheControllerDrawingTests.test_a_console_with_art_shows_its_drawing`,
   `test_the_card_is_the_controller_and_the_caption_sits_under_it`,
-  `test_a_console_without_art_shows_only_the_list`, `test_switching_console_swaps_the_drawing_and_layouts_are_read_once`),
+  `test_a_console_without_art_shows_only_the_list`, `test_switching_console_swaps_the_drawing_and_layouts_are_read_once`,
+  `test_arcade_and_the_dreamcast_have_a_drawing`), `tests/test_controller_layouts.py`
+  (`CommittedArtTests.test_every_console_has_a_drawing`, `test_arcade_and_dreamcast`),
   `tests/test_controller_drawing.py` (`test_the_body_fills_the_width_the_art_leaves`) and
   `tests/test_controller_targets.py` (`BodyStopsTests`).
 
@@ -5356,6 +5527,29 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `test_a_key_commits_and_the_drawing_follows`, `test_cancelling_clears_the_marking`).
 - **Restore:** "Reset defaults" for the SNES.
 
+### RT-3088 — The Wii's controller drawing follows the "Controller" picked
+- **Area:** Input
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running (`make devbox-app`), device "Keyboard".
+- **Steps:**
+  1. Open "Settings" → "Input" and set "Console" to "Wii". Leave "Controller" on "Automatic" and
+     capture the drawing.
+  2. Set "Controller" to "WiiMote (sideways)", then "WiiMote (upright)", then "WiiMote + Classic
+     Controller", then "GameCube Controller", capturing the drawing after each.
+  3. With "WiiMote (sideways)", click "1" on the drawing, press K, and look at "Game Controls".
+  4. Set "Controller" back to "Automatic".
+  5. In Big Picture, "Settings" → "Input", repeat steps 1 and 2 with the pad.
+- **Expected:** 1: the Wii Remote with its Nunchuk (stick, C and Z). 2: each controller's own
+  drawing, swapped as soon as it is picked: the remote on its side (D-pad on the left, 1 and 2 on the
+  right), the remote upright, the Classic Controller (two sticks, L, ZL, ZR, R), the GameCube pad
+  (purple, big green A). No drawing shows a second key under the menu key. 3: the row that takes K is
+  "B" (dolphin reads the sideways remote's 1 from B). 4: the Nunchuk drawing again. 5: the same
+  drawings in Big Picture.
+- **Check:** the captures match the Expected; suite files `tests/test_preferences.py`
+  (`TheControllerDrawingTests.test_the_wii_draws_the_controller_picked`),
+  `tests/test_bigpicture_input.py` (`test_the_wii_draws_the_controller_picked_and_arcade_has_one`),
+  `tests/test_controller_layouts.py` (`test_every_wii_controller_has_its_drawing`,
+  `test_the_wii_controllers_remap_what_dolphin_reads_on_them`).
 ### RT-831 — A binding made on the drawing works in game, keyboard and gamepad
 - **Area:** Input
 - **Mode:** MANUAL
@@ -5796,34 +5990,37 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   human confirms the picture.
 - **Restore:** "Colors" back to "Off" (step 4 does it).
 
-### RT-2615 — "Screen layout" appears under Nintendo DS, and nowhere else
+### RT-2615 — "Screen layout" is a Graphics setting of the DS and 3DS, and nowhere else
 - **Area:** Shaders
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app running (`make devbox-app`), English, "Nintendo DS" on its
   default core, DeSmuME.
 - **Steps:**
   1. Open "Settings" → "Cores" and look at the "Advanced" group.
-  2. Open the "Screen layout" row under "NDS — Nintendo DS" and look at its choices.
-  3. In "Cores per Console", pick melonDS for "Nintendo DS" and look at "Advanced" again.
-- **Expected:** Step 1: "Advanced" has one "Screen layout" row, subtitle "NDS — Nintendo DS", with
-  "Top and bottom" selected; no other console has a "Screen layout" row. Step 2: the choices are
-  "Top and bottom", "Side by side", "Top screen only" and "Bottom screen only", in the app's
-  language. Step 3: the row is still there, with the same four choices (issue 1306).
+  2. Open the "Graphics" row under "NDS — Nintendo DS" and open its "Screen layout" choices.
+  3. In "Cores per Console", pick melonDS for "Nintendo DS" and repeat step 2.
+- **Expected:** Step 1: no "Screen layout" row in "Advanced"; "Nintendo DS" and "Nintendo 3DS"
+  have a "Graphics" row. Step 2: "Screen layout" is the dialog's first setting, on "Top and bottom",
+  with six choices: "Top and bottom", "Side by side", "Top screen only", "Bottom screen only",
+  "Top screen large" and "Bottom screen large", in the app's language. Step 3: the same six
+  (issues 1306, 1574). No other console's Graphics has "Screen layout".
 - **Check:** one `make devbox-shot` per step; suite files `tests/test_core_options.py`
-  (`NintendoDsScreenLayoutTests`), `tests/test_preferences.py` (`TheDsScreenLayoutRowTests`).
+  (`NintendoDsScreenLayoutTests`), `tests/test_preferences.py` (`TheDsScreenLayoutRowTests`),
+  `tests/test_graphics_dialog.py` (`test_a_ds_game_has_the_six_screen_layouts_first`).
 - **Restore:** Put "Nintendo DS" back on its default core.
 
 ### RT-2616 — Big Picture offers the same DS screen layout as the desktop
 - **Area:** Shaders
 - **Mode:** AUTO-UI
-- **Preconditions:** The devbox app running, "Nintendo DS" on DeSmuME, "Screen layout" under
-  "NDS — Nintendo DS" set to "Side by side" in the desktop's "Settings" → "Cores" → "Advanced".
+- **Preconditions:** The devbox app running, "Nintendo DS" on DeSmuME, "Screen layout" in the
+  desktop's "Settings" → "Cores" → "Graphics" of "NDS — Nintendo DS" set to "Side by side".
 - **Steps:**
   1. Open Big Picture, then "Settings" → "Consoles" → "Nintendo DS", and look at "Screen layout".
-  2. Press A on it, pick "Top and bottom", then go back to the desktop's "Advanced" group.
-- **Expected:** Step 1: the row shows "Side by side". Step 2: the chooser lists the same four
+  2. Press A on it, pick "Top and bottom", then go back to the desktop's Graphics dialog of the
+     console.
+- **Expected:** Step 1: the row shows "Side by side". Step 2: the chooser lists the same six
   choices with "Side by side" marked; afterwards the row shows "Top and bottom", and so does the
-  desktop row (issue 1306).
+  desktop (issues 1306, 1574).
 - **Check:** one `make devbox-shot` per step; suite file `tests/test_bigpicture_settings.py`
   (`test_the_ds_screen_layout_is_a_choice_shared_with_the_desktop`).
 - **Restore:** "Screen layout" back to "Top and bottom" (step 2 does it).
@@ -5832,7 +6029,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Shaders
 - **Mode:** MANUAL
 - **Preconditions:** A Nintendo DS game with a button drawn on the bottom screen, DeSmuME, no
-  setting changed (bar opaque, "Screen layout" on "Top and bottom").
+  setting changed (bar opaque, "Screen layout" on "Top and bottom"), on a RetroArch that is
+  **not** the packages' own (`runtime.retroarch.binary` set to a distribution RetroArch, an
+  aarch64 machine). On the packages' own RetroArch (the Flatpak's included, issue 1558) the
+  picture sits above the bar instead: RT-3065.
 - **Steps:**
   1. Launch the game and look at the bottom of the window.
   2. With the bar shown, click a button drawn on the bottom screen, then one near the bottom
@@ -5848,6 +6048,30 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `desmume_pointer_type = "touch"` (issue 1306).
 - **Check:** suite files `tests/test_overlay_bar.py` (`NintendoDsTouchscreenTests`),
   `tests/test_retroarch_launcher.py` (`NintendoDsLaunchTests`); the human confirms the touches.
+
+### RT-3065 — On the packages' RetroArch, the DS and 3DS pictures sit above the bar and every tap lands under the pointer
+- **Area:** Shaders
+- **Mode:** MANUAL
+- **Preconditions:** An x86_64 package (`.deb`, `.rpm`, AppImage or AUR) or a checkout with
+  `make vendor-retroarch` done, so the launch runs RetroArch 1.22.2 with OpenEmux patches
+  (RT-3066). A Nintendo DS game with buttons drawn on the bottom screen (DeSmuME, "Screen layout"
+  on "Top and bottom") and a Nintendo 3DS game. Bar opaque.
+- **Steps:**
+  1. Launch the DS game and look at the bottom of the window.
+  2. With the bar shown, tap a button near each edge of the bottom screen (top edge, bottom edge,
+     left, right) and one in the middle.
+  3. Hide the bar with its eye button; tap the same places, and one in the strip the bar used.
+  4. Show the bar, resize the window (wider, then narrower), toggle fullscreen with the bar's
+     button and back, tapping the bottom screen's bottom edge each time.
+  5. Repeat steps 1 to 3 with the 3DS game.
+- **Expected:** Step 1: the whole picture, both screens, sits above the bar; nothing of the
+  touchscreen is under it. Steps 2 to 5: every tap presses what is under the pointer, including
+  the very top row of the touchscreen (which used to land on the top screen) and its bottom row.
+  Hiding the bar gives the picture the full height at once, and showing it shrinks it back. The
+  bar's own buttons (save state over the bottom screen's area, for instance) never also touch the
+  game (issue 1557).
+- **Check:** human only. The rules: `tests/test_overlay_bar.py` (`ViewportReserveTests`),
+  `tests/test_retroarch_launcher.py` (`ViewportReserveLaunchTests`).
 
 ### RT-2618 — "Side by side" launches the two DS screens next to each other
 - **Area:** Shaders
@@ -5900,9 +6124,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** In steps 2 and 3 "CPU Mode" has the value picked in step 1. RetroArch saved it to
   the launch's own options file; OpenEmux carries it to RetroArch's `DeSmuME/DeSmuME.opt` when the
   game ends (issue 1434). The same holds for Dreamcast (Flycast) and the 3DS (Azahar). An option
-  OpenEmux sets itself is written again at the next launch: the DS screen layout picked in
-  OpenEmux, Flycast's per-game memory card, and the DS touchscreen while it is on the core's
-  default (RT-2620).
+  OpenEmux forces is written again at the next launch: Flycast's per-game memory card, and the DS
+  touchscreen while it is on the core's default (RT-2620). An option picked in OpenEmux (the DS
+  screen layout) and then changed in RetroArch's menu is kept for that game only, and wins
+  (RT-3082, issue 1567).
 - **Check:** human only; RT-2791 covers the files.
 - **Restore:** "CPU Mode" back to its first value.
 
@@ -5915,12 +6140,106 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   no `DeSmuME.opt` yet, and with a change to an option OpenEmux set.
 - **Expected:** The changed option lands in `DeSmuME/DeSmuME.opt`, created if missing, with every
   other line of the file left as it was, and the next launch's file carries it. An option OpenEmux
-  set is not written back. A core whose options folder is unknown, or a file that cannot be
+  set is not written back to the `.opt`: a change to one the user picked in OpenEmux goes to the
+  game's own RetroArch changes instead (RT-3083, issue 1567). A core whose options folder is unknown, or a file that cannot be
   read or written (not UTF-8, a folder that cannot be listed), leaves the `.opt` alone and says
   so in the log (issue 1434).
 - **Check:** suite files `tests/test_core_options.py` (`KeepingInGameChangesTests`),
   `tests/test_retroarch_launcher.py` (`QuickMenuCoreOptionsTests`), `tests/test_runtime_manager.py`
   (`test_the_core_options_changed_in_game_are_kept`).
+
+### RT-3082 — A setting changed in RetroArch's menu is kept for that game (desktop)
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** RetroArch has been started once (by OpenEmux or by itself), so
+  `~/.config/retroarch/retroarch.cfg` exists. An SNES game and a GBA game in the library; no
+  RetroArch changes kept for either (no "Changed in RetroArch" in their details).
+- **Steps:**
+  1. Note the checksum of the real config: `sha256sum ~/.config/retroarch/retroarch.cfg`.
+  2. For SNES, pick a core option in OpenEmux (game details → "Core options", or Settings). Launch
+     the SNES game. In RetroArch's menu, "Settings" → "Frame Throttle" → "Rewind", change "Rewind
+     Frames" to 4. In "Quick Menu" → "Core Options", change the option picked in OpenEmux. Quit the
+     game.
+  3. Open the game's details. Launch it again and look at the same two settings.
+  4. Launch the GBA game and look at "Rewind Frames".
+  5. In the SNES game, change an input binding in "Settings" → "Input" and the shader in "Quick
+     Menu" → "Shaders"; quit and launch it again.
+  6. `sha256sum ~/.config/retroarch/retroarch.cfg` again.
+- **Expected:** In step 3 the details show the yellow "Changed in RetroArch" badge with "Discard
+  changes" under Play, and both settings have the values from step 2. In step 4 the GBA game has
+  RetroArch's own value: the change is the SNES game's. (A core option OpenEmux does not set is
+  kept in RetroArch's own options file for every game of that core, as before: RT-2790, no badge.)
+  Picking that option again in OpenEmux afterwards wins over the RetroArch change. In step 5
+  OpenEmux's binding and shader
+  are back: input, shaders, the in-game bar, paths and drivers stay OpenEmux's. In step 6 the
+  checksum is the one from step 1: RetroArch saved into a copy, never into the real file
+  (issue 1567).
+- **Check:** human only; `jq 'keys' ~/.openemux/retroarch_user.config` lists the SNES game's path
+  after step 2. RT-3083 covers the files.
+- **Restore:** "Discard changes" on the SNES game (RT-3084).
+
+### RT-3083 — The end of a game keeps the settings changed in RetroArch, and only the user's
+- **Area:** Launch
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a game with a `retroarch.cfg` of the user's, rewrite the
+  launch's `base_<console>_*.cfg` copy as RetroArch does at exit with some settings changed (one
+  of them an input key), end the game, launch it again; repeat with no `retroarch.cfg`, with a
+  `--config` among the extra flags, a copy that cannot be made, a netplay session and a measuring
+  run; rewrite the launch's core-options file with a change to an option picked in OpenEmux.
+- **Expected:** RetroArch is started with `-c` on the copy and `config_save_on_exit = "true"`; the
+  changed settings land in `retroarch_user.config` under the game and the next launch's
+  `--appendconfig` carries them, but never a key OpenEmux owns (input, shaders, overlay, paths,
+  drivers, the command channel, volume, the config keys). A value put back to OpenEmux's leaves the
+  layer. Without a `retroarch.cfg`, with the user's own `--config`, when the copy fails, in netplay
+  and in a measuring run the launch is as before (no `-c`, save on exit off). The core-option
+  change goes to the game's layer and wins next time; one the pause menu set stays OpenEmux's.
+- **Check:** suite file `tests/test_retroarch_user_layer.py`, and `tests/test_runtime_manager.py`
+  (`test_the_settings_changed_in_retroarch_are_kept_for_the_game`).
+
+### RT-3084 — Discard changes gives a game back OpenEmux's settings
+- **Area:** Game details
+- **Mode:** MANUAL
+- **Preconditions:** A game with "Changed in RetroArch" in its details (RT-3082 step 2).
+- **Steps:**
+  1. Open the game's details, click "Discard changes", then "Cancel".
+  2. Click "Discard changes" again, then "Discard".
+  3. Launch the game and look at the settings changed in RT-3082.
+- **Expected:** Step 1 asks "Discard RetroArch changes?" and Cancel keeps the badge. Step 2 hides
+  the badge and the button and shows "RetroArch changes discarded". In step 3 the settings are back
+  to what they were before RT-3082 (issue 1567). A game with no changes shows neither the badge nor
+  the button, and the row takes no room.
+- **Check:** human only; suite file `tests/test_game_details.py` (`TheRetroArchChangesTests`).
+
+### RT-3085 — Big Picture shows the badge and discards with the pad
+- **Area:** Big Picture
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture, a game with RetroArch changes kept (RT-3082 step 2).
+- **Steps:**
+  1. Open the game's page. Walk the action row with Left and Right to "Discard changes" and press
+     A; press B.
+  2. Press A on "Discard changes" again and confirm.
+- **Expected:** The page shows the yellow "Changed in RetroArch" badge under the title and
+  "Discard changes" last in the action row. Step 1 asks, with Cancel focused, and B keeps them. In
+  step 2 the badge and the button go, the focus lands on Play and a toast says "RetroArch changes
+  discarded" (issue 1567).
+- **Check:** human only; suite file `tests/test_bigpicture_details.py` (`TheRetroArchChanges`).
+
+### RT-3086 — A setting changed in RetroArch's menu is kept for that game (Android)
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** The Android app, a game with no RetroArch changes kept.
+- **Steps:**
+  1. Launch the game, open the pause sheet → "RetroArch menu", change "Rewind Frames" in
+     "Settings" → "Frame Throttle" → "Rewind" and a core option in "Quick Menu" → "Core Options".
+     Quit the game.
+  2. Open the game's details; launch it again and look at both settings.
+  3. Play another game without opening the RetroArch menu; open its details.
+  4. Back on the first game, "Discard changes" → "Discard", and launch it again.
+- **Expected:** Step 2 shows the yellow "Changed in RetroArch" badge and "Discard changes" beside
+  the play buttons, and both settings keep the values from step 1. Step 3 shows no badge. Step 4
+  hides the badge, and the settings are back to the app's (issue 1567).
+- **Check:** human only.
 
 ### RT-227 — A shader pack can only write inside the shader folder
 - **Area:** Shaders
@@ -5936,6 +6255,41 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite file `tests/test_retroarch_buildbot_updater.py`
   (`test_shader_archive_refuses_members_that_escape_the_target`,
   `test_safe_destination_accepts_only_paths_under_the_target`).
+
+### RT-3054 — GameCube, Wii, 3DS, Dreamcast, PSP and PS2 start with no shader
+- **Area:** Shaders
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none (works on a fresh file in the scratch folder).
+- **Steps:** As a QA person: on a fresh config, open "Settings" → "Video" → "Shaders per console"
+  and read the value of "Nintendo GameCube", "Nintendo Wii", "Nintendo 3DS", "Sega Dreamcast", "Sony PSP"
+  and "PlayStation 2";
+  then pick "zfast CRT" for "PlayStation 2" and reopen the page.
+- **Expected:** The six consoles show "Disabled" (they belong to the LCD era, so no CRT mask or dot
+  grid by default); the handhelds (Game Boy, Game Boy Color, Game Boy Advance, Pokémon Mini, DS)
+  still show "Dot" and every other console "Geom CRT". The shader picked for PlayStation 2 is kept,
+  and picking "Disabled" for one of the six stores nothing, since it is the default (issue 1549).
+- **Check:**
+  ```bash
+  SCRATCH="$SCRATCH" PYTHONPATH=src .venv/bin/python - <<'PY'
+  import os
+  from openemux.core.shaders import ShaderConfigStore
+  p = os.environ["SCRATCH"] + "/rt3054.config"
+  if os.path.exists(p):
+      os.remove(p)
+  store = ShaderConfigStore(config_file=p)
+  for c in ("GC", "WII", "N3DS", "DC", "PSP", "PS2"):
+      assert store.get_console_shader(c) == "disabled", c
+  for c in ("GB", "GBC", "GBA", "POKEMINI", "NDS"):
+      assert store.get_console_shader(c) == "dot", c
+  for c in ("FC", "SFC", "MD", "PS", "N64"):
+      assert store.get_console_shader(c) == "geom-crt", c
+  store.set_console_shader("PS2", "zfast-crt")
+  store.set_console_shader("PSP", "disabled")
+  overrides = ShaderConfigStore(config_file=p).load()["console_overrides"]
+  assert overrides == {"PS2": "zfast-crt"}, overrides
+  print("RT-3054 OK")
+  PY
+  ```
 
 ## BIOS
 
@@ -6091,8 +6445,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   1. "Settings" → "Input", "Console" on "DC — Sega Dreamcast", "Device" on "Keyboard".
 - **Expected:** "Game Controls" lists the D-pad, A, B, X, Y, L2 and R2 (the two analog triggers),
   Start and Select (kept for the hotkeys), and the four "Analog stick" directions; no L1, R1 or
-  right stick. There is no drawing of the controller: the Android app, where the drawings come
-  from, has no Dreamcast skin.
+  right stick. Above them, the drawing of the Dreamcast pad (issue 1576, from the Android app's
+  Dreamcast skin).
 - **Check:**
   ```bash
   PYTHONPATH=src .venv/bin/python -c "
@@ -6103,7 +6457,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
       assert a in actions, a
   for a in ('l1', 'r1', 'r_up'):
       assert a not in actions, a
-  assert layout_for('DC') is None
+  assert {e.id for e in layout_for('DC').elements} >= {'a', 'b', 'x', 'y', 'l', 'r', 'stick', 'dpad'}
   print('RT-1607 OK')"
   ```
 
@@ -6500,8 +6854,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** App running on a real library (dozens of consoles, cores installed).
 - **Steps:**
   1. Click "Settings" in the header (or press `Ctrl+,`).
-  2. Close it and open it again a few times; also open it from the controller button (Input page)
-     and from a missing-BIOS banner (BIOS page).
+  2. Close it and open it again a few times; also open it from the quick controller setup's
+     "Advanced…" button (Input page) and from a missing-BIOS banner (BIOS page).
 - **Expected:** The dialog appears at once, with every page listed in its sidebar (Library, BIOS,
   Input, Video, Cores, System, Accounts, AI Agents), opened on the page asked for. Only that page is built up
   front; the others are built when shown or in the background right after (issue 1047). Measured
@@ -8788,9 +9142,43 @@ Windows paths. Anything needing a real Windows desktop is `MANUAL`.
 - **Preconditions:** RT-194 has run.
 - **Steps:**
   1. Look for RetroArch's own licence text beside `retroarch.exe`.
-- **Expected:** Present. RetroArch is GPLv3 and redistributed unmodified, so its licence must ship
-  with it; `THIRD_PARTY_NOTICES.md` carries the matching source offer.
+- **Expected:** Present. RetroArch is GPLv3 and redistributed (as OpenEmux's build of it, RT-3070),
+  so its licence must ship with it; `THIRD_PARTY_NOTICES.md` carries the matching source offer.
 - **Check:** `ls build/win/OpenEmux/vendors/RetroArch-Win64/COPYING* build/win/OpenEmux/vendors/RetroArch-Win64/LICENSE* 2>/dev/null | grep -q .`
+
+### RT-3070 — The Windows bundle says which RetroArch it carries and where its source is
+- **Area:** Packaging (Windows)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-194 has run.
+- **Steps:**
+  1. Read `README-OpenEmux.txt` beside the bundled `retroarch.exe`.
+  2. Read `LICENSES.txt` at the top of the bundle: it is the installer's licence page, and the
+     portable zip carries it too.
+- **Expected:** The notice names "RetroArch 1.22.2 with OpenEmux patches (1.22.2-openemux.1)",
+  says it is not an official libretro build, points at `COPYING` and gives the fork's tag as the
+  corresponding source and its `openemux-windows.yml` as the build recipe. `LICENSES.txt` is
+  OpenEmux's MIT licence followed by that same notice (issue 1559).
+- **Check:** `grep -q 'with OpenEmux patches (1.22.2-openemux.' build/win/OpenEmux/vendors/RetroArch-Win64/README-OpenEmux.txt && grep -q 'openemux-retroarch/tree/v1.22.2-openemux.' build/win/OpenEmux/vendors/RetroArch-Win64/README-OpenEmux.txt && grep -q 'MIT License' build/win/OpenEmux/LICENSES.txt && grep -q 'Bundled RetroArch' build/win/OpenEmux/LICENSES.txt`
+
+### RT-3071 — On Windows, games run on OpenEmux's RetroArch build
+- **Area:** Packaging (Windows)
+- **Mode:** MANUAL
+- **Preconditions:** A Windows 10 or 11 x64 machine; the installer and the portable zip from
+  `make windows` (or the release); a game of your own for any console; a gamepad.
+- **Steps:**
+  1. Run the installer: the licence page shows OpenEmux's licence, then "Bundled RetroArch" naming
+     "RetroArch 1.22.2 with OpenEmux patches".
+  2. Start OpenEmux, finish the first boot and start a game.
+  3. Open RetroArch's log of that launch (`runtime\retroarch_<console>_<time>.log` in OpenEmux's data folder) and look
+     for the version line.
+  4. Play a few seconds with the gamepad.
+  5. Set RetroArch's video driver to "d3d11" (RetroArch menu, Settings > Drivers > Video), restart
+     the game; then the same with "glcore".
+  6. Unzip the portable zip elsewhere and repeat steps 2 and 3 from there.
+- **Expected:** The log says `1.22.2-openemux.1`. The game runs and the gamepad drives it, on d3d11
+  and on glcore alike, from the installer and from the portable zip. The bundled
+  `vendors\RetroArch-Win64` folder holds `COPYING` and `README-OpenEmux.txt`.
+- **Check:** `MANUAL`
 
 ### RT-198 — The MSYS2 runtime is pinned, not resolved at build time
 - **Area:** Packaging (Windows)
@@ -15266,6 +15654,37 @@ KEYCODE_BUTTON_THUMBR` (a real pad is the reference: the emulator's keyevent may
   translated ("Fica salvo para este jogo").
 - **Check:** human only.
 
+### RT-3056 — The LCD-era consoles start with no shader; the others keep theirs
+- **Area:** Android — default shader
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install of the app (or its data cleared), with at least one GameCube,
+  3DS or PSP game in the library.
+- **Steps:**
+  1. Open Settings and, for GameCube, Wii, 3DS, Dreamcast, PSP and PS2, open the console's row and
+     read "Default shader".
+  2. Do the same for NES, Super Nintendo, Game Boy Advance and Nintendo DS.
+  3. Open a GameCube, 3DS or PSP game's detail screen and tap "Shader".
+  4. Launch that game.
+- **Expected:** Step 1: "None" for all six. Step 2: CRT Geom for NES and Super Nintendo, Dot for
+  Game Boy Advance, Sharp Bilinear for Nintendo DS, as before. Step 3: "Console default" is selected
+  and its description names None as the console's current shader. Step 4: the game runs with no
+  shader.
+- **Check:** human only.
+
+### RT-3057 — An update moves the old default to none once, and keeps what the player picked
+- **Area:** Android — default shader
+- **Mode:** MANUAL
+- **Preconditions:** A build from before issue 1550 installed, with: GameCube's color changed in
+  Settings (its default shader left at CRT Geom); PSP's "Default shader" set to Dot; a 3DS game with
+  Sharp Bilinear picked on its detail screen.
+- **Steps:**
+  1. Install the new build over it and open the app.
+  2. Settings → GameCube, then PSP: read "Default shader". Open the 3DS game's detail screen.
+  3. Set GameCube's "Default shader" to CRT Geom; force stop the app (Android Settings → Apps →
+     OpenEmux → "Force stop") and open it again.
+- **Expected:** Step 2: GameCube reads "None" and keeps its color; PSP still reads Dot; the 3DS game's
+  "Shader" row still names Sharp Bilinear. Step 3: GameCube still reads CRT Geom after the restart.
+- **Check:** human only.
 
 ## Android — Artwork manager
 
@@ -19569,6 +19988,86 @@ under `/sdcard/Android/data/$PKG/files/`. The scan rules are unit-tested in `Lib
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
 
+### RT-1181 — Big Picture opens on the Shelf: the rail, the console cards in their colors
+- **Retired:** 2026-12-28 (issue 1534).
+- **Reason:** Big Picture opens on Home with a tab bar across the top; there is no Shelf and no rail. See RT-3041.
+- **Area:** Navigation
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox at 1920×1080 (`make devbox-res RES=1920x1080`) with the synthetic
+  library, locale English.
+- **Steps:**
+  1. Start the app (`make devbox-app ACTION=restart`), press F11;
+     `make devbox-shot OUT=$SCRATCH/bp-shelf.png`.
+- **Expected:** On the left, the rail: the app's logo, then "Library" (on a purple pill),
+  "Recent", "Import", "Settings" and, last, "Back to desktop" (a screen icon, its label on two
+  lines, never on a pill; RT-1219), each icon over its label, the whole rail about 115 px wide (well
+  under half the 232 px it had before issue 975), every label whole. On the right, "Shelf" in big letters with "N consoles · M games"
+  under it, a "Search all consoles" field and a purple "Import ROMs" button; under "Consoles" the
+  cards three to a row: "LIBRARY · All games" first, then one card per console with games, each in
+  its own color (NES red, Game Boy olive, GBA indigo...), the console's art on the left (small,
+  pixel-sharp: see RT-1202), its short code ("NES", "SNES", "PS1") over its name on one line and
+  "N games" under it. No strip above "Shelf": the title starts right under the top margin. The
+  hint bar at the bottom, centered: Enter Open · Alt+Enter Order · Ctrl+F Search ·
+  Tab Tabs, with the clock at its right end (see RT-1220). The whole mode is dark whatever the desktop theme. The focused card sits on a dark
+  purple plate; no ring, no glow.
+- **Check:** the screenshot shows all of the above; `tests/test_bigpicture_shell.py`
+  (`TheShelf`, `TheTabs`, `test_the_rail_is_slim`).
+
+### RT-1182 — LB and RB walk the tabs from a tab's first page; B goes back to the Library
+- **Retired:** 2026-12-28 (issue 1534).
+- **Reason:** Five tabs across the top (Home, Library, Collections, Import, Settings), the shoulders walk them from any page and B goes Home. See RT-3042.
+- **Area:** Navigation
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on, the Shelf showing.
+- **Steps:**
+  1. Press RB four times (Tab on a keyboard), then LB once.
+  2. On "Recent", press B; on the Shelf press B again.
+- **Expected:** 1: Library → Recent → Import → Settings → Library, then back to Settings; the pill
+  follows the tab. 2: B on another tab's first page lands on the Shelf; B on the Shelf does
+  nothing and never leaves the mode.
+- **Check:** `tests/test_bigpicture_shell.py` (`TheTabs`).
+
+### RT-1219 — "Back to desktop" ends the Big Picture rail and leaves the mode
+- **Retired:** 2026-12-28 (issue 1534).
+- **Reason:** "Back to desktop" is a round button at the tab bar's right end, beside Search. See RT-3043.
+- **Area:** Navigation
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, locale English, Big Picture on
+  (F11 by keycode: `make devbox-xdo CMD='key 95'`).
+- **Steps:**
+  1. `make devbox-shot OUT=$SCRATCH/bp-rail-desktop.png`.
+  2. Press Left until the focus is on the rail ("Library"), then Down four times;
+     `make devbox-shot OUT=$SCRATCH/bp-rail-desktop-focus.png`. Press Enter.
+  3. Press F11 again; press Tab (RB) four times.
+- **Expected:** 1: the rail ends with "Back to desktop" right after "Settings": a screen icon over
+  its label, the label whole on one or two lines, drawn like the tabs and never on the purple
+  pill. 2: Down from "Settings" focuses it with the same fill as a focused tab; Enter (A, or a
+  click) leaves Big Picture: the normal window comes back and the toast reads "Back to the
+  desktop". 3: RB walks Library → Recent → Import → Settings → Library; it never lands on "Back to
+  desktop".
+- **Check:** both screenshots; `tests/test_bigpicture_shell.py`
+  (`test_back_to_desktop_on_the_rail_leaves_the_mode`, `test_the_rail_is_slim`),
+  `tests/test_bigpicture_widgets.py` (`test_the_rail_ends_with_back_to_desktop`).
+
+### RT-3033 — The pad reaches every control of the compact header
+- **Retired:** 2026-12-28 (issue 1534).
+- **Reason:** The header holds Sort and Filter chips over a console strip; Up and Down walk games, strip, header and tab bar. See RT-3048 and RT-3049.
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-3031's setup, "Super Nintendo" open, the focus on the first game.
+- **Steps:**
+  1. Press Up; press Left until a console chip is focused; press Up.
+  2. Press Right along the header row to the search and filter buttons; press A on the filter
+     button, then again.
+  3. Press RB, then LB.
+- **Expected:** 1: Up from the games lands on the view switch, Left reaches the console chips, Up
+  from a chip lands in the header row. 2: the filter chips, the notice chips (if any), search and
+  the filter button take the focus in turn; the filter button hides the filter chips (the buttons
+  stay at the right) and shows them again. 3: the console chip changes and the games follow.
+- **Check:** `tests/test_bigpicture_games.py` (`test_up_from_the_chips_reaches_the_header_row`,
+  `test_the_filter_chips_count_and_filter`), `tests/test_bigpicture_shell.py`
+  (`test_up_from_the_top_row_reaches_the_view_switch`).
+
 ### RT-2605 — After an OpenEmux update, outdated cores are offered once
 - **Retired:** 2026-12-17 (issue 1394).
 - **Reason:** The core-update check runs at every start, and its result stays on the library as a banner instead of a toast once per OpenEmux version; see RT-2635 and RT-2636.
@@ -20920,6 +21419,28 @@ the date.
   Ⓑ on the form asks the same question.
 - **Check:** `tests/test_metadata_ui.py` (`DetailsPageTests`, `DialogTests`).
 - **Restore:** Clear the region and save.
+
+### RT-3082 — A relaunch keeps the player's own automatic state with "Resume" off
+- **Retired:** 2026-12-30 (issue 1530).
+- **Reason:** OpenEmux no longer relaunches a game on the fullscreen toggle (maintainer's
+  review of issue 1530): with OpenEmux's RetroArch the toggle resizes the window in place, see
+  RT-3050. The id was also given, the same day, to RT-3082 "Every action in the selection bar
+  has an icon beside its label" and RT-3082 "A setting changed in RetroArch's menu is kept for
+  that game (desktop)"; this entry only records that this one is gone.
+- **Area:** Graphics, Save states
+- **Mode:** MANUAL
+- **Preconditions:** "Resume where I left off" off; a Wii or GameCube game of your own with its own
+  "Resolution" (3x or more) and an automatic state from earlier (it shows in the game's states as
+  the automatic one, from a time "Resume" was on); hardcore off.
+- **Steps:**
+  1. Note the date of the game's automatic state in its states list.
+  2. Start the game; play a little; press F twice (fullscreen and back).
+  3. Quit the game; open its states list again.
+- **Expected:** 2: each toggle restarts the game where it was, at the chosen resolution. 3: the
+  automatic state is still there with the date noted in step 1: the one the restarts used is gone,
+  and nothing named `.held` is left in `~/.openemux/states/<console>/` or its core folder.
+- **Check (as it was):** `.venv/bin/python scripts/run_tests.py tests.test_save_states tests.test_retroarch_launcher`
+  (`HoldingTheAutomaticStateTests`, `AutoStateCarryTests`).
 
 ## Android — Pause sheet on a phone in portrait
 
@@ -23363,53 +23884,18 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** a console with a dozen games or more, one of them with a long title
   (e.g. "The Legend of Zelda - A Link to the Past (USA) (Rev 1)").
 - **Steps:**
-  1. Enter Big Picture and open that console from the Shelf.
+  1. Enter Big Picture and open that console from Home.
   2. Scroll sideways over the games (touchpad, or Shift + mouse wheel); press D-pad right along a
      row until the last game of the row.
   3. Scroll down with the wheel, or D-pad down, to the last game.
-  4. Press LB and RB.
+  4. Press LT and RT (Page Up and Page Down).
 - **Expected:** 1: the games fill the screen width in rows, the last column as far from the right
   edge as the first is from the left (RT-1235); no horizontal scrollbar, and a long title is cut
   short (it ends in an ellipsis) instead of widening its card. 2: the page does not
   move sideways; D-pad right walks along the row. 3: every game is reachable by scrolling down.
-  4: the previous and next console open, as before.
+  4: the previous and next console on the strip open.
 - **Check:** suite file `tests/test_bigpicture_pages.py`
   (`test_a_long_title_never_widens_the_columns_past_the_screen`).
-
-### RT-1181 — Big Picture opens on the Shelf: the rail, the console cards in their colors
-- **Area:** Navigation
-- **Mode:** AUTO-UI
-- **Preconditions:** the devbox at 1920×1080 (`make devbox-res RES=1920x1080`) with the synthetic
-  library, locale English.
-- **Steps:**
-  1. Start the app (`make devbox-app ACTION=restart`), press F11;
-     `make devbox-shot OUT=$SCRATCH/bp-shelf.png`.
-- **Expected:** On the left, the rail: the app's logo, then "Library" (on a purple pill),
-  "Recent", "Import", "Settings" and, last, "Back to desktop" (a screen icon, its label on two
-  lines, never on a pill; RT-1219), each icon over its label, the whole rail about 115 px wide (well
-  under half the 232 px it had before issue 975), every label whole. On the right, "Shelf" in big letters with "N consoles · M games"
-  under it, a "Search all consoles" field and a purple "Import ROMs" button; under "Consoles" the
-  cards three to a row: "LIBRARY · All games" first, then one card per console with games, each in
-  its own color (NES red, Game Boy olive, GBA indigo...), the console's art on the left (small,
-  pixel-sharp: see RT-1202), its short code ("NES", "SNES", "PS1") over its name on one line and
-  "N games" under it. No strip above "Shelf": the title starts right under the top margin. The
-  hint bar at the bottom, centered: Enter Open · Alt+Enter Order · Ctrl+F Search ·
-  Tab Tabs, with the clock at its right end (see RT-1220). The whole mode is dark whatever the desktop theme. The focused card sits on a dark
-  purple plate; no ring, no glow.
-- **Check:** the screenshot shows all of the above; `tests/test_bigpicture_shell.py`
-  (`TheShelf`, `TheTabs`, `test_the_rail_is_slim`).
-
-### RT-1182 — LB and RB walk the tabs from a tab's first page; B goes back to the Library
-- **Area:** Navigation
-- **Mode:** AUTO-SUITE
-- **Preconditions:** Big Picture on, the Shelf showing.
-- **Steps:**
-  1. Press RB four times (Tab on a keyboard), then LB once.
-  2. On "Recent", press B; on the Shelf press B again.
-- **Expected:** 1: Library → Recent → Import → Settings → Library, then back to Settings; the pill
-  follows the tab. 2: B on another tab's first page lands on the Shelf; B on the Shelf does
-  nothing and never leaves the mode.
-- **Check:** `tests/test_bigpicture_shell.py` (`TheTabs`).
 
 ### RT-1183 — A console card opens its games across the whole width
 - **Area:** Navigation
@@ -23417,41 +23903,42 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** RT-1181 done.
 - **Steps:**
   1. Press A on the "NES" card; `make devbox-shot OUT=$SCRATCH/bp-games.png`.
-- **Expected:** On the left: "‹ Shelf" with a search and a filter button; "NES" as the eyebrow,
-  "Nintendo (NES)" in big letters and "N games"; the console chips (All · Favorites · NES · GB ...),
-  each with its icon left of the name (RT-1200), with NES white; the filter chips "Favorites · N", "Has save state · N", "Missing artwork · N",
-  "Never played · N"; "Cartridges" with a three-way switch; the cartridges at the desktop's 200%
-  size (RT-1217), as many to a row as the width holds. There is no detail pane: the games reach
+- **Expected:** One header row (issue 1527): "‹ Shelf", "Nintendo (NES)" and "N games", the filter
+  chips "Favorites · N", "Has save state · N", "Missing artwork · N", "Never played · N", then at
+  the right a search and a filter button; no eyebrow over the title. Under it, one row: the console
+  chips (All · Favorites · NES · GB ...), each with its icon left of the name (RT-1200), with NES
+  white, and at their right the three-way view switch; no "Cartridges" heading. Then the
+  cartridges, as many to a row as the width holds and as large as two full rows on screen allow
+  (RT-3031). There is no detail pane: the games reach
   the right edge of the screen (issue 975). Hints: Enter Details · Ctrl+D Favorite ·
   Alt+Enter Options · Tab Console · Menu Select · Esc Shelf.
 - **Check:** the screenshot shows the above; `tests/test_bigpicture_games.py` (`TheGamesPage`,
   `test_the_games_take_the_whole_width`).
 
-### RT-1184 — LB and RB change the console chip and the games follow
+### RT-1184 — LT and RT walk the console strip and the games follow
 - **Area:** Navigation
 - **Mode:** AUTO-SUITE
-- **Preconditions:** the games page of a console, the focus on a game.
+- **Preconditions:** the Library tab on a console, the focus on a game.
 - **Steps:**
-  1. Press RB, then LB.
-- **Expected:** the next chip becomes current (white) and the grid shows its games, the focus
-  still in the grid; LB comes back. The chips row scrolls, the grid never does sideways.
+  1. Press RT (Page Down), then LT (Page Up).
+- **Expected:** the next tile of the strip becomes current and the grid shows its games, the focus
+  still in the grid; LT comes back. LB and RB change the tab instead (RT-3042). The strip
+  scrolls, the grid never does sideways.
 - **Check:** `tests/test_bigpicture_games.py`
-  (`test_the_shoulders_walk_the_chips_and_the_focus_stays_in_the_grid`).
+  (`test_the_triggers_walk_the_strip_and_the_focus_stays_in_the_grid`).
 
-### RT-1185 — The filter chips count and filter the games
+### RT-1185 — Filter counts and filters the games
 - **Area:** Library
 - **Mode:** AUTO-SUITE
 - **Preconditions:** a console where one game is a favorite.
 - **Steps:**
-  1. With the focus on the first game, press Up until the filter chips; press A on
-     "Favorites · 1"; press it again.
-  2. Press the filter button (the "⋯" at the top) twice.
-- **Expected:** 1: the first Up from the top row of games lands on the view switch, the next ones
-  on the filter chips, the console chips and the top row; the chip turns purple and only the
-  favorite is listed; again, every game comes back. 2: the chips row hides and comes back; a chip
-  that was on stays on.
-- **Check:** `tests/test_bigpicture_games.py` (`test_the_filter_chips_count_and_filter`),
-  `tests/test_bigpicture_shell.py` (`test_up_from_the_top_row_reaches_the_view_switch`).
+  1. With the focus on the first game, press Up twice (the strip, then the header row) and
+     Right to "Filter · All"; press A.
+  2. Press A on "Favorites · 1", then B; press A on Filter again and on "Favorites · 1" again.
+- **Expected:** 1: the chooser lists "All" and the facets with their counts. 2: the chip reads
+  "Filter · Favorites" and only the favorite is listed; again, every game comes back.
+- **Check:** `tests/test_bigpicture_games.py` (`test_the_filter_chooser_counts_and_filters`),
+  `tests/test_bigpicture_shell.py` (`test_up_from_the_top_row_reaches_the_console_strip`).
 
 ### RT-1186 — The view switch is Big Picture's own
 - **Area:** Library
@@ -23460,7 +23947,8 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Steps:**
   1. In Big Picture, on that console, press A on the list button of the switch; then on covers.
   2. Leave Big Picture.
-- **Expected:** 1: the heading reads "List", then "Covers", and the games follow. 2: the desktop
+- **Expected:** 1: the switch's list button, then its covers button, is the current one, and the
+  games follow. 2: the desktop
   shows that console exactly as before (its own view untouched).
 - **Check:** `tests/test_bigpicture_games.py` (`test_the_view_switch_is_big_pictures_own`).
 
@@ -23470,11 +23958,11 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** RT-1183 done.
 - **Steps:**
   1. Press LB until "All" is current; `make devbox-shot OUT=$SCRATCH/bp-all.png`.
-- **Expected:** "ALL CONSOLES" over "All games"; the games under one header per console (icon,
+- **Expected:** "All games" in the header row; the games under one header per console (icon,
   name, "N games").
 - **Check:** the screenshot shows the headers.
 
-### RT-1188 — A on a game opens its details page: the art, Play, the states, the per-game rows
+### RT-1188 — A on a game opens its details card: the art, Play, the states, the per-game rows
 - **Area:** Navigation
 - **Mode:** AUTO-UI
 - **Preconditions:** RT-1183 done, the synthetic library; run the app with
@@ -23482,16 +23970,16 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Steps:**
   1. Press A on a game; `make devbox-shot OUT=$SCRATCH/bp-details.png`.
   2. Press X; press B.
-- **Expected:** 1: a page of its own over the whole content area (issue 975): "‹ Back to the
-  list" on the left with the star and share buttons across from it; below, on the left, the art
-  large with "Search artwork…" under it; on the right, the title with a pencil, "Console · Core ·
-  never played", a purple "Play" (focused), "Save states" with "None yet. Save from the in-game
+- **Expected:** 1: a card over a dimmed image of the games (issue 1535, RT-3036): on the left
+  the art large with "Search artwork…" under it; on the right, the console's icon and name in
+  capitals, the title with a pencil, "Console · Core · never played", a purple "Play" (focused)
+  with the round star and "⋯" beside it, "Save states" with "None yet. Save from the in-game
   menu.", the Core and Shader rows with a "DEFAULT" tag and the file's path. The hints read Play ·
-  Favorite · Share · Back. 2: X fills the star (the game is a favorite); B goes back to the games
-  with the focus on that game (RT-1218).
+  Close · Favorite · Options · Previous / next game. 2: X fills the star (the game is a favorite);
+  B goes back to the games with the focus on that game (RT-1218).
 - **Check:** the screenshot; `tests/test_bigpicture_games.py`
   (`test_a_opens_the_details_page_and_b_comes_back_to_the_game`), `tests/test_bigpicture_details.py`
-  (`test_the_art_and_the_facts_sit_side_by_side`, `test_the_back_link_goes_back_to_the_list`).
+  (`test_the_art_and_the_facts_sit_side_by_side`, `test_the_card_stands_over_a_still_of_the_games`).
 
 ### RT-1189 — Y on a game opens its options; Menu selects several
 - **Area:** Navigation
@@ -23510,7 +23998,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 ### RT-1190 — Search works with the pad: the keyboard over the games
 - **Area:** Navigation
 - **Mode:** AUTO-SUITE
-- **Preconditions:** Big Picture on, the Shelf showing.
+- **Preconditions:** Big Picture on, Home showing.
 - **Steps:**
   1. Press View (Ctrl+F); type "C" with A on the keys; type "h" on a real keyboard.
   2. Press Start (Done).
@@ -23520,7 +24008,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
   page says "Searching “ch”". 2: the keyboard goes, the filter stays. 3: every console's group
   empties and "No games match" shows; the app keeps running.
 - **Check:** `tests/test_bigpicture_games.py` (`TheSearch`), `tests/test_bigpicture_shell.py`
-  (`test_search_from_the_shelf_keeps_the_focus_on_the_keyboard`), `tests/test_grouped_scroll.py`
+  (`test_search_from_home_keeps_the_focus_on_the_keyboard`), `tests/test_grouped_scroll.py`
   (`test_a_group_unmapped_by_a_search_sleeps_after_the_change`).
 
 ### RT-1191 — Recent lists the games played last
@@ -23528,10 +24016,10 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Mode:** AUTO-SUITE
 - **Preconditions:** three games played, in an order that is not alphabetical; then a fresh library.
 - **Steps:**
-  1. On the desktop, open "Recently played" and note the order. In Big Picture, open the "Recent"
-     tab; press A on the first row.
-  2. Hide the second game of the list ("Hide") and open "Recent" again.
-  3. With nothing played, open "Recent".
+  1. On the desktop, open "Recently played" and note the order. In Big Picture, press A on "See all"
+     at the end of Home's "Jump back in"; press A on the first row.
+  2. Hide the second game of the list ("Hide") and open the list again.
+  3. With nothing played, open `big-picture/recent-empty` (the list has no way in from Home then).
 - **Expected:** 1: the same games in the same order as on the desktop, the last one played first (at
   most 12), each with its last save state's screenshot (or its art) and "Console · played ..."; A
   opens the game's page. They were listed A to Z (issue 1487). 2: the hidden game is gone, the others
@@ -23543,8 +24031,8 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Mode:** AUTO-SUITE
 - **Preconditions:** a throwaway library with 15 games, all of them played.
 - **Steps:**
-  1. In the file manager, delete the file of the last game played. Open "Recent" in Big Picture.
-  2. Delete the files of the 12 latest games and open "Recent" again.
+  1. In the file manager, delete the file of the last game played. Open "See all" on Big Picture's Home.
+  2. Delete the files of the 12 latest games and open it again.
 - **Expected:** 1: 12 games, newest first, without the deleted one. 2: the games that are left, newest
   first; it said "Nothing played yet" (issue 1487). The desktop's "Recently played" lists the same.
 - **Check:** `tests/test_bigpicture_games.py` (`TheRecentTabOfALongHistory`,
@@ -23629,10 +24117,11 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
   2. Press A on "Save"; move the slot slider with LB/RB; press A on "Load".
   3. Press Guide again; toggle "Fast forward"; press A on "Continue".
   4. Press Guide; "Quit"; confirm.
-- **Expected:** 1: the game pauses and the menu covers the screen: the title, "Playing for N min ·
-  <core>", Continue (purple) and Restart, Save and Load with the slot ("Slot 0 · empty"), the
-  slider and "See all", then Fast forward, Slow motion, Screenshot, Audio, RetroArch menu and Quit
-  (red). 2: Save writes the slot (Load turns on, "Saved to slot N"); Load loads it and the game
+- **Expected:** 1: the game pauses and the menu covers the screen: the game's picture blurred on
+  the left, a side sheet on the right with the title, "Paused · <console>", "Playing for N min ·
+  <core>", then one list of rows: Continue (purple, focused), Save and Load with the slot ("Slot 0 ·
+  empty"), the slider, "See all", Screenshot, Fast forward, Slow motion, Audio, Starting point,
+  Restart, RetroArch menu and Quit (red), last (issue 1536). 2: Save writes the slot (Load turns on, "Saved to slot N"); Load loads it and the game
   resumes. 3: fast forward is on when the game resumes. 4: the game ends and Big Picture comes back.
   If the menu cannot come to the front within two seconds, RetroArch's own menu opens instead.
 - **Check:** human only (needs RetroArch and a pad); the logic is
@@ -23649,15 +24138,54 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Check:** human only; the gesture is `tests/test_pause_trigger.py` and
   `tests/test_ui_gamepad.py` (`ThePauseGestureDuringAGameTests`).
 
+
+### RT-3034 — Big Picture's pause menu is a side sheet over the game's blurred picture
+- **Area:** Big Picture
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture on, a pad with a Guide button, Settings › Controllers › "Open the
+  pause menu with" on "Guide button"; a game with a save state of its own (made in an earlier
+  session) running.
+- **Steps:**
+  1. Press Guide.
+  2. Move down to "Save", then to the slot slider, then to "Screenshot".
+  3. Press B. Open the menu again and press Guide.
+  4. In Settings › Controllers choose "Hold Start"; start the game, hold Start.
+  5. Turn RetroAchievements hardcore on (signed in), start the game and open the menu.
+- **Expected:** 1: the game pauses; its last save state's picture fills the screen, blurred and
+  darker; at the top left "Guide opened the menu · the game is paused" with "Guide" in a pill; the
+  sheet on the right, full height, about a third of the width, shows the game's thumbnail, title,
+  "Paused · <console>" and "Playing for N min · <core>", Continue focused. The sheet's foot shows
+  "A Select · B Continue · Guide Continue". 2: on Save and the slider the foot adds "LB/RB Slot";
+  on Screenshot it goes away. 3: both resume the game. 4: the note's pill shows "Start⏳" (or the
+  pad's own Start label). 5: a HARDCORE tag next to "Paused · <console>"; Fast forward, Slow motion
+  and Starting point are greyed out.
+- **Check:** human only (needs RetroArch and a pad); the logic is
+  `tests/test_bigpicture_pause.py` (`SideSheetTests`); picture `docs/design/img/big-picture/pause.webp`
+  (`make lookbook-shots ONLY='big-picture/pause*'`).
+
+### RT-3035 — The pause menu with no picture, and on a 1280×720 screen
+- **Area:** Big Picture
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture on a 1280×720 screen (or the window at that size), a pad; a game
+  with no cover and no save state running.
+- **Steps:**
+  1. Open the pause menu.
+  2. Move down through every row to "Quit", then back up to "Continue".
+- **Expected:** 1: the plain dark background, no thumbnail, the title and the rows as usual,
+  nothing missing or overlapping. 2: the list scrolls so the focused row is always on screen;
+  every row is reachable, "Quit" last.
+- **Check:** human only; the scroll policy and the empty picture are checked by
+  `tests/test_bigpicture_pause.py` (`SideSheetTests`).
 ### RT-1198 — The keyboard and the mouse still work in Big Picture
 - **Area:** Navigation
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Big Picture on, no pad connected.
 - **Steps:**
-  1. Click a rail tab, a console card, a chip and a game; press Tab, Ctrl+F, Ctrl+D, Alt+Enter,
-     Menu and Escape on the games page.
-- **Expected:** clicks do what A does; Tab is RB, Ctrl+F searches, Ctrl+D is X (favorite),
-  Alt+Enter is Y (options), Menu selects several, Escape is B; the hints show those keys.
+  1. Click a tab, a console card, a tile of the strip, the Sort chip and a game; press Tab,
+     Page Down, Ctrl+F, Ctrl+D, Alt+Enter, Menu and Escape on the games page.
+- **Expected:** clicks do what A does; Tab is RB (the next tab), Page Down is RT (the next console),
+  Ctrl+F searches, Ctrl+D is X (favorite), Alt+Enter is Y (options), Menu selects several, Escape
+  is B; the hints show those keys.
 - **Check:** `tests/test_bigpicture_shell.py` (`test_the_keyboard_keys_stand_in_for_the_pad`,
   `test_the_hints_are_the_pages_and_always_shown`).
 
@@ -23699,32 +24227,31 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Steps:**
   1. Walk the D-pad down until the grid scrolls; note the focused game; press A.
   2. Press B (Escape on the keyboard).
-  3. Press A again, press RB twice, then click "‹ Back to the list".
-- **Expected:** 1: the game's details page opens. 2: the games are back, scrolled as they were,
-  the same game focused. 3: the details page walked two games further; back on the list, the
-  focus is on the game the page showed last, scrolled into view.
+  3. Press A again, press RB twice, then press B.
+- **Expected:** 1: the game's details card opens. 2: the games are back, scrolled as they were,
+  the same game focused. 3: the card walked two games further; back on the list, the
+  focus is on the game the card showed last, scrolled into view.
 - **Check:** `make devbox-shot` before step 1 and after step 2 show the same rows;
   `tests/test_bigpicture_games.py` (`test_a_opens_the_details_page_and_b_comes_back_to_the_game`,
   `test_the_returned_game_survives_every_focus_pass`), `tests/test_grid_group.py`
   (`test_a_game_by_its_path_is_remembered_by_the_group_showing_it`).
 
-### RT-1200 — The console chips show the console icon beside the short name
+### RT-1200 — The console strip shows the console icon over the short name
 - **Area:** Navigation
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox at 1920x1080 (`make devbox-res RES=1920x1080`), the app in Big
   Picture, a playlist "Couch" with a game in it.
 - **Steps:**
   1. Open a console's games (A on its card); `make devbox-shot OUT=$SCRATCH/bp-chips.png`.
-  2. Press RB, then walk the focus up to the chips; take another screenshot.
+  2. Press RT, then walk the focus up to the strip; take another screenshot.
   3. `make devbox-res RES=1280x720`; take another screenshot.
-- **Expected:** 1: every console chip shows the console's pixel-art icon (the shelf card's art) at
-  the left of its short name, sharp, every source pixel a square, no blur; "All" shows a grid
-  glyph, "Favorites" a star, "Couch" a bookmark. The chips are as tall as the filter chips below.
-  2: the white current chip and the purple focused chip both read clearly with their icon. 3: the
-  icons shrink with the chips (the console's 16 px art at 1x) and stay sharp and inside them. A console with no icon file shows its
+- **Expected:** 1: every tile of the strip shows the console's pixel-art icon (the Home card's art)
+  over its short name, sharp, every source pixel a square, no blur; "ALL" shows a grid glyph.
+  2: the current tile and the purple focused tile both read clearly with their icon. 3: the
+  icons shrink with the tiles (the console's 16 px art at 1x) and stay sharp and inside them. A console with no icon file shows its
   symbolic icon instead (suite only).
 - **Check:** the screenshots show the above; `tests/test_bigpicture_games.py`
-  (`test_every_chip_shows_an_icon_beside_its_name`, `test_a_console_with_no_art_takes_its_symbolic_icon`),
+  (`test_every_strip_tile_shows_its_art`, `test_a_console_with_no_art_takes_its_symbolic_icon`),
   `tests/test_bigpicture_widgets.py` (`test_pixel_art_stays_on_whole_multiples`,
   `test_the_art_size_that_fills_the_slot_crisply_wins`).
 
@@ -23751,43 +24278,22 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
   `tests/test_bigpicture_shell.py` (`test_the_keyboard_arrows_walk_the_on_screen_keyboard_like_the_pad`),
   `tests/test_navigation_controller.py` (`test_a_board_that_walks_its_own_keys_takes_the_move`).
 
-### RT-1202 — Big Picture shelf: console names on one line, icons small and sharp
+### RT-1202 — Big Picture's console cards: names whole, icons sharp
 - **Area:** Navigation
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox with the synthetic library, locale English, text size 100%.
 - **Steps:**
   1. `make devbox-res RES=1920x1080`, start the app (`make devbox-app ACTION=restart`), press F11;
-     `make devbox-shot OUT=$SCRATCH/bp-shelf-1080.png`.
+     `make devbox-shot OUT=$SCRATCH/bp-home-1080.png`.
   2. Leave Big Picture, `make devbox-res RES=2560x1440`, press F11 again;
-     `make devbox-shot OUT=$SCRATCH/bp-shelf-1440.png`.
+     `make devbox-shot OUT=$SCRATCH/bp-home-1440.png`.
   3. Open a console card and change the game-grid zoom.
-- **Expected:** 1 and 2: every console card's name ("Game Boy Advance", "Sega Master System",
-  "Sony PlayStation", "Super Nintendo"...) is on one line, with no "…"; the console's pixel art is
-  small (about a third of the card's height) and drawn in sharp square pixels, twice its size at
-  1080p and three times at 1440p, never blurred; all three rows of the synthetic library fit
-  above the hint bar with room to spare. 3: the game grid opens at 200% and its zoom still works.
-- **Check:** both screenshots show the above; `tests/test_bigpicture_shell.py`
-  (`test_every_console_name_fits_on_one_line`, `test_console_art_is_drawn_at_a_whole_multiple`).
-
-### RT-1219 — "Back to desktop" ends the Big Picture rail and leaves the mode
-- **Area:** Navigation
-- **Mode:** AUTO-UI
-- **Preconditions:** the devbox with the synthetic library, locale English, Big Picture on
-  (F11 by keycode: `make devbox-xdo CMD='key 95'`).
-- **Steps:**
-  1. `make devbox-shot OUT=$SCRATCH/bp-rail-desktop.png`.
-  2. Press Left until the focus is on the rail ("Library"), then Down four times;
-     `make devbox-shot OUT=$SCRATCH/bp-rail-desktop-focus.png`. Press Enter.
-  3. Press F11 again; press Tab (RB) four times.
-- **Expected:** 1: the rail ends with "Back to desktop" right after "Settings": a screen icon over
-  its label, the label whole on one or two lines, drawn like the tabs and never on the purple
-  pill. 2: Down from "Settings" focuses it with the same fill as a focused tab; Enter (A, or a
-  click) leaves Big Picture: the normal window comes back and the toast reads "Back to the
-  desktop". 3: RB walks Library → Recent → Import → Settings → Library; it never lands on "Back to
-  desktop".
-- **Check:** both screenshots; `tests/test_bigpicture_shell.py`
-  (`test_back_to_desktop_on_the_rail_leaves_the_mode`, `test_the_rail_is_slim`),
-  `tests/test_bigpicture_widgets.py` (`test_the_rail_ends_with_back_to_desktop`).
+- **Expected:** 1 and 2: every console card under "Consoles" is a tall card with its name
+  ("Game Boy Advance", "Sega Master System", "Super Nintendo"...) whole on one or two lines, with
+  no "…"; the console's pixel art over the name is drawn in sharp square pixels at a whole multiple,
+  never blurred. 3: the game grid opens at 200% and its zoom still works.
+- **Check:** both screenshots show the above; `tests/test_bigpicture_home.py`
+  (`test_every_console_name_fits_the_tall_card`, `test_console_art_is_drawn_at_a_whole_multiple`).
 
 ### RT-1220 — Big Picture: no clock strip at the top, the time at the right of the hint bar
 - **Area:** Navigation
@@ -23795,7 +24301,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** the devbox with the synthetic library, locale English.
 - **Steps:**
   1. `make devbox-res RES=1920x1080`, start the app (`make devbox-app ACTION=restart`), press F11;
-     `make devbox-shot OUT=$SCRATCH/bp-clock-shelf.png`.
+     `make devbox-shot OUT=$SCRATCH/bp-clock-home.png`.
   2. Press Tab (Recent), Tab (Import), Tab (Settings), taking a `make devbox-shot` on each; press
      Esc, then Enter on "All games", `make devbox-shot OUT=$SCRATCH/bp-clock-games.png`; Enter again
      for a game's details, `make devbox-shot OUT=$SCRATCH/bp-clock-details.png`.
@@ -23822,31 +24328,34 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** the devbox with the synthetic library, locale English.
 - **Steps:**
   1. `make devbox-res RES=1280x720`, start the app (`make devbox-app ACTION=restart`), press F11.
-     On the Shelf, with "All games" focused (the first card of the first row),
+     On Home, with "All games" focused (the first console card),
      `make devbox-shot OUT=$SCRATCH/bp-edge-first.png`.
-  2. Press Right until the last card of the row is focused, `make devbox-shot OUT=$SCRATCH/bp-edge-last.png`;
-     press Down until the last row, `make devbox-shot OUT=$SCRATCH/bp-edge-bottom.png`.
+  2. Press Right until the last console card is focused, `make devbox-shot OUT=$SCRATCH/bp-edge-last.png`;
+     open "Collections" and press Down until its last row, `make devbox-shot OUT=$SCRATCH/bp-edge-bottom.png`.
   3. Open "Super Nintendo" (Enter). Press Down until the last game,
-     `make devbox-shot OUT=$SCRATCH/bp-edge-grid.png`. Press Up until a console chip is focused,
-     then Left until "All" and Right until the last chip, a `make devbox-shot` at each end.
-  4. Switch the view to the grid and to the list (the switch right of "Cartridges") and repeat the
+     `make devbox-shot OUT=$SCRATCH/bp-edge-grid.png`. Press Up until a tile of the strip is focused,
+     then Left until "ALL" and Right until the last tile, a `make devbox-shot` at each end.
+  4. Switch the view to the grid and to the list (the switch in the header row) and repeat the
      Down-to-the-end shot of step 3 in each.
   5. `make devbox-res RES=1920x1080` and repeat steps 1–4.
-- **Expected:** the focused card's purple plate (the mat around a console card or a game's art) and
-  a focused chip's purple fill are whole: rounded on every corner, nothing cut straight at the left
-  end, the right end or the bottom of the area that scrolls. The cards and the chips still start
-  on the page margin, in line with the page title.
+- **Expected:** the focused item is whole: a console card in the accent, a lifted game's cover or
+  cartridge with its shadow (issue 1534), a focused tile's purple fill, rounded on every corner,
+  nothing cut straight at the left end, the right end, the top or the bottom of the area that
+  scrolls. The cards and the tiles still start on the page margin, in line with the page title.
 - **Check:** the screenshots show the above; `tests/test_bigpicture_scrollers.py`
-  (`test_the_focus_mat_of_a_card_at_the_row_end_is_inside_the_clip`,
-  `test_the_gutter_is_the_focus_mat_at_scale`).
+  (`test_the_room_of_a_card_at_the_row_end_is_inside_the_clip`,
+  `test_the_gutter_is_the_focus_room_at_scale`,
+  `test_a_lifted_tile_has_room_above_and_below_in_its_row`,
+  `test_only_the_lifting_row_reaches_over_its_neighbours`). In the Library, the lower half of
+  "Sort", "Filter" and the view switch still takes a click.
 
 ### RT-1227 — Big Picture never shows a scrollbar; the desktop keeps its own
 - **Area:** Navigation
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox with the synthetic library, locale English.
 - **Steps:**
-  1. Start the app, press F11. On the Shelf, "Super Nintendo" (all three views), a game's details,
-     "Recent", "Import" and its file browser, "Settings" and its "Input" section: move the mouse
+  1. Start the app, press F11. On Home, "Collections", "Super Nintendo" (all three views), a game's
+     details, "See all", "Import" and its file browser, "Settings" and its "Input" section: move the mouse
      over the right edge and the bottom edge of the page, scroll with the wheel, and take a
      `make devbox-shot` while the pointer is still over the edge.
   2. With the pad (or the arrow keys), walk down each of those pages to the end.
@@ -24174,16 +24683,16 @@ import replaced. Save states are not part of it. The runner has no Android devic
   Nintendo 64, Game Boy Advance and PlayStation (the devbox's synthetic library), a dozen or more
   for at least one of them.
 - **Steps:**
-  1. `make devbox-res RES=1920x1200`; open Super Nintendo from the Shelf in "Cartridges";
+  1. `make devbox-res RES=1920x1200`; open Super Nintendo from Home in "Cartridges";
      `make devbox-shot OUT=$SCRATCH/bp-fit-sfc-1200.png`.
   2. Repeat for NES, Nintendo 64, Game Boy Advance and PlayStation, in "Cartridges" and in
      "Covers", at `RES=1280x720`, `RES=1920x1080` and `RES=1920x1200`.
-  3. Open "All" (the first console chip) and scroll through its sections.
+  3. Open "ALL" (the strip's first tile) and scroll through its sections.
   4. Switch to "List".
 - **Expected:** 1–2: in every screenshot the last column of games ends as far from the right edge
   of the window as the first one starts from the left (give or take the gap between two cards);
-  there is no empty strip on the right. The cards are at least as large as they were before this
-  change (an SFC cartridge at 1920x1080 is about 400 px wide or more). 3: every console section
+  there is no empty strip on the right; where the height holds the cards back (two full rows on
+  screen, RT-3031), what is left is spread evenly over the gaps. 3: every console section
   fills its row the same way; a section with fewer games than fit on a row keeps the same card size
   as that console's own page and starts at the left. 4: the rows span the width, as before.
 - **Check:** suite file `tests/test_grid_fit.py` (`FillingTheRowTests`, `AllGamesTests`); the
@@ -24543,7 +25052,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
      menu and the on-screen keyboard with a gamepad.
   2. In Big Picture "Settings", switch to another custom theme, then to "Dark".
 - **Expected:** 1: Big Picture takes the theme's colors and font, the image behind the shelves and
-  larger text; console shelf colors are unchanged; the focused item is always visible. 2: each
+  larger text; the console cards' colors are unchanged; the focused item is always visible. 2: each
   switch applies at once; under "Dark" (and "System", "Light") Big Picture looks exactly as before.
 - **Check:** human only (`tests/test_bigpicture_theme.py` checks the floors;
   `tests/test_theme_layout_ui.py` `BigPictureThemeTests`).
@@ -26476,9 +26985,33 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   1. View mode menu ▸ "Columns" ▸ "Achievements".
   2. Click the column's header, twice.
 - **Expected:** 1: the column shows `15/40 · 37%`, `0/24`, `32/32 · Mastered`, or nothing for a game
-  without a set, matching the pills. 2: rows sort by progress, then the other way; games without a set
-  stay last.
-- **Check:** `tests/test_achievements_ui.py` (`test_the_table_column`), `tests/test_library_view.py` (`test_the_column_both_ways`).
+  without a set, matching the pills. Each cell starts with the trophy icon and, from the first unlock
+  on, has a slim progress bar under the text as full as the progress (issue 1545): `0/24` has the
+  trophy and no bar; a mastered game has the trophy in the accent color and a full bar; a game without
+  a set has an empty cell, no trophy and no empty bar. 2: rows sort by progress, then the other way;
+  games without a set stay last.
+- **Check:** `tests/test_achievements_ui.py` (`test_the_table_column`,
+  `test_the_table_cell_has_the_trophy_and_the_bar`, `test_a_game_without_a_set_leaves_the_cell_empty`),
+  `tests/test_library_view.py` (`test_the_column_both_ways`); gallery scene `desktop/table-achievements`.
+
+### RT-3053 — The Table's achievements cell stays legible narrow, in every theme, and is read aloud
+- **Area:** RetroAchievements library — Table view
+- **Mode:** MANUAL
+- **Preconditions:** RT-1320, with games in progress, at 0, mastered and without a set.
+- **Steps:**
+  1. Drag the edge of the "Achievements" header narrow, as far as it goes; then double-click it.
+  2. Switch the theme through "Dark", "Light" and a dark and a light built-in theme (for example
+     "Nord" and "Solarized Light"); hover a row and select one.
+  3. With Orca on, move to a row and read its "Achievements" cell.
+- **Expected:** 1: the text ellipsizes from its end (the percent or "Mastered" goes first), the trophy
+  and the bar stay, nothing overlaps the next column; the double-click puts the default width back,
+  where `32/32 · Mastered` fits whole. 2: the bar's fill is the theme's accent and its trough a faint
+  tint of the text color, visible on striped, hovered and selected rows; the mastered trophy takes
+  the accent. 3: Orca says "15 of 40 achievements" (the numbers of that game); an empty cell says
+  nothing.
+- **Check:** `tools/lookbook_gallery.py --only desktop/table-achievements --themes <every built-in>`
+  in the devbox; suite files `tests/test_achievements_ui.py`
+  (`test_a_narrow_column_keeps_the_trophy_and_the_bar`, `test_the_table_cell_says_the_progress`).
 
 ### RT-1321 — Big Picture shows achievements
 - **Area:** RetroAchievements library
@@ -26486,13 +27019,13 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Preconditions:** RT-1314.
 - **Steps:**
   1. Enter Big Picture; open a console with achievements; open a game.
-  2. Turn on the "With achievements" chip.
+  2. Open "Filter" and turn on "With achievements".
   3. Settings ▸ "Accounts" ▸ RetroAchievements.
 - **Expected:** 1: the covers carry the trophy pill; the game's line under its title ends with
   "N/M achievements", then "~5 h to beat" when the desktop's Game details already fetched that
   game's time to beat (RT-1648). 2: only games with achievements remain. 3: "Progress in the library" says
   "On" (or, without a key, "Add a Web API key in Settings → Accounts on the desktop").
-- **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_chip`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
+- **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_facet`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
 
 ### RT-1322 — Signing out takes the progress away
 - **Area:** RetroAchievements library
@@ -27945,25 +28478,24 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `test_play_together_opens_host_and_join`, `test_play_together_asks_first_about_an_unsaved_edit`);
   the busy rule is `tests/test_netplay_ui.py` (`test_busy_brings_the_open_dialog_back_or_says_so`).
 
-### RT-2433 — Big Picture: "Play together" on a game's page, chosen with the pad
+### RT-2433 — Big Picture: "Play together" on a game's card, chosen with the pad
 - **Area:** Playing together
 - **Mode:** AUTO-SUITE
-- **Preconditions:** Big Picture on; a Super Nintendo game's page open.
+- **Preconditions:** Big Picture on; a Super Nintendo game's details card open.
 - **Steps:**
-  1. Look at the line with "Play"; with the focus on "Play", press Right, then Left, then Right again.
+  1. Walk down from "Play" past the save states to the first row.
   2. Press A on "Play together".
   3. Press B. Open it again and click "‹ Back to game details" at the top-left.
-  4. Open it again and pick "Host a game"; then, from the page again, "Join someone's game".
-- **Expected:** 1: "Play together" is a button with a two-people icon beside "Play", on the same
-  line; "Play" stays first, in the accent color, and "Play together" is the plain secondary button;
-  Right and Left move the focus between the two. 2: a "Play together" page with "‹ Back to the
+  4. Open it again and pick "Host a game"; then, from the card again, "Join someone's game".
+- **Expected:** 1: "Play together" is the first row under the save states (issue 1535; before, a
+  button beside "Play"). 2: a "Play together" page with "‹ Back to the
   game" at the top-left, the line "Two players on the same network, each with this same game." and
   two rows, "Host a game" and "Join someone's game", each with its line. 3: both times back on the
-  game's page, nothing started. 4: hosting and joining start as from the context menu. On a console
-  that does not play together, the button is not there and "Play" keeps its place.
+  game's card, nothing started. 4: hosting and joining start as from the context menu. On a console
+  that does not play together, the row is not there.
 - **Check:** suite files `tests/test_bigpicture_details.py`
   (`test_play_together_follows_the_context_menus_rule`,
-  `test_play_together_sits_beside_play_as_its_secondary_button`,
+  `test_a_hidden_control_hands_the_focus_back_to_continue`,
   `test_play_together_chooses_host_or_join`) and `tests/test_bigpicture_chooser.py`
   (`test_the_back_link_only_when_asked_and_it_does_what_b_does`).
 
@@ -29367,11 +29899,51 @@ are the "Pick another match…" and "Adjust…" dialogs. Suggested by mtesseract
      ▸ "Show Package Contents").
 - **Expected:** 1: the game starts; no "RetroArch was not found" message. If macOS blocks
   RetroArch the first time, "Open Anyway" in Privacy & Security lets it run. 2: the log was written
-  by `/Applications/OpenEmux.app/Contents/Resources/vendors/RetroArch-macOS/RetroArch.app`.
-  3: the folder holds `RetroArch-macOS/RetroArch.app` and `RetroArch-COPYING`.
+  by `/Applications/OpenEmux.app/Contents/Resources/vendors/RetroArch-macOS/RetroArch.app`, and
+  its version line says `1.22.2-openemux.1` (OpenEmux's build of it, RT-3081).
+  3: the folder holds `RetroArch-macOS/RetroArch.app`, `RetroArch-COPYING` and
+  `RetroArch-README-OpenEmux.txt` (RT-3080).
 - **Check:** `MANUAL`; suite files `tests/test_vendor_manifest.py` (`MacosArtifactTests`),
-  `tests/test_ci_workflows.py` (`test_the_build_fetches_retroarch_and_requires_it`).
+  `tests/test_ci_workflows.py` (`test_the_build_fetches_retroarch_and_requires_it`),
+  `tests/test_macos_retroarch_notice.py`.
 - **Restore:** move `RetroArch.app` back to Applications, if it was there.
+
+### RT-3080 — The macOS app says which RetroArch it carries and where its source is
+- **Area:** Packaging (macOS)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A checkout of OpenEmux (the notice is written from `vendors/manifest.json`;
+  `packaging/macos/build.sh` runs the same script on a Mac).
+- **Steps:**
+  1. Write the notice: `python3 packaging/macos/retroarch_notice.py /tmp/RetroArch-README-OpenEmux.txt`.
+  2. Read it.
+- **Expected:** The notice names "RetroArch 1.22.2 with OpenEmux patches (1.22.2-openemux.1)",
+  says it is signed ad hoc and is not an official libretro build, points at `RetroArch-COPYING`
+  beside it, and gives the fork's tag as the corresponding source, its `openemux-macos.yml` as the
+  build recipe and libretro's `retroarch-apple-deps` commit as the prebuilt dependencies (issue
+  1560). `build.sh` writes it to `Contents/Resources/vendors/` and stops when it is missing.
+- **Check:** `python3 packaging/macos/retroarch_notice.py /tmp/rt3080.txt > /dev/null && grep -q 'with OpenEmux patches (1.22.2-openemux.' /tmp/rt3080.txt && grep -q 'openemux-retroarch/tree/v1.22.2-openemux.' /tmp/rt3080.txt && grep -q 'openemux-macos.yml' /tmp/rt3080.txt && grep -q 'retroarch-apple-deps' /tmp/rt3080.txt && rm /tmp/rt3080.txt`
+
+### RT-3081 — On macOS, games run on OpenEmux's RetroArch build
+- **Area:** Packaging (macOS)
+- **Mode:** MANUAL
+- **Preconditions:** A Mac on macOS 15 or newer (Apple Silicon for the arm64 `.dmg`, Intel for the
+  x86_64 one); `OpenEmux-<version>-macos-<arch>.dmg` from the release, or from
+  `gh workflow run macos.yml --ref <branch>` (artifacts only); a game of your own; a gamepad.
+- **Steps:**
+  1. Open the `.dmg`, drag "OpenEmux" onto "Applications", open it and click "Open Anyway" in
+     System Settings → Privacy & Security when macOS refuses it.
+  2. Finish the first boot and start a game. If macOS blocks RetroArch, "Open Anyway" again.
+  3. Open the newest `~/.openemux/runtime/retroarch_*.log` and look for the version line.
+  4. Play a few seconds with the gamepad.
+  5. Set RetroArch's video driver to "metal" (RetroArch menu, Settings > Drivers > Video), restart
+     the game; then back to "glcore".
+- **Expected:** The log says `1.22.2-openemux.1`. The game runs and the gamepad drives it, on
+  glcore (OpenEmux's default on macOS) and on metal alike. With the Linux part of issue 1556
+  merged, a DS game with the control bar shown and hidden takes taps where they are drawn.
+- **Check:** `MANUAL` (no Mac on the project: community testers of the beta). The fork's
+  `openemux-macos.yml` already ran both slices of the binary on Apple Silicon and Intel runners
+  (`--version`, `--features` against libretro's app, signature) before publishing it.
+- **Restore:** drag OpenEmux from Applications to the Bin; remove `~/.openemux`.
 
 ### RT-1465 — Only a manual dispatch builds the macOS .dmg files
 - **Area:** Packaging
@@ -29648,11 +30220,11 @@ fixes it.
 - **Check:** human only (logic: `tests/test_captures_page.py` `TheFileManagerTests`,
   `TheSidebarRowsTests`).
 
-### RT-1521 — Big Picture's shelf lists games only
+### RT-1521 — Big Picture's Home and Collections list games only
 - **Area:** Save states and screenshots
 - **Mode:** AUTO-SUITE
 - **Preconditions:** a save state and a screenshot exist, so both rows are in the sidebar.
-- **Steps:** Switch to Big Picture; look at the shelf and the library chips.
+- **Steps:** Switch to Big Picture; look at Home's console cards, the Collections tab and the Library's strip.
 - **Expected:** No "Save States" or "Screenshots" entry: those pages are the desktop's.
 - **Check:** suite file `tests/test_captures_page.py` (`test_big_picture_lists_games_only`).
 
@@ -29845,17 +30417,40 @@ fixes it.
 - **Check:** human only (logic: `tests/test_library_layout.py` `TheConfigManagerTests`,
   `tests/test_console_folders.py` `TheGroupTests`).
 
-### RT-1572 — "Console Folders" lists each console with its folder names
+### RT-1572 — "Console Folders" lists each console with its icon and folder names
 - **Area:** Console folders
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox library (its folders are named by id).
 - **Steps:**
   1. Start the app (`make devbox-app`) and open "Settings" → "Library".
-  2. Scroll to "Console Folders" and capture it (`make devbox-shot OUT=$SCRATCH/RT-1572.png WIN=1`).
-- **Expected:** One row per console that has a folder, titled with the console's name and with the
-  folder name (`SFC`, `GBA`...) as subtitle, each with a "Folder actions" menu button; at the end a
-  "Remove Empty Folders…" row.
-- **Check:** the screenshot shows the group as described.
+  2. Activate the "Console Folders" row (the subpage opens, issue 1544) and capture it
+     (`make devbox-shot OUT=$SCRATCH/RT-1572.png WIN=1`).
+- **Expected:** A "Console Folders" subpage with a back arrow: the description, then one row per
+  console that has a folder, led by the console's icon (the same one as in the sidebar), titled with
+  the console's name and with the folder name (`SFC`, `GBA`...) as subtitle, each with a "Folder
+  actions" menu button; at the end a "Remove Empty Folders…" row.
+- **Check:** the screenshot shows the subpage as described.
+
+### RT-3051 — Console Folders opens from one row of Library, and says when a folder has no console
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a ROMs folder with a folder `Discs` holding a `.cue` file (no console matches it).
+- **Steps:**
+  1. Open "Settings" → "Library".
+  2. Activate "Console Folders"; press the back arrow.
+  3. Activate "Console Folders" again; expand "Unassigned Folders" and choose "PlayStation" for
+     `Discs`; press the back arrow.
+  4. Type "folder" in the search of "Settings"; pick "Console Folders" and press Enter.
+  5. With the keyboard only: Tab through the subpage's rows and menu buttons; press Escape.
+- **Expected:** 1: the "ROMs Folder" group ends with a "Console Folders" row with an arrow, reading
+  "Where each console's games are · 1 folder has no console"; no console list on the page, "Games"
+  comes next (issue 1544). 2: the subpage opens with every console row and its icon; back returns to
+  Library. 3: back on Library the row reads "Where each console's games are". 4: the search lists the
+  row; Enter opens the subpage (a console's name does not find its folder row: the dialog's search
+  does not reach subpages, the same as Bezels and Shaders, RT-1365). 5: focus reaches every row and
+  "Folder actions" button; Escape returns to Library.
+- **Check:** suite file `tests/test_preferences.py` (`TheConsoleFoldersSubpageTests`) and
+  `tests/test_console_folders.py` (`TheGroupTests`); the search and keyboard steps are human only.
 
 ### RT-1573 — Renaming a console folder moves it and everything follows
 - **Area:** Console folders
@@ -30855,11 +31450,11 @@ downloads ROMs or patches.
 - **Preconditions:** Big Picture open on a console.
 - **Steps:**
   1. Open a game, choose the "Status" row, pick "Playing".
-  2. Back on the games, turn on the "Playing" chip.
-- **Expected:** 1: the row and the game's line say "Playing". 2: the chip counts the Playing games
+  2. Back on the games, open "Filter" and turn on "Playing".
+- **Expected:** 1: the row and the game's line say "Playing". 2: "Playing" counts the Playing games
   and the grid shows only them.
 - **Check:** suite files `tests/test_bigpicture_details.py` (`TheStatusRow`),
-  `tests/test_bigpicture_games.py` (`test_the_playing_chip`).
+  `tests/test_bigpicture_games.py` (`test_the_playing_facet`).
 
 ### RT-1989 — An agent sets the status; Share nearby carries it
 - **Area:** Play status
@@ -30882,10 +31477,10 @@ downloads ROMs or patches.
 - **Preconditions:** The devbox with the demo library, English, the screen at 1920x1080
   (`make devbox-res RES=1920x1080`); Settings › System › "Text size" at 100%.
 - **Steps:**
-  1. Enter Big Picture (F11). Look at the Shelf's search field and "Import ROMs".
+  1. Enter Big Picture (F11). Look at the Import tab's "Choose files".
   2. Open a console and a game: look at "Play", "Search artwork…", the favorite, share and rename
-     round buttons and the rows' icons. On the games page, the view switcher and the search and
-     filter round buttons.
+     round buttons and the rows' icons. On the games page, the view switcher; on the tab bar, the Search and "Back to desktop" round
+     buttons.
   3. Open Settings: the BIOS card's icon. Open the Import page: its three buttons, then the file
      browser (folder, file, the check mark of a marked file).
   4. Set the screen to 2560x1440 (`make devbox-res RES=2560x1440`) and repeat 1–3; then set
@@ -30893,11 +31488,11 @@ downloads ROMs or patches.
 - **Expected:** 1–3: every icon beside a label is a little taller than the label's capital letters
   (Android's proportion: 18 dp icon for a 16 sp label, 20 dp for a 15 sp row title, 20 dp in a
   48 dp round button), never the desktop's small 16 px glyph; the gap between icon and label is
-  about half the label's size. At 1080p: "Import ROMs" icon 27 px, "Play" 29 px, a row's icon
+  about half the label's size. At 1080p: "Choose files" icon 27 px, "Play" 29 px, a row's icon
   32 px, a round button's 28 px. 4: icons and gaps grow by the same factor as the text (36 px for
-  "Import ROMs" at 1440p, 54 px at 1440p with 150 %), and symbolic icons stay sharp, not blurred.
+  "Choose files" at 1440p, 54 px at 1440p with 150 %), and symbolic icons stay sharp, not blurred.
 - **Check:** suite files `tests/test_bigpicture_theme.py` (`IconProportionTest`),
-  `tests/test_bigpicture_widgets.py` (`IconSizeTests`); screenshots of the Shelf and a game's
+  `tests/test_bigpicture_widgets.py` (`IconSizeTests`); screenshots of the Import tab and a game's
   details at both resolutions (`make devbox-shot`) show the icons in proportion to their text.
 - **Restore:** set "Text size" back to 100% and the screen back to 1920x1080
   (`make devbox-res RES=1920x1080`).
@@ -31819,7 +32414,7 @@ content of the zip does not matter.
   files are not listed.
 - **Check:** suite file `tests/test_n3ds.py` (`TheEntryTests`).
 
-### RT-2642 — Nintendo 3DS games show as cartridges and on the Big Picture shelf
+### RT-2642 — Nintendo 3DS games show as cartridges and on Big Picture's Home
 - **Area:** Nintendo 3DS
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app with a few empty `.3ds` files in the ROMs folder's `N3DS/`,
@@ -32437,9 +33032,9 @@ shelf order is kept, and the settings never follow it. The Android side is RT-26
   4. Open Big Picture → Settings: read the console entries and the "BIOS" list; open the Import
      page and Settings → Controllers.
 - **Expected:** Every list is grouped by maker (issue 1420): Nintendo (NES, Famicom Disk System,
-  SNES, Nintendo 64, GameCube, Game Boy, Virtual Boy, Game Boy Color, Game Boy Advance, Nintendo
-  DS, Nintendo 3DS), Sega (SG-1000, Master System, Mega Drive, Mega-CD, 32X, Saturn, Dreamcast,
-  Game Gear), Sony (PlayStation, PSP), Arcade, NEC (PC Engine, PC Engine CD), SNK (Neo Geo
+  SNES, Nintendo 64, GameCube, Wii, Game Boy, Virtual Boy, Game Boy Color, Game Boy Advance,
+  Pokémon Mini, Nintendo DS, Nintendo 3DS), Sega (SG-1000, Master System, Mega Drive, Mega-CD, 32X,
+  Saturn, Dreamcast, Game Gear), Sony (PlayStation, PlayStation 2, PSP), Arcade, NEC (PC Engine, PC Engine CD), SNK (Neo Geo
   Pocket), Bandai (WonderSwan), Atari (2600, 5200, 7800, Lynx), then Odyssey², Intellivision,
   ColecoVision and Vectrex. A list that only shows some consoles keeps that relative order. Step 2
   changes the sidebar only: the settings stay in the canonical order. In step 3 the order comes
@@ -32699,9 +33294,9 @@ on the "Hidden" page and nowhere else.
 - **Preconditions:** The devbox with the demo library, Big Picture on, no hidden game.
 - **Steps:**
   1. Open a game's details, go down to "Hide" and press A. Press B.
-  2. Go back to the Shelf and open "Hidden", then the game, and press A on "Unhide".
+  2. Open the "Collections" tab and "Hidden", then the game, and press A on "Unhide".
 - **Expected:** 1: the row reads "Unhide" and the page stays open; back on the games, the game is
-  gone and the focus is on the next one. 2: the Shelf has a "Hidden" card with "1 game", and the "All
+  gone and the focus is on the next one. 2: Collections has a "Hidden" card with "1 game", and Home's "All
   games" and console cards count one game less; after "Unhide" the row reads "Hide" again.
 - **Check:** `make devbox-shot OUT=/tmp/rt2836.png WIN=1`; `tests/test_hidden_games.py`
   (`BigPictureTests`).
@@ -32761,7 +33356,7 @@ on the "Hidden" page and nowhere else.
   "Sony PlayStation" first and "PlayStation 2" second; a `.cso`, "Sony PSP" first.
 - **Check:** suite file `tests/test_ps2.py` (`TheEntryTests`).
 
-### RT-2880 — PS2 games show as DVD cases with their cover, and on the Big Picture shelf
+### RT-2880 — PS2 games show as DVD cases with their cover, and on Big Picture's Home
 - **Area:** PlayStation 2
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app with a few empty `.iso` files in the ROMs folder's `PS2/`, each
@@ -33036,19 +33631,19 @@ in the cache) does. The page never changes a status and never asks the network.
   that were there only by an award leave the page, and the row goes when nothing is left.
 - **Check:** `tests/test_trophy_case_page.py` (`RetroAchievementsTests`), `tests/test_trophy_case.py`.
 
-### RT-2909 — Big Picture: the Trophy Case card on the shelf
+### RT-2909 — Big Picture: the Trophy Case card on Collections
 - **Area:** Big Picture
 - **Mode:** AUTO-UI
 - **Preconditions:** RT-2905 up to step 2.
 - **Steps:**
-  1. Open Big Picture.
+  1. Open Big Picture and the "Collections" tab.
   2. Move to the "Trophy Case" card and press A (Enter).
   3. Press A on a game.
 - **Expected:** 1: after "Favorites", a "LIBRARY / Trophy Case / 3 games" card with the trophy. 2: the
-  games page, eyebrow "LIBRARY", title "Trophy Case", the two sections. 3: its details page.
+  games page, "‹ Collections", title "Trophy Case", the two sections. 3: its details page.
   With no finished game, there is no card.
 - **Check:** `make devbox-shot OUT=/tmp/rt2909.png WIN=1`;
-  `BigPictureTests.test_the_shelf_card_comes_with_the_first_trophy`.
+  `BigPictureTests.test_the_collections_card_comes_with_the_first_trophy`.
 
 ## Android — Nintendo Wii controls (issue 1511)
 
@@ -33297,3 +33892,1209 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   are unchanged: each still does what its label says.
 - **Check:** human only; `WiiControllerTest.theDpadTurnsWhenTheRemoteIsHeldTheOtherWayFromTheGames`,
   `WiiControllerTest.theTableSaysWhichWayAGameReadsTheRemoteAlone`.
+
+## Desktop — Nintendo Wii and Pokémon Mini (issue 1513)
+
+The desktop plays the two consoles the Android app already had: the Wii through dolphin and the
+Pokémon Mini through PokeMini. A Wii disc and a GameCube disc share the `.iso`, `.rvz`, `.wia` and
+`.ciso` extensions; the disc header says which console a file belongs to. The Wii's "Controller
+type" starts on "Automatic", which picks the controller each game is played with from
+`src/openemux/data/wii/controllers.txt` (the Android app's table) and turns the D-pad when the
+remote is held the other way from the game's. Choosing and switching the controller in game is
+Android only (issue 1519).
+
+### RT-3007 — The Wii and the Pokémon Mini are consoles, with their icons, folders and cores
+- **Area:** Nintendo Wii, Pokémon Mini
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Look at the console list in the sidebar, and at "Settings" → "Cores".
+- **Expected:** "Nintendo Wii" comes right after "Nintendo GameCube", and "Pokémon Mini" right after
+  "Game Boy Advance", each with an icon of its own (no logo). The Wii plays with dolphin, the
+  Pokémon Mini with PokeMini. The Wii's games are `.wbfs`, `.iso`, `.rvz`, `.wia` and `.ciso`, the
+  Pokémon Mini's `.min`; folders named `WII`, "Wii" and "Nintendo Wii" are the Wii's, `POKEMINI`,
+  "Pokemon Mini" and "Nintendo Pokemon Mini" the Pokémon Mini's.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core.systems import SYSTEM_IDS, get_system, get_runtime_core_candidates
+  from openemux.core.library_layout import console_for_folder_name
+  from openemux.ui.console_icons import CONSOLE_ICON_FILES
+  wii, mini = get_system('WII'), get_system('POKEMINI')
+  assert wii['extensions'] == ['.wbfs', '.iso', '.rvz', '.wia', '.ciso'], wii['extensions']
+  assert mini['extensions'] == ['.min'], mini['extensions']
+  assert SYSTEM_IDS[SYSTEM_IDS.index('GC') + 1] == 'WII'
+  assert SYSTEM_IDS[SYSTEM_IDS.index('GBA') + 1] == 'POKEMINI'
+  assert get_runtime_core_candidates('WII')[0] == 'dolphin_libretro.so'
+  assert get_runtime_core_candidates('POKEMINI')[0] == 'pokemini_libretro.so'
+  for name in ('WII', 'Wii', 'Nintendo Wii'):
+      assert console_for_folder_name(name) == 'WII', name
+  for name in ('POKEMINI', 'Pokemon Mini', 'Nintendo Pokemon Mini'):
+      assert console_for_folder_name(name) == 'POKEMINI', name
+  assert 'WII' in CONSOLE_ICON_FILES and 'POKEMINI' in CONSOLE_ICON_FILES
+  print('RT-3007 OK')"
+  ```
+
+### RT-3008 — A Wii disc goes to the Wii and a GameCube disc to the GameCube, whatever the extension
+- **Area:** Nintendo Wii
+- **Mode:** AUTO-SUITE
+- **Preconditions:** synthetic files only: the suite writes a few bytes with a Wii or a GameCube disc
+  header (plain image, RVZ/WIA, WBFS and CISO containers).
+- **Steps:**
+  1. Import a loose `.iso`, `.rvz`, `.wia` and `.ciso` of each console with "Import ROMs".
+  2. Import a `.wbfs`, and a file whose header is neither (or too short to read).
+- **Expected:** 1: each Wii disc lands under "Nintendo Wii" and each GameCube disc under "Nintendo
+  GameCube", without asking. 2: the `.wbfs` goes to the Wii; a file the header does not decide
+  offers "Nintendo GameCube" first and "Nintendo Wii" second (a `.iso`: also the other disc
+  consoles).
+- **Check:** suite file `tests/test_wii.py` (`TheDiscHeaderTests`, `TheImportTests`).
+
+### RT-3009 — Wii games show as keep cases with their cover; Pokémon Mini games as cartridges with a label
+- **Area:** Nintendo Wii, Pokémon Mini
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with the lookbook's `desktop/cartridge-grid-wii` and
+  `desktop/cartridge-grid-pokemini` scenes (empty files with made-up covers and labels), English.
+- **Steps:**
+  1. Select "Nintendo Wii" in the sidebar and switch to the cartridge view; right-click a game.
+  2. Select "Pokémon Mini" and switch to the cartridge view; right-click a game.
+  3. Open Big Picture and look at the shelf.
+- **Expected:** 1: each game is a keep case with no logo, its box art in the window; the menu
+  offers a cover, not a label, and "Cartridge color" (with "Clear") changes the case. 2: each game
+  is a small square cartridge with its label in the window and grooves below; the menu offers a
+  label. 3: a blue "Wii / Nintendo Wii" card and a dark blue "MINI / Pokémon Mini" card, each with
+  the console's icon and its game count.
+- **Check:** one `make devbox-shot` per step; the lookbook images
+  `docs/design/img/desktop/cartridge-grid-wii.webp`, `cartridge-grid-pokemini.webp` and
+  `big-picture/home-wii.webp`, `home-pokemini.webp`; suite files `tests/test_wii.py`,
+  `tests/test_pokemini.py`, `tests/test_cartridge_render.py`.
+- **Restore:** delete the files and put the colors back.
+
+### RT-3010 — The Wii's controller type starts on Automatic, and the drawings of both consoles
+- **Area:** Settings — Input
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on the demo library, English, no Wii profile saved yet.
+- **Steps:**
+  1. Open Settings → "Input", pick "Nintendo Wii"; read "Controller type" and open its list.
+  2. Scroll to the controller drawing.
+  3. Pick "Pokémon Mini"; read "Controller type" and scroll to the drawing.
+  4. Open Big Picture → Settings → Controllers → "Nintendo Wii"; read "Controller type".
+- **Expected:** 1: "Controller type" shows "Automatic", with the subtitle "Automatic gives each game
+  the controller it is played with. The picture shows the Wii Remote and Nunchuk."; the list is
+  "Automatic", then the core's names: "WiiMote + Nunchuk", "WiiMote (sideways)", "WiiMote
+  (upright)", "WiiMote + Classic Controller" and "GameCube Controller". 2: the Wii
+  Remote and Nunchuk drawing, with the stick, the D-pad, A, B, C, Z, 1, 2 and four keys along the
+  bottom (−, HOME, + and SHAKE when clicked);
+  no key under the menu key. 3: the Pokémon Mini has no "Controller type" row; its
+  drawing has the D-pad, A, B, C and two keys along the bottom (POWER and SHAKE). 4: the same "Automatic" and subtitle
+  as step 1.
+- **Check:** one `make devbox-shot` per step; the lookbook images `desktop/prefs-input-wii.webp`
+  and `desktop/prefs-input-pokemini.webp`; suite files `tests/test_preferences.py`
+  (`TheControllerTypeRowTests.test_the_wii_offers_automatic_first`),
+  `tests/test_bigpicture_input.py` (`test_the_wii_offers_automatic_first`),
+  `tests/test_controller_layouts.py`.
+
+### RT-3011 — Automatic gives each Wii game its controller, with the D-pad turned to match
+- **Area:** Nintendo Wii
+- **Mode:** AUTO-SUITE
+- **Preconditions:** synthetic disc headers carrying game ids from `controllers.txt`.
+- **Steps:**
+  1. Launch a game the table plays sideways, one it plays with the Classic Controller, and one it
+     does not list, with "Controller type" on "Automatic".
+  2. Pick "Wii Remote" (upright) and launch the sideways game; pick "Wii Remote, sideways" and launch
+     an upright game.
+- **Expected:** 1: the RetroArch override sets port 1 to "WiiMote (sideways)", "WiiMote + Classic
+  Controller" and "WiiMote + Nunchuk" respectively, and the same device is written to
+  `runtime/remaps/dolphin-emu/dolphin-emu.rmp`, with `input_remapping_directory` pointing there
+  (RetroArch reads a port's device from a remap file only). 2: the picked controller is used, and the
+  D-pad binds are turned a quarter (upright remote in a sideways game) or three quarters (sideways
+  remote in an upright game) so Up still goes up; a game held the way it expects is not turned.
+- **Check:** suite files `tests/test_wii.py` (`TheControllerTableTests`, `TheLaunchTests`),
+  `tests/test_port_remap.py`.
+
+### RT-3012 — A Wii game played with the controller Automatic picks
+- **Area:** Nintendo Wii
+- **Mode:** MANUAL
+- **Preconditions:** dolphin installed; two Wii games of the player's own: one played with the remote
+  on its side (for example Kirby's Return to Dream Land) and one with the Nunchuk (for example
+  Super Mario Galaxy); a gamepad with two sticks.
+- **Steps:**
+  1. With "Controller type" on "Automatic", start the sideways game; press the four D-pad
+     directions and the face buttons.
+  2. Quit; set "Controller type" to "Wii Remote"; start the sideways game again and press the D-pad.
+  3. Start the Nunchuk game; move the left stick, then the right stick to aim the pointer.
+  4. In "Settings" → "Cores" → dolphin, set "Wii Remote pointer" to "Mouse"; start the Nunchuk game
+     and move the mouse.
+  5. Set the option back to "Right stick", and "Controller type" back to "Automatic".
+- **Expected:** 1: the game plays as on its box, the D-pad goes the way pressed. 2: the D-pad still
+  goes the way pressed (turned for the upright remote). 3: the left stick moves the character, the
+  right stick moves the pointer on screen. 4: the mouse moves the pointer. 5: back as before.
+- **Check:** human only.
+
+### RT-3013 — The Pokémon Mini's BIOS is optional, and a game plays without it
+- **Area:** Pokémon Mini
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app, an empty `Game.min` in `POKEMINI/`, no `bios.min` in the BIOS
+  folder, English.
+- **Steps:**
+  1. Look at "Pokémon Mini" in the sidebar and at its page.
+  2. Open Settings → "BIOS" and open the "POKEMINI — Pokémon Mini" row.
+- **Expected:** 1: no warning icon and no BIOS banner. 2: the row names `bios.min` as optional, with
+  the folder; nothing links anywhere or explains how to get one. With a game of the player's own,
+  PokeMini starts it with its own free BIOS.
+- **Check:** `make devbox-shot` per step; the lookbook image `desktop/prefs-bios-pokemini.webp`;
+  suite file `tests/test_pokemini.py` (`TheRulesOfTheConsoleTests`).
+
+### RT-3014 — The Wii's and the Pokémon Mini's rules follow the other consoles'
+- **Area:** Nintendo Wii, Pokémon Mini
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Look at what each console offers: cheats, RetroAchievements, the handheld shaders, rewind,
+     cover art, ScreenScraper, archives on import and the save folders.
+- **Expected:** Neither offers cheats, and neither is checked against the dump list (the shipped
+  list has none of their games). The Pokémon Mini has RetroAchievements (console 24) and the
+  handheld shaders; the Wii has neither, rewinds sparingly like the other disc consoles, extracts
+  an archive on import and keeps its saves under dolphin's `User/Wii`. Both fetch covers from
+  "Nintendo - Wii" / "Nintendo - Pokemon Mini" and ScreenScraper (16 and 211). `.wbfs` files open
+  with OpenEmux from the file manager; `.min` files do not (the extension is too common).
+- **Check:** suite files `tests/test_wii.py` (`TheRulesOfTheConsoleTests`),
+  `tests/test_pokemini.py`, `tests/test_file_types.py`.
+
+### RT-3015 — The Wii D-pad goes the way it is pressed on the keyboard and on a pad, with every controller
+- **Area:** Nintendo Wii
+- **Mode:** MANUAL
+- **Preconditions:** dolphin installed; New Super Mario Bros. Wii and an upright Wii game (for example
+  Wii Play) of the player's own; a gamepad. Run it on a native package and on the Flatpak.
+- **Steps:**
+  1. With "Controller type" on "Automatic", start New Super Mario Bros. Wii and walk with the
+     keyboard arrows (Up, Down, Left, Right), then with the gamepad's D-pad.
+  2. Quit. Repeat step 1 with "Controller type" on each of "WiiMote (sideways)", "WiiMote
+     (upright)", "WiiMote + Nunchuk" and "WiiMote + Classic Controller".
+  3. Start the upright game with "Automatic" and with "WiiMote (sideways)"; press the four
+     directions.
+  4. Set "Controller type" back to "Automatic".
+- **Expected:** In every run each direction moves the way it is pressed: Up up, Down down, Left
+  left, Right right, on the keyboard and on the pad (never Up = Left). The game does not ask for an
+  accessory it does not use, except with a controller it does not support (the Classic Controller in
+  New Super Mario Bros. Wii, which the game refuses, as on a real Wii).
+- **Check:** human only; while a game runs, `cat ~/.openemux/runtime/remaps/dolphin-emu/dolphin-emu.rmp`
+  names the device of the chosen controller (`513` sideways, `1` upright, `769` Nunchuk, `1025`
+  Classic, `1537` GameCube).
+
+### RT-3016 — Dolphin's system files come down with the other system files
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** A **throwaway** `HOME` that has just finished a first boot with network
+  (`devbox-app start --first-boot`).
+- **Steps:**
+  1. Wait for the "Downloading the remaining cores" banner to go away.
+  2. List `~/.openemux/runtime/system-packs/Dolphin`.
+- **Expected:** The sweep fetched the buildbot's `assets/system/Dolphin.zip` and kept its
+  `dolphin-emu/` folder: `Sys/codehandler.bin`, `Sys/GC/`, `Sys/Wii/`, `Sys/GameSettings/` and an
+  `.openemux-pack` marker. An install from before gets them at the next start, and a core update
+  that replaces dolphin fetches them again. With the updater off nothing is downloaded.
+- **Check:** `ls "$DEVBOX_HOME/.openemux/runtime/system-packs/Dolphin/Sys/codehandler.bin"` succeeds and
+  `wc -c < "$DEVBOX_HOME/.openemux/runtime/system-packs/Dolphin/.openemux-pack"` prints `65`; suite
+  files `tests/test_retroarch_buildbot_updater.py` (`TheSystemPacksTests`,
+  `UpdatingTheInstalledCoresTests`), `tests/test_first_boot.py`, `tests/test_system_packs.py`.
+
+### RT-3017 — A Wii or GameCube game starts with no "codehandler.bin missing!" message
+- **Area:** Nintendo Wii, Nintendo GameCube
+- **Mode:** MANUAL
+- **Preconditions:** dolphin installed; a Wii game and a GameCube game of the player's own; no
+  `dolphin-emu` folder in RetroArch's system folder (move it aside to simulate a new install). Run it
+  on a native package and on the Flatpak.
+- **Steps:**
+  1. Start the Wii game, play a few seconds, quit.
+  2. Start the GameCube game, play a few seconds, quit.
+  3. List RetroArch's system folder (`~/.config/retroarch/system`; for the RetroArch Flatpak
+     `~/.var/app/org.libretro.RetroArch/config/retroarch/system`).
+- **Expected:** 1, 2: each game starts with no RetroArch message about missing core files and
+  nothing to install from RetroArch's Online Updater. 3: it holds `dolphin-emu/Sys/codehandler.bin`
+  and an `.openemux-pack` marker in `dolphin-emu/`. A GameCube IPL imported on the BIOS page still
+  boots (its copies sit beside the pack's files), and a `dolphin-emu` folder the player made, with
+  `Sys/codehandler.bin`, is left as it was.
+- **Check:** human only; `ls ~/.config/retroarch/system/dolphin-emu/Sys/codehandler.bin`; suite files
+  `tests/test_system_packs.py` (`PlacingDolphinsPackTests`), `tests/test_runtime_override_pieces.py`.
+
+### RT-3018 — Saving, loading and closing a Wii or GameCube game never freezes it
+- **Area:** Nintendo Wii, Nintendo GameCube
+- **Mode:** MANUAL
+- **Preconditions:** dolphin installed; a Wii game (Kirby's Return to Dream Land was the reported
+  case) and a GameCube game of the player's own; "Resume where I left off" on.
+- **Steps:**
+  1. Start the Wii game and play past the title screen.
+  2. Save a state (F2 on the keyboard, or the pad's save-state button); play a few seconds and save
+     again; then load it (F4).
+  3. Close the game from RetroArch (Esc, or the in-game bar's quit).
+  4. Start the same game again from OpenEmux.
+  5. Repeat steps 1 to 4 with the GameCube game.
+- **Expected:** 2: each save shows RetroArch's "Saved state" message and the game keeps running; the
+  load puts the game back where the state was taken. 3: the game closes within a few seconds, without
+  OpenEmux having to stop it. 4: the game resumes where it was closed. The game's detail page lists the
+  saved states. Never a frozen picture, and never "game ignored QUIT" in the app log.
+- **Check:** human only; while the game runs, `grep dolphin_main_cpu_thread
+  ~/.openemux/runtime/coreopts_*.cfg | tail -1` prints `"disabled"` (dolphin on one thread: its
+  dual-core mode deadlocks while saving a state) and the game's `.state` and `.state.auto` files
+  appear under `~/.openemux/states/WII/` (`GC/` for the GameCube; inside a `dolphin-emu/` folder when
+  RetroArch sorts states by core); suite file `tests/test_wii.py` (`TheSaveStateTests`).
+
+## Desktop — The controller type reaches the core (issue 1526)
+
+RetroArch reads a port's device (`input_libretro_device_pN`) from a remap file only, never from the
+config a launch appends. So a launch whose console has a "Controller type" chosen writes it into
+`~/.openemux/runtime/remaps/<core's name>/<core's name>.rmp` and points RetroArch's remap folder
+there for that launch, as the Wii does since issue 1513. Only the cores whose device ids were read
+from the core get it (Beetle PSX, Beetle PSX HW and PCSX-ReARMed for the PlayStation, Genesis Plus
+GX for the Mega Drive, Snes9x and bsnes for the Super Nintendo); another core keeps its own default
+and the launch log says `controller type <id> not sent to <core>`.
+
+### RT-3053 — A PlayStation game set to DualShock starts with the analog pad
+- **Area:** Input — Controller type
+- **Mode:** MANUAL
+- **Preconditions:** A PlayStation game of the player's own that uses the analog sticks, on the
+  console's default core (Beetle PSX); a Mega Drive game that uses the six-button pad.
+- **Steps:**
+  1. Open "Settings" → "Input", pick "Sony PlayStation" and set "Controller type" to "DualShock".
+  2. Start the PlayStation game; open RetroArch's Quick Menu (F1) → "Controls" → "Port 1 Controls".
+  3. Close the Quick Menu and move the left stick in game.
+  4. Set the Mega Drive's "Controller type" to "MD Joypad 6 Button", start the Mega Drive game and
+     press X, Y and Z.
+  5. Set the PlayStation back to "Core default" and start the PlayStation game again; open the
+     Quick Menu → "Controls" → "Port 1 Controls".
+- **Expected:** 2: "Device Type" reads "DualShock". 3: the stick moves the character. 4: X, Y and Z
+  do the game's six-button actions. 5: "Device Type" reads the core's own default (the standard
+  PlayStation controller). A remap file of the player's own under `~/.config/retroarch` is
+  unchanged throughout.
+- **Check:** human only for the game; during step 2,
+  `cat ~/.openemux/runtime/remaps/"Beetle PSX"/"Beetle PSX.rmp"` prints
+  `input_libretro_device_p1 = "517"`; suite files `tests/test_retroarch_launcher.py`
+  (`test_a_playstation_dualshock_goes_where_retroarch_reads_it`,
+  `test_a_core_whose_ids_are_not_known_keeps_its_default`) and `tests/test_input_profiles.py`
+  (`ControllerTypeCoreTests`).
+
+## Desktop — Graphics settings for the 3D consoles (issue 1530)
+
+The 3D consoles (GameCube, Wii, 3DS, PS2, PSP, Dreamcast, N64, PlayStation, DS, Saturn on Kronos)
+and the SNES' HD Mode 7 get a curated set of "Graphics" settings in plain words: "Resolution" as
+multiples of the original with the screen each one suits, texture filters, widescreen and the few
+others each core offers. A game can have its own values over the console's ("Console default (X)"),
+from "Game details" → "Graphics", Big Picture's details page and the pause menu. "Find the best
+settings" runs the game a few times, muted and in a sandbox, and recommends the highest Resolution
+it holds at full speed; nothing is saved until the player applies it. The graphics API stays OpenGL.
+Android is issue 1529's other part.
+
+### RT-3019 — Every 3D console names its Graphics settings in plain words
+- **Area:** Core options, Graphics
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Settings" → "Cores", pick each 3D console's core in turn and open its "Graphics" row.
+- **Expected:** each console with dolphin, Azahar, PCSX2 (LRPS2), PPSSPP, Flycast, Mupen64Plus-Next,
+  Beetle PSX HW, SwanStation, DeSmuME or melonDS has a "Resolution" setting; its first value is
+  "1x (original)" and the smallest value that reaches each of 720p, 1080p, 1440p and 4K says "for a …
+  screen". Every
+  setting has a line under it saying what it does, and no value is a raw core string. The SNES
+  cores bsnes and Snes9x offer "HD Mode 7".
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core import core_options as co
+  from openemux.i18n import tr
+  pairs = {'GC': 'dolphin', 'WII': 'dolphin', 'N3DS': 'azahar', 'PS2': 'pcsx2', 'PSP': 'ppsspp',
+           'DC': 'flycast', 'N64': 'mupen64plus_next', 'PS': 'mednafen_psx_hw', 'NDS': 'desmume'}
+  t = lambda key, **kw: tr('en', key, **kw)
+  for console, stem in pairs.items():
+      option = co.resolution_option(stem + '_libretro.so', console)
+      assert option is not None, console
+      labels = [co.value_label(v, option, t) for v in option.values]
+      assert labels[0] == '1x (original)', (console, labels)
+      assert any('screen' in label for label in labels[1:]), (console, labels)
+  assert co.graphics_options('bsnes_libretro.so', 'SFC')[0].setting == 'mode7'
+  print('RT-3019 OK')"
+  ```
+
+### RT-3020 — A game keeps its own Graphics values and follows the console for the rest
+- **Area:** Game details, Graphics
+- **Mode:** AUTO-UI
+- **Preconditions:** a GameCube game in the library; dolphin installed.
+- **Steps:**
+  1. Open the game's "Game details" and its "Graphics" row.
+  2. Set "Resolution" to "3x, for a 1080p screen"; close the dialog.
+  3. Open "Settings" → "Cores" → the GameCube's "Graphics" row and set "Resolution" to "2x".
+  4. Open the game's "Graphics" again and press the reset arrow on "Resolution".
+- **Expected:** 1: every setting reads "Console default (…)". 2: the "Graphics" row now says "Its
+  own: Resolution"; the game launches at 3x. 3: the other GameCube games launch at 2x; this game
+  still at 3x. 4: the row goes back to "Console default (2x, for a 720p screen)" and the game
+  follows the console. Renaming the game keeps its values; deleting it removes them.
+- **Check:** `make devbox-tests CMD=tests.test_graphics_dialog` (`TheGameSettingsTests`,
+  `TheWindowTests`); `tests/test_core_options.py` (`GameValuesTests`).
+
+### RT-3021 — "Find the best settings" recommends a resolution and saves nothing until applied
+- **Area:** Game details, Graphics
+- **Mode:** MANUAL
+- **Preconditions:** a 3D game of the player's own (GameCube, PS2 or PSP) with a save state; the
+  real screen's size known.
+- **Steps:**
+  1. Open "Game details" → "Graphics" and press "Find".
+  2. Wait until the result appears (the game opens a few times, muted, in a window).
+  3. Press "Cancel"; start the game.
+  4. Run the test again and press "Apply to this game"; start the game.
+- **Expected:** 1–2: the progress row names each resolution as it is tested ("Testing 2x… (2 of
+  N)"), and the result says "Recommended: …" with the reason ("Runs at full speed at X; Y drops
+  below it." or "…, the most your screen shows."). No resolution above the screen is tried. 3:
+  nothing changed; the save state, the save file, "Continue" and the play time are untouched, and
+  RetroArch's history and its `.opt` file show no trace of the test. 4: the game runs at the
+  recommended resolution. Without a save state the reason adds "measured from its start".
+- **Check:** human only; suite files `tests/test_graphics_bench.py`, `tests/test_graphics_dialog.py`
+  (`TheTestTests`).
+
+### RT-3022 — A test can be stopped, and nothing else starts while it runs
+- **Area:** Graphics
+- **Mode:** AUTO-UI
+- **Preconditions:** a GameCube game.
+- **Steps:**
+  1. Start "Find the best settings", then press "Cancel" on the progress row.
+  2. Start it again and, while it runs, try to play any game; close the dialog.
+  3. With a game running, open another game's "Graphics".
+- **Expected:** 1: the test game closes, the toast says "Test stopped. Nothing was changed.". 2: the
+  launch is refused with "Wait for the graphics test to finish."; closing the dialog stops the test.
+  3: "Find" is greyed out with "Close the running game to test.". Closing OpenEmux during a test
+  leaves no RetroArch running.
+- **Check:** `make devbox-tests CMD=tests.test_graphics_dialog` (`TheTestTests`, `TheWindowTests`).
+
+### RT-3023 — A core without Graphics settings offers one that has them
+- **Area:** Graphics, Cores
+- **Mode:** AUTO-UI
+- **Preconditions:** a PlayStation game set to the "Beetle PSX" (software) core.
+- **Steps:**
+  1. Open its "Game details" → "Graphics".
+- **Expected:** "Beetle PSX HW has graphics settings for this console", with "Save states made with
+  Beetle PSX do not load in it." and "Use for this game"; pressing it gives the game that core
+  (downloading it first when needed) and the settings appear.
+- **Check:** `make devbox-tests CMD=tests.test_graphics_dialog` (`TheOtherCoreTests`).
+
+### RT-3024 — Big Picture: the Graphics list, the test and the pause menu page
+- **Area:** Big Picture, Graphics
+- **Mode:** AUTO-UI
+- **Preconditions:** Big Picture; a GameCube game; a gamepad.
+- **Steps:**
+  1. Open the game's details page, choose "Graphics".
+  2. Choose "Resolution", pick "3x".
+  3. Choose "Find the best settings"; once the result comes, choose "Apply to this game".
+  4. Start the game, open the pause menu, choose "Graphics", press A on "Resolution" twice.
+  5. Choose "Restart and continue".
+  6. Play a game together (Play together) and open the pause menu.
+- **Expected:** 1: "Find the best settings" first, then every setting with its value. 2: the row
+  shows the game's value. 3: a toast says the test started; the result lists "Apply to this game",
+  "Apply to all Nintendo GameCube games" and "Cancel". 4: each press steps to the next value and the
+  game shows it at once ("After a restart" settings wait); "Restart and continue" appears. 5: the
+  game starts again at the same moment with the new values. 6: no "Graphics" row. "Settings" →
+  the console page lists the console's Graphics settings in a group of their own.
+- **Check:** `make devbox-tests CMD=tests.test_bigpicture_details` (`TheGraphicsRowTests`),
+  `tests.test_bigpicture_pause` (`GraphicsPageTests`), `tests.test_bigpicture_settings`.
+
+### RT-3025 — The game's own values stay out of RetroArch and out of play together
+- **Area:** Graphics, Netplay
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Give a game its own "Resolution", change it from the pause menu, quit the game.
+  2. Host the game with Play together.
+- **Expected:** 1: the change is kept as the game's, and RetroArch's own options file for the core
+  is not rewritten with it. 2: both players run the console's values, never one player's game values.
+- **Check:** `.venv/bin/python scripts/run_tests.py tests.test_retroarch_launcher tests.test_core_options`
+  (`GraphicsLaunchTests`, `OwningAKeyTests`).
+
+### RT-3050 — Fullscreen and back keeps the game running and its graphics settings
+- **Area:** Graphics, Launching
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux's own RetroArch (Settings > System names "RetroArch 1.22.2 with
+  OpenEmux patches", version `1.22.2-openemux.2` or later); a Wii or GameCube game of your own on
+  Dolphin with its own "Resolution" (3x or more), started windowed; also a PS2, PSP or N64 game with
+  its own Graphics settings.
+- **Steps:**
+  1. In the game, press F (then the in-game bar's fullscreen button, then Select + L1).
+  2. Press F again to go back to the window.
+  3. Repeat 1 and 2 several times, then once more from a game started with "Start games in
+     fullscreen" on.
+  4. Do the same with the other console's game.
+  5. With a RetroArch that is not OpenEmux's (`runtime.retroarch.binary` pointed at a system
+     RetroArch), do step 1 once.
+- **Expected:** 1: the window goes fullscreen at once. The game never closes or restarts, nothing
+  is toasted, and the picture keeps the chosen resolution, filters and widescreen. The game's
+  RetroArch log says `[Video] Fullscreen toggled in place (fullscreen)` (then `(windowed)`)
+  for each toggle, and no `context_reset`/new context follows it.
+  2-4: the same each time, both ways. 5: the window goes fullscreen and the game keeps running, but
+  the core may come back on its own defaults (Dolphin at native resolution). That is the documented
+  limitation of a RetroArch without OpenEmux's patches: nothing is relaunched for it.
+- **Check:** human only; the patch is the fork's (`openemux-retroarch`, `CHANGES-openemux.md`
+  item 5). `.venv/bin/python scripts/run_tests.py tests.test_vendor_manifest`
+  (`OurBuildKeepsTheGameOnTheToggleTests`) checks that every platform and the Flatpak pin
+  `-openemux.2` or later.
+
+## Android — Graphics settings for the 3D consoles (issue 1531)
+
+The 3D consoles' graphics options are set per console (Settings › Consoles › a console › "Graphics")
+and per game (the game's details › "Graphics", falling back to the console's), and while playing
+(the pause sheet's "Graphics" tile). Only what the current core offers is listed: the resolution,
+texture filtering and upscaling, sharper distant textures, edge smoothing, smoother 3D, blending
+accuracy, shader compilation, widescreen and auto frame skip. "Find the best settings", on the pause
+page, measures the running game at a few resolutions and recommends the sharpest that keeps full
+speed with room to spare, then puts the game back where it was. A setting never set writes nothing
+to the launch, so the core's own default stays. The runner has no Android device and no game may be
+used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTest --no-daemon` in
+`openemux-android` (`GraphicsSettingsTest.kt`, `GraphicsPicksTest.kt`, `BestSettingsTest.kt`,
+`GameGraphicsTest.kt`, `PauseTilesTest.kt`).
+
+### RT-3026 — A console's Graphics lists only what its core offers
+- **Area:** Android — Graphics settings
+- **Mode:** MANUAL
+- **Preconditions:** the emulators downloaded for Nintendo DS, PSP, Nintendo GameCube and Super
+  Nintendo.
+- **Steps:**
+  1. Settings › Consoles › "Nintendo GameCube"; scroll to "Graphics".
+  2. Open "Resolution" and pick "3x, for a 1080p screen".
+  3. Do the same on "PSP" and "Nintendo DS".
+  4. Open "Super Nintendo".
+- **Expected:** 1: a "Graphics" section with "Resolution", "Sharper distant textures", "Shader
+  compilation" and "Widescreen", each row showing its value under its name ("Default: Original",
+  "Default: Off"...). 2: the list says what the setting does ("How sharp the 3D picture is drawn.
+  Higher values cost speed.") and offers "Default", "Original", "2x, for a 720p screen"... with the
+  picked one marked; the row then shows "3x, for a 1080p screen". 3: PSP lists its own resolutions
+  (960x544 and up) and its filters; the DS only "Resolution". 4: no "Graphics" section.
+- **Check:** human only; `GraphicsSettingsTest`.
+
+### RT-3027 — A game's Graphics follows the console's until it has its own
+- **Area:** Android — Graphics settings
+- **Mode:** MANUAL
+- **Preconditions:** RT-3026 done (GameCube at 3x); a GameCube game of the player's own.
+- **Steps:**
+  1. Open the game's details; tap "Graphics".
+  2. Open "Resolution"; pick "2x, for a 720p screen"; start the game and look at the picture.
+  3. Back in the details › "Graphics", press "Reset to the console's settings".
+- **Expected:** 1: the row reads "Console default: 3x, for a 1080p screen", with a hint that "Find
+  the best settings" is in the pause menu. 2: the row now shows "2x, for a 720p screen" and the game
+  is drawn at it. 3: back to "Console default: 3x, for a 1080p screen".
+- **Check:** human only; `GraphicsPicksTest`, `GraphicsSettingsTest`.
+
+### RT-3028 — The pause sheet's Graphics page changes a setting while playing
+- **Area:** Android — Graphics settings in game
+- **Mode:** MANUAL
+- **Preconditions:** a Nintendo DS or PSP game of the player's own, and a GameCube or PS2 one.
+- **Steps:**
+  1. Start the DS (or PSP) game; open the pause sheet; tap the "Graphics" tile (after "Shader").
+  2. Pick a higher "Resolution"; resume.
+  3. Start the GameCube game; pause › "Graphics" › "Widescreen" › "On".
+  4. Press "Restart now".
+  5. Host or join a game with Play together; open the pause sheet.
+- **Expected:** 1: a "Graphics" page with the game's settings and "Find the best settings". 2: the
+  picture is sharper at once, with no restart; the game's details later show the new value. 3: a
+  note: "This setting applies after a restart. The game comes back where you are.", with "Restart
+  now". 4: the game is saved,
+  closes and opens again where it was, in widescreen. 5: no "Graphics" tile.
+- **Check:** human only; `GameGraphicsTest`, `PauseTilesTest`.
+
+### RT-3029 — "Find the best settings" recommends a resolution and puts the game back
+- **Area:** Android — Graphics settings in game
+- **Mode:** MANUAL
+- **Preconditions:** a Nintendo DS, PSP, Dreamcast or GameCube game of the player's own, past its
+  title screen; sound on; achievements off.
+- **Steps:**
+  1. Pause › "Graphics" › "Find the best settings"; watch the game behind the sheet.
+  2. Wait for the result.
+  3. Press "Cancel"; resume.
+  4. Run it again and press "Apply to this game" (or "Apply to all <console> games").
+  5. Turn achievements on (signed in, not hardcore) and open the page again.
+- **Expected:** 1: "Getting ready…", then "Testing 1 of N…" counts up while the game runs fast and muted, with
+  a "Cancel" button. 2: "Recommended: …", "Now: …" and the reason ("Runs at full speed at 2x; 3x
+  drops below it.", or "Not even the original resolution keeps full speed here." on a slow device,
+  where only "Close" is offered when nothing would change). 3: the game is exactly where it was
+  before the test, paused, with its sound, at the resolution it had; no save state, save slot or
+  play time changed. 4: a toast names the applied resolution and the row shows it. 5: the test is
+  off, saying why (achievements on).
+- **Check:** human only; `BestSettingsTest`. When the test fails, logcat has `OpenEmux: Find the
+  best settings: <command>: <reply>`.
+
+### RT-3030 — PlayStation offers its hardware renderer, never switches to it
+- **Area:** Android — Graphics settings
+- **Mode:** MANUAL
+- **Preconditions:** a PlayStation game of the player's own, on the console's default core.
+- **Steps:**
+  1. Open the game's details › "Graphics".
+  2. Press "Use Beetle PSX HW for this game"; let it download.
+  3. Open "Graphics" again.
+- **Expected:** 1: no settings; the note "Beetle PSX, the PlayStation's default emulator, always
+  draws at the console's resolution. Beetle PSX HW can draw it sharper.", the button "Use Beetle PSX
+  HW for this game" and "Save states made with one Beetle PSX do not load in the other: the game's
+  battery saves carry over." 2: the game's core becomes Beetle PSX HW,
+  for this game only. 3: its "Resolution", "Texture filter", "Smoother 3D" and "Widescreen" rows.
+- **Check:** human only; `GraphicsSettingsTest` (`thePlayStationOnItsSoftwareCoreIsOfferedTheHardwareOne`).
+
+## Big Picture — Compact games header (issue 1527)
+
+### RT-3031 — The games start high, with two full rows on screen
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, locale English, Big Picture on.
+- **Steps:**
+  1. `make devbox-res RES=1920x1080`; open the "Library" tab ("All games") in "Cartridges";
+     `make devbox-shot OUT=$SCRATCH/bp-1527-all.png`.
+  2. Open "Game Boy Advance" (Page Down, RT, until its tile on the strip is current) in
+     "Cartridges", then "Covers", then "List", a `make devbox-shot` each.
+  3. `make devbox-res RES=2560x1440` and repeat steps 1–2.
+  4. `make devbox-res RES=1280x720` and repeat step 2 for "Cartridges".
+- **Expected:** 1–3: the header is a single row (the title, "N games", "Sort · Name (A-Z)",
+  "Filter · All", the view switch) with no empty band under it; the console strip is the next row;
+  the first row of games starts in the top half of the screen, under the tab bar. In "Cartridges" and "Covers" two full rows of games show above the hint bar, nothing of
+  the second row cut. "List" shows more rows than before, under the same header. 4: the header
+  does not overflow and the strip scrolls within its row.
+- **Check:** the screenshots show the above; `tests/test_grid_fit.py` (`TwoRowsOnScreenTests`),
+  `tests/test_bigpicture_games.py` (`test_one_header_row_then_the_strip_then_the_games`).
+
+### RT-3032 — Tasks and the cores offer are chips in the header row
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-3031's setup at 1920x1080; cores to update for Game Boy Advance (or none
+  installed for a console with games).
+- **Steps:**
+  1. Open "Game Boy Advance". Read the header row.
+  2. Start "Sync artwork" from the desktop's menu (or any long task) and come back; read the header.
+  3. From the first game press Up, then Up again until the cores chip is focused; press A.
+  4. Go back to Home.
+- **Expected:** 1: right of the view switch, a chip "Cores · Update" (or "Cores · Download"),
+  its tooltip the desktop banner's sentence; no full-width banner over the strip. 2: a chip with
+  the task's name, "· N of M" and a thin progress line under the text. 3: the chip takes the
+  focus fill; A starts the same update or download the desktop banner's button does. 4: Home
+  still shows the full-width banners.
+- **Check:** `tests/test_core_offers_ui.py` (`TheBigPictureBanner`), `tests/test_bigpicture_widgets.py`
+  (`test_a_compact_banner_is_a_chip_with_its_text_as_the_tooltip`); the lookbook's
+  `big-picture/games-notices` image.
+
+### RT-3041 — Big Picture opens on Home, under a tab bar across the top
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox at 1920×1080 (`make devbox-res RES=1920x1080`) with the synthetic
+  library, two games played, locale English.
+- **Steps:**
+  1. Start the app (`make devbox-app ACTION=restart`), press F11 (`make devbox-xdo CMD='key 95'`);
+     `make devbox-shot OUT=$SCRATCH/bp-home.png`.
+  2. `make devbox-res RES=1280x720` and `RES=2560x1440`, a `make devbox-shot` each.
+- **Expected:** 1: across the top, the app's logo, a "Shift+Tab" pill, the tabs "Home" (on a
+  purple pill), "Library", "Collections", "Import", "Settings", a "Tab" pill, and at the right
+  two round buttons, Search and "Back to desktop"; the tabs sit together at the left, not spread
+  over the width. Under it, "Jump back in": the played games as wide tiles with their picture,
+  name and "N h ago", then a "See all" tile; then "Consoles": "All games" first, then one tall card
+  per console with games in its own color, its art, short code, name and "N games". The hint bar
+  reads Enter Continue · Ctrl+D Favorite · Alt+Enter Details · Tab Tabs · Ctrl+F Search, the clock
+  at its right. 2: nothing overflows: every tab label whole, the tiles and cards scale with the
+  screen.
+- **Check:** the screenshots show the above; `tests/test_bigpicture_home.py` (`TheHomePage`),
+  `tests/test_bigpicture_shell.py` (`test_every_tab_fits_in_every_locale`),
+  `tests/test_bigpicture_widgets.py` (`test_the_tab_bar`).
+
+### RT-3042 — LB and RB walk the five tabs from any page; B goes Home
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on Home.
+- **Steps:**
+  1. Press RB five times (Tab on a keyboard), then LB once.
+  2. Open a game's details from the Library; press RB.
+  3. On "Settings", press B; on Home, press B again.
+- **Expected:** 1: Home → Library → Collections → Import → Settings → Home, then back to Settings;
+  the pill follows the tab and the focus lands on the new page. 2: the next tab opens even from a
+  page pushed over the Library, and the details page is gone. 3: B on a tab's first page lands on
+  Home; B on Home does nothing and never leaves the mode.
+- **Check:** `tests/test_bigpicture_shell.py`
+  (`test_home_is_the_first_page_and_the_shoulders_walk_the_tabs`, `test_b_on_every_tab_goes_home`,
+  `test_the_shoulders_walk_the_tabs_from_a_pushed_page_too`).
+
+### RT-3043 — Search and "Back to desktop" sit at the right of the tab bar
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on Home.
+- **Steps:**
+  1. Press Up to reach "Home" on the tab bar; press Right until the Search button; press A.
+  2. Press B; go back up to the bar, Right to the last button ("Back to desktop"); press A.
+  3. Press F11; press RB five times.
+- **Expected:** 1: the Library opens on "All games" with the on-screen keyboard over it. 2: Big
+  Picture closes, the desktop window is back and the toast reads "Back to the desktop". 3: RB walks
+  the five tabs and never lands on either round button.
+- **Check:** `tests/test_bigpicture_shell.py` (`test_the_bars_search_opens_the_keyboard_over_all_games`,
+  `test_back_to_desktop_on_the_bar_leaves_the_mode`), `tests/test_bigpicture_widgets.py`
+  (`test_the_bar_ends_with_search_and_back_to_desktop`).
+
+### RT-3044 — Home's "Jump back in": A continues, X stars, Y shows the details
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a library with ten played games, one with a save state.
+- **Steps:**
+  1. Open Big Picture; count the tiles under "Jump back in".
+  2. On the second tile press X, then X again; press Y, then B.
+  3. Press A on the game with the save state; quit it. Press A on "See all".
+  4. On a fresh library with games but nothing played, open Home.
+- **Expected:** 1: eight tiles, the last played first, then "See all". 2: the star turns on and
+  off on the tile; Y opens the game's details, and B comes back with the focus on that same tile. 3: the game starts from its newest state, as "Play"
+  (Continue) would; "See all" opens the recent list. 4: "Nothing played yet" under "Jump back in",
+  the consoles below it.
+- **Check:** `tests/test_bigpicture_home.py` (`test_the_played_games_newest_first_then_see_all`,
+  `test_eight_tiles_at_most`, `test_a_continues_x_stars_y_shows_the_details`,
+  `test_nothing_played_yet_shows_the_line_and_the_consoles`,
+  `test_back_on_home_the_focus_returns_where_it_was`).
+
+### RT-3045 — A console card on Home opens the Library on that console
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on Home.
+- **Steps:**
+  1. Press A on the "Super Nintendo" card.
+  2. Press LB to go back to Home, then RB to the Library.
+  3. Leave Big Picture and enter it again; open the Library.
+  4. With an empty library, open Big Picture.
+- **Expected:** 1: the "Library" tab takes the pill, titled "Super Nintendo", the strip's "SNES"
+  tile current, the focus on the first game (never left on "Sort", at any screen size). 2: the Library is still on "Super Nintendo". 3: it is still there while the app
+  runs (it is not saved in the config). 4: Home shows the empty state with "Import ROMs".
+- **Check:** `tests/test_bigpicture_home.py` (`test_a_card_opens_the_library_on_its_console`,
+  `test_an_empty_library_offers_to_import`), `tests/test_bigpicture_shell.py`
+  (`test_the_library_opens_on_the_scope_it_last_showed`), `tests/test_bigpicture_games.py`
+  (`test_the_games_take_the_focus_once_their_cards_exist`).
+
+### RT-3046 — Collections: Favorites, the Trophy Case, Hidden and the playlists
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, two favorites, a playlist "Couch co-op"
+  with two games.
+- **Steps:**
+  1. Open Big Picture, press RB twice; `make devbox-shot OUT=$SCRATCH/bp-collections.png`.
+  2. Press A on "Favorites"; press B.
+  3. With no favorite, no playlist, no finished game and nothing hidden, open the tab again.
+- **Expected:** 1: "Collections" in big letters, then cards three to a row: "LIBRARY · Favorites ·
+  2 games" with a star, the playlist with a bookmark and "PLAYLIST · Couch co-op · 2 games"; no
+  card for "Recently played". 2: the games page titled "Favorites", with "‹ Collections" before
+  the title and the Collections tab still on the pill; B goes back to Collections with the focus
+  on the "Favorites" card. 3: an empty state saying that favorites and playlists show up here.
+- **Check:** the screenshot shows the above; `tests/test_bigpicture_home.py` (`TheCollectionsPage`),
+  `tests/test_bigpicture_games.py` (`test_a_collection_has_its_own_heading_and_a_way_back`).
+
+### RT-3047 — Sort orders the Library's games the way the desktop does
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** the Library tab on "Super Nintendo", the focus on the first game.
+- **Steps:**
+  1. Press Menu (Start / Options / +).
+  2. Press A on "Sort · Name (A-Z)" and choose "Recently played".
+- **Expected:** 1: the focus jumps to the Sort chip. 2: the chooser lists the desktop's orders with
+  the current one marked; the chip then reads "Sort · Recently played" and the games follow, the
+  same order the desktop shows.
+- **Check:** `tests/test_bigpicture_games.py` (`test_the_sort_chip_opens_the_desktops_orders`),
+  `tests/test_navigation.py` (`test_big_picture_contexts`), `tests/test_bigpicture_shell.py`
+  (`test_the_pad_actions_reach_the_shell`).
+
+### RT-3048 — Up and Down walk the games, the strip, the header row and the tab bar
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** the Library tab on "Super Nintendo", the focus on the first game.
+- **Steps:**
+  1. Press Up three times.
+  2. Press Down three times.
+  3. Open a console with no games through the strip.
+- **Expected:** 1: the strip's current tile, then the Sort chip in the header row, then "Library"
+  on the tab bar. 2: back to the Sort chip, the strip, then the first game. 3: the focus lands on
+  the strip.
+- **Check:** `tests/test_bigpicture_shell.py` (`test_up_from_the_top_row_reaches_the_console_strip`,
+  `test_up_and_down_between_the_bar_and_the_page`), `tests/test_bigpicture_games.py`
+  (`test_the_focus_lands_on_the_strip_when_there_are_no_games`).
+
+### RT-3049 — Filter and Sort are reachable with the keyboard alone
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, Big Picture on the Library, no pad.
+- **Steps:**
+  1. From the first game press Up twice, Enter on "Sort", Escape; Right to "Filter", Enter;
+     `make devbox-shot OUT=$SCRATCH/bp-filter.png`.
+  2. Press Escape; press Page Down, then Page Up; press Menu on a game.
+- **Expected:** 1: Sort and Filter open their choosers; Filter lists "All", "Favorites",
+  "Has save state", "Missing artwork", "Never played" and "Playing", each with its count, as round
+  marks that turn on several at a time. 2: Page Down and Page Up change the console on the strip;
+  Menu starts selecting several games (a key cannot be held, so the keyboard keeps Menu for it).
+  The hint bar shows "PgUp/PgDn Console" and "Menu Select".
+- **Check:** the screenshot shows the above; `tests/test_bigpicture_games.py`
+  (`test_the_filter_chooser_counts_and_filters`), `tests/test_bigpicture_shell.py`
+  (`test_the_keyboard_keys_stand_in_for_the_pad`).
+
+### RT-3051 — A focused picture lifts: a shadow and a slight scale, no border
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, at least three games played (so Home
+  shows "Jump back in"), locale English, animations on (the desktop's default).
+- **Steps:**
+  1. `make devbox-res RES=1280x720`, start the app, press F11. On Home the first "Jump back in" tile
+     is focused; `make devbox-shot OUT=$SCRATCH/bp-lift-home.png`. Press Right twice, shoot again.
+  2. Press Down into "Consoles", then Up back to the tiles.
+  3. Open "Game Boy Advance" (Library, PgUp/PgDn to "GBA"), switch the view to "Covers", focus the
+     first game; shoot. Walk Right to the end of the row and Down to the last row; shoot at each.
+  4. Switch the view to "Cartridges" and repeat 3.
+  5. Set Settings › Theme to Nord and then to Gruvbox Light, repeat 1 and 3.
+- **Expected:** 1: the focused tile is a little larger (about 6 %) than the others, with a soft dark
+  shadow under it; no border, no plate or coloured frame; its top and bottom are whole, and the
+  other tiles do not move. The play badge shows on the focused tile only. 2: the focus leaves and
+  comes back with the same lift; nothing in the row moves. 3: the focused cover grows about 8 %
+  with a shadow under it, over no background; it stays inside its own column, its neighbours do
+  not move, and nothing is cut at the first or last row or column. 4: the same with the cartridge,
+  its shadow following the cartridge's outline (no rectangle around it). 5: the lift reads in
+  every theme.
+- **Check:** the screenshots show the above; `tests/test_bigpicture_theme.py` (`FocusLiftTest`);
+  the lookbook's `big-picture/home` and `big-picture/games-covers` images.
+
+### RT-3052 — With animations off, a focused picture keeps its size and still casts its shadow
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-3051.
+- **Steps:**
+  1. Turn animations off: `./devbox/devbox.sh exec gsettings set org.gnome.desktop.interface
+     enable-animations false` (or GNOME Settings › Accessibility › Reduce animation).
+  2. Repeat steps 1 and 3 of RT-3051.
+  3. Turn animations back on (`... enable-animations true`).
+- **Expected:** 2: the focused tile and cover are the same size as the others, with the shadow
+  under them; no movement at all when the focus moves. 3: the lift comes back.
+- **Check:** `tests/test_bigpicture_theme.py` (`test_the_scale_only_with_animations_on`).
+
+### RT-3053 — A focused console card changes colour, at its own size
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-3051.
+- **Steps:**
+  1. On Home press Down into "Consoles" and Right across the cards; shoot a few.
+  2. Open "Collections" and walk its cards.
+  3. Under a custom theme with "Console list" set to one colour (Settings › Theme), repeat 1.
+- **Expected:** 1: the focused card's background turns the accent purple (#7C3AED), its name, code
+  and count white; no border and no plate around it, its size unchanged, nothing cut at the top or
+  bottom of the row. A purple console's card (GBC) is still told apart: the accent is brighter.
+  2: the same. 3: the focused card takes the accent over the theme's console colour.
+- **Check:** `tests/test_bigpicture_theme.py` (`test_a_console_card_takes_the_accent_at_its_own_size`,
+  `test_the_focused_card_wins_over_a_themed_console_list`); the lookbook's
+  `foundations/focus-fill-big-picture` image.
+
+### RT-3054 — Every console's cell fits its cover in Big Picture
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-3051.
+- **Steps:**
+  1. In the Library, walk the console strip (PgUp/PgDn) through every console of the synthetic
+     library (NES, SNES, N64, GB, GBC, GBA, NDS, SMS, MD, PS1) in "Covers", focusing a game in each;
+     shoot each.
+  2. Do the same in "Cartridges".
+  3. `make devbox-res RES=1920x1080` and repeat on GBA, PS1 and N64.
+- **Expected:** every card is as wide as its cover (or cartridge), and its title ellipsizes at that
+  width; the space between covers is the gap. The focused cover's lift never reaches into the next
+  game's cover. On GBA (the maintainer's report) the focused game no longer shows a wide box past
+  its cover.
+- **Check:** `tests/test_grid_fit.py` (`test_a_card_is_as_wide_as_its_pinned_size`,
+  `test_the_desktop_card_keeps_its_natural_width`).
+
+## Big Picture — Game details as a card (issue 1535)
+
+### RT-3036 — The details card stands over a dimmed still of the games, in the console's colour
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox at 1920×1080, the synthetic library, Big Picture on a console's games.
+- **Steps:**
+  1. Press A on a game; `make devbox-shot OUT=$SCRATCH/bp-card.png`.
+  2. Press RB on a game whose neighbour is of the same console, then open a game of another
+     console (from "All games") and take another screenshot.
+- **Expected:** 1: the card is centred, about three quarters of the width and most of the height,
+  rounded, in the surface colour; around it the games page shows dimmed, still (it does not move
+  or follow the focus). A thin stripe in the console's colour (the console card's colour on Home) runs along
+  the card's top. "Continue" (or "Play") is focused. 2: the stripe and the console's icon and name
+  over the title follow the console of the game shown; the dimmed games behind stay the same.
+- **Check:** the screenshots; `tests/test_bigpicture_details.py`
+  (`test_the_card_stands_over_a_still_of_the_games`,
+  `test_the_card_names_its_console_and_wears_its_colour`,
+  `test_the_card_takes_its_share_of_the_page`).
+
+### RT-3037 — Continue, Restart, the star and "⋯" in one row
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the card open on a game with an automatic save state (played once with
+  "Resume where I left off" on), then on a game never played.
+- **Steps:**
+  1. Look at the row under the meta line; press Right three times, then Left three times.
+  2. Press A on "Restart"; quit the game.
+  3. Press A on the star; press X.
+  4. Press A on "⋯"; press B; press Y.
+  5. Open the never-played game's card.
+- **Expected:** 1: "Continue" (purple), "Restart", a round star and a round "⋯", in that order;
+  Right and Left walk them; the A hint reads "Continue" on Continue and "Confirm" on the others.
+  2: the game starts from the beginning, not from its automatic state. 3: the star fills; X empties
+  it again. 4: both open the game's options sheet ("Share nearby", "Send saves nearby", "Rename…",
+  "Artwork", "Core", "Playlists", "Remove from library"); B comes back to the card. 5: "Play" and no "Restart".
+- **Check:** `tests/test_bigpicture_details.py`
+  (`test_the_button_row_is_continue_restart_star_and_options`,
+  `test_play_continue_and_restart_follow_the_automatic_state`, `test_the_star_x_and_y`,
+  `test_the_hints_follow_the_focus`).
+
+### RT-3038 — Every row of the old page is in the card's scrolling column
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** the card open on a Super Nintendo game with two save states; the devbox at
+  1280×720 (`make devbox-res RES=1280x720`).
+- **Steps:**
+  1. From "Continue", walk down with the D-pad to the last row, then back up.
+  2. Press A on "Core", pick a core; press A on "Playlists" and press B.
+  3. Press A on a save state.
+- **Expected:** 1: the right column scrolls while the art on the left stays; in order: the save
+  states, starting points (if any), Play together, Status, Core, Shader, Graphics (on a 3D
+  console), Cartridge color, Playlists, Save history, the Steam rows (when Steam is installed),
+  Hide and the file's path; nothing is clipped; Up comes back to the buttons. 2: each opens what
+  it opened before and B returns to the card on the same row. 3: the game starts from that state.
+- **Check:** `make devbox-shot` at the top and the bottom of the column;
+  `tests/test_bigpicture_details.py` (`test_the_art_and_the_facts_sit_side_by_side`,
+  `test_every_save_state_is_a_tile`, `TheSettingsRows`).
+
+### RT-3039 — B closes the card on the game it showed last; LB/RB walk the games inside it
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** Big Picture on a console with at least three games.
+- **Steps:**
+  1. Open the second game's card; press LB, then RB twice.
+  2. Press B. Open a card again and click on the dimmed games outside it.
+  3. `make devbox-res RES=2560x1440`; open a card again; then switch the locale to Deutsch
+     and Tamil and open it again.
+- **Expected:** 1: the card shows the first, then the second and the third game, the dimmed
+  backdrop unchanged. 2: back on the games, the focus on the third game; the click closes
+  the card the same way (a click inside the card does not). 3: the card still fits
+  the screen, its right column scrolls, no text cut off in any locale ("Neu starten" /
+  "மறுதொடக்கம்" on Restart).
+- **Check:** `tests/test_bigpicture_details.py` (`test_the_shoulders_walk_the_games_of_the_page`,
+  `test_a_click_outside_the_card_closes_it`, `test_the_console_icon_follows_the_scale`),
+  `tests/test_bigpicture_games.py` (`test_a_opens_the_details_page_and_b_comes_back_to_the_game`).
+
+## Desktop — Table view column dividers (issue 1543)
+
+### RT-3051 — Thin dividers between the Table's columns, none after the last, and they follow a resize
+- **Area:** Library — Table view
+- **Mode:** AUTO-UI
+- **Preconditions:** a console with several games; View mode "Table"; under "Columns" only
+  "Genre", "Players", "Region" and "Release date" ticked.
+- **Steps:**
+  1. Look at the header and the rows.
+  2. Drag the edge of "Genre" to the right and back; double-click it.
+  3. Hover a row; select two rows (their checkboxes); look at a striped row.
+- **Expected:** 1: a faint vertical line after "Title", "Genre", "Players" and "Region", in the
+  header and in every row, each row's line under the header's; none by the checkbox or the art,
+  none after "Release date"; a faint line under the header. 2: the rows' line moves with the
+  header's edge, in step; the double-click puts the default width back. 3: the lines stay visible
+  on hovered, selected and striped rows without fighting the accent; the edges still turn accent
+  when hovered, the last one included, and still drag.
+- **Check:** `make devbox-shot` after each step; suite files `tests/test_metadata_ui.py`
+  (`test_a_divider_follows_every_column_but_the_last`) and `tests/test_rom_card_widget.py`
+  (`TheTableDividerRuleTests`); gallery scene `desktop/table-dividers`.
+
+### RT-3052 — The dividers take each theme's tone, and get stronger in high contrast
+- **Area:** Library — Table view, themes
+- **Mode:** MANUAL
+- **Preconditions:** as RT-3051.
+- **Steps:**
+  1. Switch the theme through "Dark", "Light", a dark and a light built-in theme (for example
+     "Nord" and "Solarized Light") and a custom theme with its own text color.
+  2. GNOME Settings ▸ Accessibility ▸ "High Contrast" on; then off.
+- **Expected:** 1: in every theme the lines are a subtle tint of the theme's text color, never a
+  grid. 2: with high contrast the lines (header, rows and the rule under the header) are clearly
+  stronger; off, they are faint again.
+- **Check:** `tools/lookbook_gallery.py --only desktop/table-dividers --themes <every built-in>`
+  in the devbox; suite files `tests/test_window.py`
+  (`test_the_window_follows_the_desktops_high_contrast`) and `tests/test_rom_card_widget.py`
+  (`TheTableDividerRuleTests`).
+
+## Desktop — The control bar never covers the game (issue 1546)
+
+### RT-3058 — Bar shown or hidden, opaque or semi-transparent: the game is never under the bar
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** A SNES game in the library; "Settings" → "Video" → "Shaders": SNES on "None".
+- **Steps:**
+  1. "Settings" → "Video" → "In-Game Bar": "Semi-transparent control bar" off. Launch the SNES game.
+  2. Click the bar's eye-slash button, then the faded eye in the bottom-right corner; do it three
+     times.
+  3. Toggle fullscreen with the bar's button and back; resize the window wider (≈21:9) and
+     narrower (≈4:3).
+  4. Quit; turn "Semi-transparent control bar" on and repeat steps 1-3.
+  5. Set SNES to a CRT or multi-pass shader (for example `zfast-crt` or `crt-royale`) and repeat
+     steps 1-4.
+- **Expected:** In every run, while the bar is shown the game picture ends where the bar begins and
+  nothing of it is under the bar; with the switch on, the bar is see-through over a dark strip.
+  Hidden, the game takes the full height of the window; shown again, it moves back above the bar,
+  live, every time. Fullscreen and every window shape keep the same rule. With the CRT shader, its
+  effect is intact in both states and in both bar styles.
+- **Check:** human only; with the switch on, `grep -c margin
+  "$HOME/.openemux/runtime/in_game_bar/Controls shown.glslp"` is at least 1 and the same grep on
+  `Controls hidden.glslp` is 0. Suite files `tests/test_overlay_bar.py`
+  (`test_the_strip_is_kept_for_either_bar_style`, `PrepareShadersTests`) and
+  `tests/test_retroarch_launcher.py`.
+- **Restore:** turn "Semi-transparent control bar" off; set SNES's shader back to "None".
+
+### RT-3059 — DS and 3DS keep the full picture and exact touch with either bar style
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** A DS and a 3DS game in the library, on a RetroArch that is **not** the
+  packages' own (a distribution's, a user's own, aarch64). On the packages' own RetroArch the picture
+  sits above the bar instead: RT-3065.
+- **Steps:**
+  1. With "Semi-transparent control bar" off, launch the DS game and click near the top and the
+     bottom of the touchscreen.
+  2. Hide the bar with the eye-slash button and click the same spots; show it again.
+  3. Turn "Semi-transparent control bar" on and repeat steps 1-2; then repeat everything on 3DS.
+- **Expected:** The picture keeps its full size in every case and each click touches the screen
+  under the pointer, the top of the touchscreen included. While shown, the bar (opaque or
+  see-through) sits over the bottom edge of the bottom screen; hidden, nothing covers it. This is
+  the behaviour kept on purpose where RetroArch cannot reserve the bar's room itself (issue 1557).
+- **Check:** human only; `diff "$HOME/.openemux/runtime/in_game_bar/Controls shown.glslp"
+  "$HOME/.openemux/runtime/in_game_bar/Controls hidden.glslp"` prints nothing for a DS or 3DS
+  launch. Suite files `tests/test_overlay_bar.py` (`NintendoDsTouchscreenTests`) and
+  `tests/test_retroarch_launcher.py` (`test_the_bezel_only_shrinks_where_the_margin_pass_runs`).
+- **Restore:** turn "Semi-transparent control bar" off.
+
+## Desktop — Hiding the bar prints no shader notice (issue 1573)
+
+### RT-3087 — Hiding or showing the bar prints no "Shader: ..." notice
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** The packages' own RetroArch (the default); a GBA and a DS game in the library;
+  "Settings" → "Video" → "Shaders": GBA on "None".
+- **Steps:**
+  1. Launch the GBA game. Hide the bar with its eye-slash button, then show it with the faded eye in
+     the bottom-right corner; do it twice.
+  2. Toggle fullscreen with the bar's button and repeat step 1; leave fullscreen.
+  3. Save a state and turn fast forward on and off from the bar.
+  4. Quit; set GBA to `dot`, turn "Semi-transparent control bar" on, pick a bezel for GBA, and
+     repeat steps 1-2.
+  5. Quit; launch the DS game and repeat step 1, then click near the top of the touchscreen.
+- **Expected:** No `Shader: "Controls hidden..."` or `Shader: "Controls shown..."` message appears
+  over the game, in either direction, windowed or fullscreen. The bar still hides and shows, the
+  game takes the full height while it is hidden, and the shader and bezel look as before shown and
+  hidden (RT-3058). The save-state and fast-forward notices of step 3 still appear. On a RetroArch
+  that is not the packages' own, with the margin pass, the notice remains (`docs/DEVELOPMENT.md`).
+- **Check:** human only; after a launch, `grep -c shader_next
+  "$HOME/.openemux/runtime/overlay/openemux-bar-static.cfg"` prints 0 and the app log has no
+  "keeps its shader swap" line. Suite files `tests/test_overlay_bar.py` (`StaticEyeTests`) and
+  `tests/test_retroarch_launcher.py`
+  (`test_the_eye_only_swaps_pages_where_the_shader_swap_does_nothing`).
+- **Restore:** GBA's shader back to "None", "Semi-transparent control bar" off, GBA's bezel off.
+
+## Desktop — A row's "⋯" menu opens at the button (issue 1575)
+
+### RT-3088 — In the Table view, "⋯" opens the game's menu at the button, also on an ultrawide window
+- **Area:** Library — Table view, context menu
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox's demo library; View mode "Table".
+- **Steps:**
+  1. Hover a row and click its "⋯" button (at the far right end of the row).
+  2. Escape. `make devbox-res RES=3440x1440` (the window maximised), hover a row and click "⋯".
+  3. Escape. `make devbox-res RES=5120x1440`, scroll down a screen, hover a row and click "⋯".
+  4. Escape. Right-click in the middle of a row, over an empty column.
+  5. Escape. Select a row and press Shift+F10.
+- **Expected:** 1–3: the menu ("Game details…", "Add to favorites", …) opens right under the
+  "⋯" button, fully on screen (at the window's right edge it ends at the button rather than
+  starting there), never at the start of the row by the cover. 4: the menu opens at the pointer.
+  5: the menu opens under the selected row.
+- **Check:** `make devbox-shot` after each step: the menu's top edge is just under the button (1–3)
+  or the pointer (4). Suite files `tests/test_context_menu.py` (`PointingRectTests`),
+  `tests/test_rom_card_widget.py`
+  (`test_the_more_button_opens_the_menu_at_itself_not_at_the_row_start`,
+  `test_a_right_click_opens_the_menu_at_the_pointer`) and `tests/test_console_sidebar.py`
+  (`test_a_row_menu_points_where_it_was_asked_to`).
+
+## Desktop — Switch the DS and 3DS screen layout while playing (issue 1574)
+
+### RT-3089 — "Screen layout" on the bar steps through the six layouts, live
+- **Area:** In-game bar
+- **Mode:** MANUAL
+- **Preconditions:** The packages' own RetroArch (`1.22.2-openemux.3` or later), a Nintendo DS
+  game on DeSmuME and a Nintendo 3DS game on Azahar, no layout chosen for either.
+- **Steps:**
+  1. Launch the DS game and look at the control bar.
+  2. Click "Screen layout" six times, looking at the game after each click.
+  3. Hide the bar, show it again, and click "Screen layout" once more.
+  4. Repeat steps 1 and 2 with the 3DS game, and with a Game Boy Advance game.
+- **Expected:** Step 1: the bar has a "Screen layout" button (two stacked screens) between
+  "Fullscreen" and "Hide controls". Step 2: without a restart, the game goes through "Side by
+  side", "Top screen only", "Bottom screen only", "Top screen large", "Bottom screen large" and back
+  to "Top and bottom"; the bar stays on the same state (fast forward, mute) through each change.
+  Step 3: the next layout. Step 4: the 3DS behaves the same; the Game Boy Advance bar has no
+  "Screen layout" button.
+- **Check:** human only; the game's log has `[Core Options] Screen layout N of 6.` per click.
+  Suite files `tests/test_overlay_bar.py` (`ScreenLayoutBarTests`) and
+  `tests/test_retroarch_launcher.py` (`test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only`).
+- **Restore:** "Screen layout" back to "Top and bottom" in the game's "Graphics".
+
+### RT-3090 — "Next screen layout" is a control, on F7 by default, and can be rebound
+- **Area:** Input
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running, English.
+- **Steps:**
+  1. Open "Settings" → "Controls", pick "Nintendo DS", keyboard, and look at the hotkeys.
+  2. Pick "Game Boy Advance" and look again.
+  3. Back on "Nintendo DS", bind "Next screen layout" to F3, then reset it.
+- **Expected:** Step 1: "Next screen layout" is listed, on F7. Step 2: it is not listed. Step 3:
+  the row shows F3, then F7 again. With the packages' RetroArch, F7 (or the bound key or pad
+  button) in a DS or 3DS game does what the bar's button does (RT-3089). A DS or 3DS profile saved
+  before this version gets F7 unless another action already holds it.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_input_actions.py`
+  (`test_the_screen_layout_hotkey_is_the_ds_and_3dss_only`), `tests/test_input_profiles.py`
+  (`ScreenLayoutHotkeyMigrationTests`).
+- **Restore:** step 3 does it.
+
+### RT-3091 — The layout a game ends on is that game's, and shows in its Graphics
+- **Area:** In-game bar
+- **Mode:** MANUAL
+- **Preconditions:** As RT-3089, two DS games A and B.
+- **Steps:**
+  1. Launch A, switch to "Side by side" with the bar or F7, quit.
+  2. Open A's details → "Graphics", then launch A again.
+  3. Launch B.
+  4. In A's "Graphics", reset "Screen layout"; launch A.
+- **Expected:** Step 2: "Screen layout" shows "Side by side" as A's own value, and A starts side by
+  side. Step 3: B starts on the console's layout ("Top and bottom"). Step 4: A is back on the
+  console's layout. Ending on the console's layout keeps nothing for the game.
+- **Check:** human only; suite files `tests/test_core_options.py` (`KeepingTheScreenLayoutTests`),
+  `tests/test_runtime_manager.py` (`test_the_screen_layout_the_game_ended_on_is_kept_first`),
+  `tests/test_retroarch_user_layer.py`
+  (`test_the_screen_layout_the_game_ended_on_is_the_games_setting_not_the_layer`).
+
+### RT-3092 — Big Picture's pause menu changes the layout live
+- **Area:** Big Picture
+- **Mode:** MANUAL
+- **Preconditions:** As RT-3089, in Big Picture, with a pad.
+- **Steps:**
+  1. Launch the DS game, open the pause menu → "Graphics", press A on "Screen layout" until it
+     shows "Top screen large", and resume.
+- **Expected:** Each press changes the game's layout at once, without a restart; on resume the game
+  is in "Top screen large" (the bottom screen small beside it), and the game keeps it next time.
+- **Check:** human only; suite file `tests/test_bigpicture_pause.py`.
+
+### RT-3093 — The mouse touches under the pointer in every layout
+- **Area:** In-game bar
+- **Mode:** MANUAL
+- **Preconditions:** As RT-3089, a DS game with buttons on the bottom screen.
+- **Steps:**
+  1. In each layout that shows the bottom screen ("Top and bottom", "Side by side", "Bottom screen
+     only", "Top screen large", "Bottom screen large"), click a button drawn on the bottom screen,
+     with the bar shown and hidden.
+- **Expected:** Every click touches the button under the pointer. In "Top screen large" the touch
+  screen is the small one.
+- **Check:** human only.
+
+### RT-3094 — Another RetroArch keeps the plain bar
+- **Area:** In-game bar
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a DS game with a distribution RetroArch, and with our build
+  `1.22.2-openemux.2`.
+- **Expected:** Both get the plain bar, with no "Screen layout" button (the button needs the hotkey
+  of `1.22.2-openemux.3`); the layout is still chosen in "Graphics", and applies at the next launch.
+- **Check:** suite files `tests/test_retroarch_build.py` (`ScreenLayoutHotkeyTests`),
+  `tests/test_retroarch_launcher.py` (`test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only`).
+
+## Desktop — Quick controller setup (issue 1578)
+
+### RT-3095 — The header's controller button opens the quick setup of the console on screen
+- **Area:** Input — quick controller setup
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox's demo library, a wide window.
+- **Steps:**
+  1. Select "Super Nintendo" in the sidebar and click the controller button in the header (the
+     gamepad icon, tooltip "Controller settings for this console").
+  2. Close it. Select "All", then "Favorites", then a collection, and look at the header.
+- **Expected:** 1: a dialog titled "Super Nintendo Controls" opens: a "Keyboard" / "Controller"
+  switch and "Map all" on top, the SNES controller drawing, "In-game Controls" with "Hotkey: …",
+  the row of the in-game bar's buttons (exit, menu, pause, reset, slow motion, fast forward, turbo,
+  save state, load state, mute, volume −, volume +, fullscreen, hide controls), each with a key
+  under it, and "Advanced…" at the bottom. 2: the controller button is not in the header on any of
+  those pages.
+- **Check:** `make devbox-shot` after each step. Suite: `tests/test_quick_controller.py`
+  (`OpeningTests`), `tests/test_window.py`
+  (`test_the_header_console_button_only_shows_on_a_console_page`).
+
+### RT-3096 — A control clicked on the drawing takes the next key, and Preferences shows it
+- **Area:** Input — quick controller setup
+- **Mode:** AUTO-UI
+- **Preconditions:** the quick setup of "Super Nintendo" open, "Keyboard" selected.
+- **Steps:**
+  1. Click the "A" button on the drawing; the line under the drawing reads "A: Press key...".
+     Press `k`.
+  2. Close the dialog, open it again and hover "A". Then click "Advanced…", and on the Input page
+     look at the "A" row (device "Keyboard").
+  3. Restore: in the quick setup, click "A" and press `x` (or "Reset" on the Input page).
+- **Expected:** 1: A is bound to `k` at once (no Save button); a key that another control held is
+  taken from it, with a toast naming it. 2: the caption says "A: k" and the Input page shows `k`
+  on the "A" row: one store of bindings for both screens.
+- **Check:** `make devbox-shot` after steps 1 and 2. Suite: `tests/test_quick_controller.py`
+  (`KeyboardTests`, `StoringTests`).
+
+### RT-3097 — "Map all" walks every control of the drawing
+- **Area:** Input — quick controller setup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** the quick setup of a console open.
+- **Steps:** As a QA person: click "Map all" and press a different key for each control that
+  lights up in turn; then start it again and press Escape halfway.
+- **Expected:** Each control of the drawing (D-pad, face buttons, shoulders, Start, Select; not
+  turbo, not the right stick, not the in-game actions) is armed in turn and takes the key pressed.
+  At the end a toast says it is done; Escape halfway stops the walk with a toast saying so and
+  keeps what was already bound.
+- **Check:** `tests/test_quick_controller.py` (`KeyboardTests.test_map_all_walks_every_drawn_control_and_says_when_done`,
+  `test_escape_in_map_all_stops_it_and_says_so`), `tests/test_quick_controls.py` (`BarTests`).
+
+### RT-3098 — The in-game bar's actions show their key or pad combo, hotkey included, and rebind
+- **Area:** Input — quick controller setup
+- **Mode:** AUTO-UI
+- **Preconditions:** the quick setup of "Super Nintendo" open; a fresh profile (defaults).
+- **Steps:**
+  1. "Keyboard": read the labels under the bar's buttons. Click "Save state" and press `F6`.
+  2. Switch to "Controller" and read the labels again, and "Hotkey:" above the row.
+  3. Hover "Exit" and "Hide controls"; try to click them.
+  4. Restore: "Keyboard", click "Save state", press `F2`.
+- **Expected:** 1: each action shows its key (`f2` under save state, `f4` under load state, `f1`
+  under menu…, "--" where nothing is bound); after F6, save state shows `f6`. 2: "Hotkey: Select",
+  and the hotkeys read as combos with the pad's button names: "Select + X" under save state,
+  "Select + Y" under load state, "Select + R1" under fast forward, "Select + L1" under fullscreen.
+  3: "Exit" shows `escape` (on the controller "--") and "Hide controls" "--"; both are greyed out
+  and their tooltip says RetroArch sets them.
+- **Check:** `make devbox-shot` after steps 1–3. Suite: `tests/test_quick_controller.py`
+  (`BarTests`), `tests/test_quick_controls.py` (`TextTests`).
+
+### RT-3099 — Bindings made in the quick setup reach a running game once, on close
+- **Area:** Input — quick controller setup
+- **Mode:** MANUAL
+- **Preconditions:** a game of a console running (e.g. a SNES game).
+- **Steps:**
+  1. Back in OpenEmux, open that console's quick setup, rebind "A" to another key, close it.
+  2. Press the new key in the game.
+  3. Start a game of another console, open the SNES quick setup, rebind something, close it.
+- **Expected:** 2: the game takes the new key (it picks up the bindings once, when the dialog
+  closes, like Preferences' Save). 3: the running game of the other console is left alone.
+- **Check:** human only (a running game). Suite: `tests/test_quick_controller.py` (`ClosingTests`).
+
+### RT-3100 — The quick setup fits a narrow window
+- **Area:** Input — quick controller setup
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox's demo library.
+- **Steps:**
+  1. `make devbox-res RES=520x900`. The header has no controller button there (issue 1044):
+     right-click "Super Nintendo" in the sidebar and choose "Controller settings".
+  2. Scroll the dialog to the bottom.
+- **Expected:** The dialog fits the width: the drawing scales down, the bar's buttons wrap onto
+  more rows with their labels, nothing is cut off, and "Advanced…" is reachable by scrolling.
+- **Check:** `make devbox-shot` after steps 1 and 2; lookbook image
+  `docs/design/img/desktop/quick-controller-narrow.webp`.
+
+### RT-3101 — DS and 3DS show the screen layout switch in the quick setup's bar
+- **Area:** Input — quick controller setup
+- **Mode:** AUTO-UI
+- **Preconditions:** a build with issue 1574 (the "Next screen layout" action) merged.
+- **Steps:** Open the quick setup of "Nintendo DS", then of "Nintendo 3DS", then of "Game Boy
+  Advance".
+- **Expected:** DS and 3DS: the bar has a screen layout button between "Fullscreen" and "Hide
+  controls", with its key (`f7` on the keyboard by default) under it, rebindable like the others.
+  Game Boy Advance: no such button.
+- **Check:** `make devbox-shot` of each. Suite: `tests/test_quick_controls.py`
+  (`test_the_screen_layout_switch_shows_where_the_console_lists_it`).

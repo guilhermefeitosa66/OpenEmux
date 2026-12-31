@@ -49,6 +49,7 @@ ACTION_ORDER = [
     "disk_eject_toggle",
     "disk_next",
     "disk_prev",
+    "screen_layout_next",
 ]
 
 #: Actions that stay unbound unless the user binds them: never auto-filled
@@ -86,6 +87,9 @@ OPTIONAL_ACTIONS = {
     "disk_eject_toggle",
     "disk_next",
     "disk_prev",
+    # The DS and 3DS screen layout (issue 1574): a key on the keyboard, a
+    # pad has no Select combo left.
+    "screen_layout_next",
 }
 
 FALLBACK_KEYS = ["g", "h", "j", "k", "l", "v", "b", "n", "m", "r", "t", "u", "i", "o", "p"]
@@ -111,7 +115,12 @@ GLOBAL_HOTKEY_ACTIONS = [
     "disk_eject_toggle",
     "disk_next",
     "disk_prev",
+    "screen_layout_next",
 ]
+
+#: Consoles with two screens to lay out: the only ones that get
+#: ``screen_layout_next`` (issue 1574).
+SCREEN_LAYOUT_CONSOLES = {"NDS", "N3DS"}
 #: The left stick as four bindable directions (issue #158).
 #:
 #: On a pad the stick is declared as axes (ANALOG_STICK_BINDINGS) and needs no
@@ -123,7 +132,7 @@ ANALOG_STICK_DIRECTION_ACTIONS = ["l_up", "l_down", "l_left", "l_right"]
 
 #: Consoles whose core actually reads an analog stick. Elsewhere the rows
 #: would be a dead end: the core has no analog input for them to reach.
-ANALOG_STICK_CONSOLES = {"N64", "PS", "PS2", "PSP", "GC", "SATURN", "DC", "N3DS"}
+ANALOG_STICK_CONSOLES = {"N64", "PS", "PS2", "PSP", "GC", "WII", "SATURN", "DC", "N3DS"}
 
 #: The right stick, the same way (issue 816). Never auto-filled: see
 #: OPTIONAL_ACTIONS.
@@ -133,7 +142,7 @@ RIGHT_STICK_DIRECTION_ACTIONS = ["r_up", "r_down", "r_left", "r_right"]
 #: GameCube's C stick, the New 3DS's C-stick (which also moves Azahar's touch
 #: pointer), and the Nintendo 64, whose four C buttons Mupen64Plus reads from
 #: it. Without these a keyboard cannot press a C button at all.
-RIGHT_STICK_CONSOLES = {"N64", "PS", "PS2", "GC", "N3DS"}
+RIGHT_STICK_CONSOLES = {"N64", "PS", "PS2", "GC", "WII", "N3DS"}
 
 GAMEPLAY_ACTIONS_FULL = [
     "up",
@@ -196,6 +205,8 @@ CONSOLE_GAMEPLAY_ACTIONS = {
     # Beetle VB reads L and R, and the right D-pad from L2, L3, R2 and R3.
     "VB": _gameplay("a", "b", "l1", "r1", "l2", "l3", "r2", "r3"),
     "GBA": GAMEPLAY_ACTIONS_2BTN_SHOULDER,
+    # PokeMini: C on R, the shock sensor (a shake) on L, Power on Select.
+    "POKEMINI": GAMEPLAY_ACTIONS_2BTN_SHOULDER,
     "LYNX": GAMEPLAY_ACTIONS_2BTN_SHOULDER,
     # The six-button pad (Genesis Plus GX, PicoDrive): A on Y, B on B, C on A,
     # X on L, Y on X, Z on R. The 32X and the Mega-CD play with the same pad.
@@ -217,6 +228,12 @@ CONSOLE_GAMEPLAY_ACTIONS = {
     "PS2": _gameplay("a", "b", "x", "y", "l1", "r1", "l2", "r2", "l3", "r3"),
     # Dolphin: Z on R, the analog L and R on L2 and R2.
     "GC": GAMEPLAY_ACTIONS_4BTN_TRIGGERS,
+    # Dolphin's Wii controllers (issue 1513), all of them on one row since the
+    # controller is picked per game: the Wii Remote and Nunchuk reads C on X,
+    # Z on Y, - and + on L and R, 1 and 2 on Start and Select; the Classic
+    # Controller its own a b x y, L R, ZL ZR on L2 R2; a shake is R2 and HOME
+    # is R3 on every Wii Remote.
+    "WII": _gameplay("a", "b", "x", "y", "l1", "r1", "l2", "r2", "r3"),
     # Mupen64Plus: the Z trigger on L2.
     "N64": _gameplay("a", "b", "x", "y", "l1", "r1", "l2"),
     "NDS": GAMEPLAY_ACTIONS_4BTN_SHOULDER,
@@ -320,6 +337,9 @@ DEFAULT_KEYBOARD_BINDINGS = {
     "disk_eject_toggle": "f9",
     "disk_next": "n",          # Next
     "disk_prev": "b",          # Back
+    # The DS and 3DS screen layout (issue 1574): the free F key between
+    # fast forward and screenshot.
+    "screen_layout_next": "f7",
     # Turbo stays unbound on a pad -- an accidental modifier there would
     # corrupt normal play (issue #72) -- but a dedicated key is safe.
     "turbo": "t",
@@ -448,6 +468,10 @@ RETROARCH_GLOBAL_HOTKEY_KEYS = {
     "disk_eject_toggle": "input_disk_eject_toggle",
     "disk_next": "input_disk_next",
     "disk_prev": "input_disk_prev",
+    # The next DS or 3DS screen layout (issue 1574): a hotkey of RetroArch
+    # with OpenEmux patches, which steps through ``openemux_screen_layouts``
+    # (``overlay_bar.screen_layouts_override``). Stock RetroArch ignores it.
+    "screen_layout_next": "input_screen_layout_next",
 }
 
 #: Kept for backwards compatibility: the player-1 view of the key table.
@@ -486,7 +510,11 @@ def get_actions_for_console(console):
         actions += list(RIGHT_STICK_DIRECTION_ACTIONS)
     # Turbo rides along for every console: RetroArch implements it at the
     # frontend level, so it is not a per-console capability.
-    return actions + ["turbo"] + list(GLOBAL_HOTKEY_ACTIONS)
+    hotkeys = [
+        action for action in GLOBAL_HOTKEY_ACTIONS
+        if action != "screen_layout_next" or system_id in SCREEN_LAYOUT_CONSOLES
+    ]
+    return actions + ["turbo"] + hotkeys
 
 
 def default_bindings_for_device(device_type, console=None):

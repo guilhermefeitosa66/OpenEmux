@@ -182,7 +182,7 @@ def frame_asset_for(console, assets_dir=None, color=None) -> Path | None:
 #: Consoles whose frame is a game case (issue 1415): the window shows the box
 #: art, slid behind the case's sleeve, not a cartridge label. The Android
 #: app's ``CartFrame.cover``. Their games have no labels to fetch or choose.
-COVER_FRAME_CONSOLES = frozenset({"PS2"})
+COVER_FRAME_CONSOLES = frozenset({"PS2", "WII"})
 
 
 def shows_cover(console) -> bool:

@@ -32,19 +32,54 @@ The pictures of every ready-made theme are OpenEmux's own (see
 
 ## RetroArch
 
-- **License:** GNU General Public License v3.0 (GPLv3)
-- **Copyright:** The RetroArch / libretro team and contributors
-- **Source:** https://github.com/libretro/RetroArch
-- **How OpenEmux uses it:** invoked as a separate process. The official,
-  unmodified RetroArch build may be vendored (`vendors/`) and bundled into the
-  OpenEmux packages for convenience. On Linux that is the contents of
-  libretro's own AppImage, unwrapped into the portable directory it already
-  was — the same bytes, shipped without the image around them, so no FUSE is
-  needed to run it (issue #328).
-- **Obligation when redistributing:** the GPLv3 terms apply to the RetroArch
-  binary. Because it is redistributed **unmodified**, pointing to the upstream
-  corresponding source above satisfies the source-availability requirement.
-  The GPLv3 license text ships with RetroArch itself.
+- **License:** GNU General Public License v3.0 or later (GPL-3.0-or-later)
+- **Copyright:** The RetroArch / libretro team and contributors; the OpenEmux
+  patches, the OpenEmux project
+- **Source:** https://github.com/libretro/RetroArch (upstream);
+  https://github.com/guilhermefeitosa66/openemux-retroarch (the build
+  OpenEmux ships, below)
+- **How OpenEmux uses it:** invoked as a separate program, never linked.
+  RetroArch is vendored (`vendors/`, pinned in
+  [`vendors/manifest.json`](vendors/manifest.json)) and bundled into the
+  OpenEmux packages so a game runs without a separate install. Shipping it
+  beside the MIT app is aggregation: OpenEmux's own licence is unaffected.
+  On Linux the tree is libretro's own AppImage, unwrapped into the portable
+  directory it already was, so no FUSE is needed to run it (issue #328).
+- **Unmodified builds:** macOS still bundles libretro's own 1.22.2 build until
+  its part of issue 1556 lands; for it, the upstream tag above is the
+  corresponding source. aarch64 packages and source runs without `vendors/`
+  use a RetroArch installed separately (the distribution's), which OpenEmux
+  does not distribute. The GPLv3 licence text ships beside every vendored
+  binary (`vendors/RetroArch-COPYING`).
+
+### RetroArch 1.22.2 with OpenEmux patches
+
+Some packages ship **RetroArch 1.22.2 with OpenEmux patches** instead: OpenEmux's
+own build of RetroArch from its public fork,
+https://github.com/guilhermefeitosa66/openemux-retroarch (issue 1556). The fork
+is upstream's `v1.22.2` tag plus a small, frontend-only patch set (a viewport
+reserve for the in-game control bar, an overlay key buffer fix and the version
+marker `1.22.2-openemux.N`), listed in its `CHANGES-openemux.md` and marked in
+the header of every file it modifies. It is still a separate program, run at
+arm's length; none of its code is in this repository.
+
+- **License:** GPL-3.0-or-later, like upstream. Every package that carries it
+  ships RetroArch's licence text beside it.
+- **Corresponding source:** the fork's tag named by the `version` in
+  [`vendors/manifest.json`](vendors/manifest.json) (`source`), together with the
+  platform's build workflow in the fork (`build_recipe`).
+- **Which packages carry it:** Windows x86_64 (the installer and the portable
+  zip, issue 1559); Linux x86_64, the AppImage, `.deb`, `.rpm` and the AUR
+  packages (`openemux`, `openemux-bin`, `openemux-appimage`, issue 1557); the
+  Flatpak, built from source (below, issue 1558); and both macOS disk images,
+  Apple Silicon and Intel (one universal app, below, issue 1560).
+- **On Linux x86_64** the tree stays libretro's own AppImage contents, its 56
+  libraries libretro's bytes; only `usr/bin/retroarch` is replaced by the
+  fork's build (`patched_binary` in the manifest, pinned by its sha256),
+  made by `.github/workflows/openemux-linux.yml` and `pkg/openemux/` on
+  Ubuntu 16.04 like upstream's and checked there against libretro's binary.
+- It is not an official libretro build: problems with it go to OpenEmux, not
+  to libretro.
 
 ## libretro API
 
@@ -80,6 +115,14 @@ The pictures of every ready-made theme are OpenEmux's own (see
   RetroArch Buildbot (https://buildbot.libretro.com/) into the user's own
   configuration directory. OpenEmux does not redistribute cores in this
   repository. Each core is governed by its individual license.
+- **Core system files:** the data files some cores read from RetroArch's
+  system folder are downloaded the same way, from
+  `https://buildbot.libretro.com/assets/system/<name>.zip`, and copied
+  there at launch: PPSSPP's `PPSSPP/` (issue 1359, PPSSPP's own assets,
+  GPLv2+) and Dolphin's `dolphin-emu/Sys/` (issue 1513, Dolphin's own data,
+  GPLv2+, its fonts under the licences in `Sys/GC/font-licenses.txt`). No
+  console BIOS or firmware is among them, and OpenEmux does not redistribute
+  them.
 
 ## libretro-database (cheat codes and arcade set names)
 
@@ -202,15 +245,41 @@ links none of them statically.
   https://gitlab.gnome.org/GNOME/cantarell-fonts ,
   https://github.com/adobe-fonts/source-code-pro
 
+### RetroArch 1.22.2 with OpenEmux patches (bundled in the Flatpak)
+
+The Flatpak (`io.github.guilhermefeitosa66.OpenEmux`) builds and ships
+**RetroArch 1.22.2 with OpenEmux patches** (issue 1558): a modified RetroArch,
+distributed under the GPLv3 like the original.
+
+- **Corresponding source:** the public fork
+  [`guilhermefeitosa66/openemux-retroarch`](https://github.com/guilhermefeitosa66/openemux-retroarch),
+  tag `v1.22.2-openemux.3` (commit `b3c0555476e1dbcfe2d8fc2f20f9f481c5c6776a`),
+  which is upstream's `v1.22.2` plus the changes listed in its
+  `CHANGES-openemux.md` and marked in each modified file's header. The build
+  recipe is the `retroarch` module of
+  [`packaging/flatpak/io.github.guilhermefeitosa66.OpenEmux.yaml`](packaging/flatpak/io.github.guilhermefeitosa66.OpenEmux.yaml):
+  flatpak-builder runs the fork's own `configure` and `make` against the GNOME
+  runtime. No RetroArch source is in this repository.
+- **Licence text:** the fork's `COPYING`, installed in the Flatpak as
+  `share/licenses/io.github.guilhermefeitosa66.OpenEmux/RetroArch-COPYING`.
+- **How OpenEmux uses it:** as everywhere else, a separate program it starts
+  with a command line, never linked: an aggregation, so OpenEmux's own code
+  stays MIT.
+
 ### RetroArch (bundled, Windows only)
 
-The Windows artifacts ship the official, unmodified RetroArch Windows x86_64
-build so that OpenEmux works without a separate install. This is a
-redistribution of a GPLv3 binary and carries the obligations in the RetroArch
-section above: the version is pinned in
+The Windows artifacts ship **RetroArch 1.22.2 with OpenEmux patches** (see
+above) so that OpenEmux works without a separate install: libretro's own
+`RetroArch.7z` tree for Windows x86_64, unchanged, with `retroarch.exe` replaced
+by the one the fork's `openemux-windows.yml` workflow builds, in libretro's own
+cross-compilation image and checked against the official exe (the same DLLs,
+the same features). This is a redistribution of a GPLv3 binary and carries the
+obligations above: the build is pinned in
 [`vendors/manifest.json`](vendors/manifest.json), RetroArch's own licence text
-ships beside the executable inside the bundle, and the corresponding source is
-the upstream tag at https://github.com/libretro/RetroArch.
+ships beside the executable inside the bundle as `COPYING`, and
+`README-OpenEmux.txt` beside it says which build it is and where its source is.
+The installer's licence page (`LICENSES.txt`) shows OpenEmux's licence followed
+by that notice.
 
 That licence text does not come from the archive. The upstream `RetroArch.7z`
 contains no `COPYING` of its own -- only `assets/COPYING`, which is CC-BY-4.0
@@ -218,6 +287,37 @@ and covers the assets -- so
 [`vendors/RetroArch-COPYING`](vendors/RetroArch-COPYING) is the `COPYING` from
 the same upstream tag, committed here and recorded in the manifest with its
 hash. Refresh it whenever the vendored RetroArch version changes.
+
+### RetroArch (bundled, macOS)
+
+Both macOS disk images ship **RetroArch 1.22.2 with OpenEmux patches** (see
+above) inside `OpenEmux.app`, at
+`Contents/Resources/vendors/RetroArch-macOS/RetroArch.app`: libretro's own
+universal `RetroArch_Metal.app` for 1.22.2, unchanged, with
+`Contents/MacOS/RetroArch` replaced by the universal (arm64 and x86_64) binary
+the fork's `openemux-macos.yml` workflow builds with upstream's Xcode recipe and
+checks against the official one (the same architectures, linked frameworks and
+features, on Apple Silicon and on Intel). Like libretro's, that binary links
+libretro's prebuilt Apple dependencies statically (FFmpeg with x264, libvpx and
+Opus; SDL2; mbedTLS; KSCrash) from
+[`libretro/retroarch-apple-deps`](https://github.com/libretro/retroarch-apple-deps)
+at the commit `vendors/manifest.json` names (`build_deps`), whose submodules are
+those libraries' sources and whose build scripts are their recipes; together
+with the fork's tag and workflow they are the corresponding source.
+
+Replacing the binary breaks libretro's Developer ID signature and
+notarization, so the app is re-signed ad hoc (`codesign --force --deep -s -`),
+without libretro's entitlements and provisioning profile, which belong to
+libretro's Apple team. OpenEmux's macOS build is already an unsigned beta, so
+nothing changes for the user beyond what the release notes' macOS section says.
+
+The obligations above apply: the build is pinned in
+[`vendors/manifest.json`](vendors/manifest.json), RetroArch's licence text ships
+beside the app as `Contents/Resources/vendors/RetroArch-COPYING` (the same
+[`vendors/RetroArch-COPYING`](vendors/RetroArch-COPYING) as on Windows, from
+the upstream tag), and
+`RetroArch-README-OpenEmux.txt` beside it says which build it is and where its
+source is (written from the manifest by `packaging/macos/retroarch_notice.py`).
 
 ### RetroArch assets (bundled, Windows only)
 

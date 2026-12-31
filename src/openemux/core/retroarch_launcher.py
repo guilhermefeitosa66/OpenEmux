@@ -6,14 +6,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 import logging
 
-from openemux.core import bezels, cheats, core_options, gc_ipl, hw_driver, overlay_bar, retroachievements
-from openemux.core import rom_patches, system_packs
+from openemux.core import bezels, cheats, core_options, gc_ipl, hw_driver, overlay_bar, retroachievements, retroarch_build
+from openemux.core import port_remap, retroarch_user_layer, rom_patches, system_packs, wii_controllers
 from openemux.core.appimage_env import host_env
 from openemux.core.arcade import is_arcade
 from openemux.core.audio_driver import resolve_audio_driver
 from openemux.core.bios_catalog import core_reads_bios_folder
 from openemux.core.bios_manager import find_missing_required_for_core, get_console_bios_dir
 from openemux.core.cores import CoreCatalog, core_search_dirs
+from openemux.core.disc_header import read_wii_game_id
 from openemux.core import input_baseline, input_tuning
 from openemux.core.input_actions import (
     conflicting_stock_hotkeys,
@@ -23,13 +24,14 @@ from openemux.core.input_actions import (
 from openemux.core.input_profiles import (
     EXTRA_PORT_DEVICE_IDS,
     PLAYER1_DEVICE_IDS,
+    controller_type_core,
     device_type_for,
     normalize_analog_dpad_mode,
     normalize_controller_type,
     normalize_turbo_settings,
     player_for_device,
 )
-from openemux.core.paths import PATH_ERRORS, is_running_in_flatpak
+from openemux.core.paths import PATH_ERRORS
 from openemux.core.platform import (
     IS_MACOS,
     IS_WINDOWS,
@@ -136,7 +138,7 @@ DEFAULT_NOTIFICATION_OVERRIDES = {
 #: rewind, which on these costs frames and memory. Rewind is left as the
 #: user's retroarch.cfg has it there (off unless they turned it on). Flycast
 #: (DC) cannot rewind at all, so turning it on there would only cost memory.
-REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "PS2", "SATURN", "DC", "GC", "PSP", "NDS", "N3DS"})
+REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "PS2", "SATURN", "DC", "GC", "WII", "PSP", "NDS", "N3DS"})
 
 
 def x11_display_available(env=None):
@@ -207,6 +209,10 @@ class RetroArchLauncher:
         #: The whole ``--appendconfig`` of the last launch, so its log can name
         #: the user's input keys it overrode (issue #759).
         self.last_runtime_overrides = {}
+        #: Which of them OpenEmux keeps, and the file before the game's own
+        #: RetroArch changes went over it (issue 1567).
+        self.last_runtime_owned = frozenset()
+        self.last_runtime_baseline = {}
         #: The options file the last launch pointed RetroArch at, as a
         #: ``core_options.LaunchOptionsFile``, or ``None``: the end of the game
         #: keeps what the user changed in it (issue 1434).
@@ -215,41 +221,11 @@ class RetroArchLauncher:
     def _launch_prefix(self, force_extract=False):
         """Return (argv_prefix, error).
 
-        Inside a Flatpak, delegate to the RetroArch Flatpak on the host via
-        flatpak-spawn (both apps see the same absolute paths under the real
-        home, which RetroArch reads via its own ``--filesystem=host``).
-        Otherwise resolve a native/vendored RetroArch binary.
+        Resolve a native/vendored RetroArch binary. Inside the OpenEmux
+        Flatpak that is the RetroArch it bundles, at the vendored path under
+        ``/app``, run as a child of the app in the same sandbox (issue 1558):
+        nothing goes through ``flatpak-spawn`` any more.
         """
-        if is_running_in_flatpak():
-            if not shutil.which("flatpak-spawn"):
-                return None, "flatpak-spawn is unavailable; cannot reach RetroArch on the host."
-            prefix = [
-                "flatpak-spawn",
-                "--host",
-                "flatpak",
-                "run",
-                # Without --die-with-parent the process handle we keep is
-                # useless as a stop button: flatpak-spawn does forward our
-                # SIGTERM to the host, but it stops at `flatpak run` -- bwrap
-                # lives in its own systemd scope and RetroArch plays on inside
-                # a sandbox nothing can reach. That is how closing the game
-                # window left a game running with no window, audible and only
-                # killable from a process manager. With the flag the sandbox
-                # dies with the process we signalled.
-                "--die-with-parent",
-            ]
-            if x11_display_available():
-                # What we do to WAYLAND_DISPLAY in *our* environment does not
-                # reach the sandbox -- flatpak-spawn runs `flatpak run` with
-                # the host's. Denying the socket does: libwayland's fallback
-                # to "wayland-0" finds nothing in there either (#1398). It is
-                # also what makes the RetroArch
-                # Flatpak's --socket=fallback-x11 actually hand out X11, so
-                # the game runs as the X client the bar expects (#267, #469).
-                prefix.append("--nosocket=wayland")
-            prefix.append(RETROARCH_FLATPAK_ID)
-            return prefix, None
-
         retroarch_path = self._resolve_retroarch_binary()
         if not retroarch_path:
             # Last resort before giving up: a RetroArch Flatpak on this same
@@ -265,6 +241,23 @@ class RetroArchLauncher:
             )
         return [retroarch_path, *appimage_flags(retroarch_path, force=force_extract)], None
 
+    def _reserves_viewport(self, launch_prefix):
+        """Whether the RetroArch ``launch_prefix`` runs is ours (issue 1557).
+
+        Ours reads each bar page's ``viewport_reserve_bottom`` and fits the
+        picture above the bar itself; any other build gets the margin pass.
+        Told apart by the version it prints and nothing else
+        (``retroarch_build``), probed with the environment the launch uses.
+        """
+        version = retroarch_build.version_of(launch_prefix, env=host_env(os.environ))
+        reserve = retroarch_build.is_openemux_build(version)
+        logger.info(
+            "retroarch: version=%s in-game bar=%s",
+            version or "unknown",
+            "viewport reserve" if reserve else "margin pass",
+        )
+        return reserve
+
     def launches_an_appimage(self):
         """Would a launch right now go through an AppImage?
 
@@ -274,8 +267,6 @@ class RetroArchLauncher:
         (issue #248). False for everything OpenEmux ships since issue #328;
         true when the user pointed the setting at an AppImage of their own.
         """
-        if is_running_in_flatpak():
-            return False
         return is_appimage(self._resolve_retroarch_binary() or "")
 
     @staticmethod
@@ -349,12 +340,12 @@ class RetroArchLauncher:
     def _flatpak_fallback_prefix(self):
         """``flatpak run org.libretro.RetroArch``, when that is all there is.
 
-        Distinct from the Flatpak branch in ``_launch_prefix``: that one is
-        OpenEmux running *inside* a sandbox and reaching the host through
-        flatpak-spawn. This is OpenEmux running natively with no RetroArch of
-        its own, on a machine where the only one installed is a Flatpak --
-        which on aarch64, where libretro publishes no binary and
-        ``org.libretro.RetroArch`` is on Flathub, is a likely shape.
+        OpenEmux running natively (a source run, an ARM package) with no
+        RetroArch of its own, on a machine where the only one installed is a
+        Flatpak -- never the OpenEmux Flatpak, which bundles its own and has
+        no ``flatpak`` command inside (issue 1558). That is the shape
+        likely on aarch64, where libretro publishes no binary and
+        ``org.libretro.RetroArch`` is on Flathub.
         """
         if not shutil.which("flatpak"):
             return None
@@ -451,7 +442,7 @@ class RetroArchLauncher:
         return bool(get_ui and get_ui().get(key, False))
 
     def _translucent_bar(self):
-        """Whether the in-game bar is drawn see-through, over the game (#477)."""
+        """Whether the in-game bar is drawn see-through (#477), above the game."""
         return self._ui_flag("translucent_game_bar")
 
     def _start_fullscreen(self):
@@ -508,12 +499,28 @@ class RetroArchLauncher:
             "libretro_log_level": '"1"',
         }
 
-    def _bezel_overlay(self, console, overlay_dir, shader_dir):
+    def _layout_overlay(self, console, core_filename, overlay_dir, version=None):
+        """The DS and 3DS bar, with "Screen layout", or ``None`` (issue 1574).
+
+        Only on our RetroArch from the build that has the
+        ``screen_layout_next`` hotkey the button sends (``version``, as
+        ``retroarch_build.version_of`` gives it), and only for a core with a
+        screen layout.
+        """
+        if (not retroarch_build.has_screen_layout_hotkey(version)
+                or core_options.screen_layout_option(core_filename, console) is None):
+            return None
+        return overlay_bar.dual_cfg(overlay_dir, translucent=self._translucent_bar())
+
+    def _bezel_overlay(self, console, overlay_dir, shader_dir, reserve=False, source=None):
         """The bar with the console's bezel under it, or ``None`` (issue #507).
 
-        The bezel shrinks with the game only where the margin pass runs: a
-        shader pipeline to run it in (``shader_dir``), an opaque bar, and a
-        console that keeps the strip (``overlay_bar.keeps_strip``).
+        The bezel shrinks with the game wherever the game is kept above the
+        bar. On our RetroArch (``reserve``) that is every console, since its
+        pages reserve the strip themselves (issue 1557). Elsewhere it is where
+        the margin pass runs: a shader pipeline to run it in (``shader_dir``)
+        and a console that keeps the strip (``overlay_bar.keeps_strip``), with
+        the opaque and the semi-transparent bar alike (issue 1546).
         """
         get_settings = getattr(self.config_manager, "get_bezel_settings", None)
         if get_settings is None:
@@ -527,8 +534,8 @@ class RetroArchLauncher:
         if image is None:
             return None
         translucent = self._translucent_bar()
-        margin_active = (shader_dir is not None and not translucent
-                         and overlay_bar.keeps_strip(console))
+        margin_active = reserve or (shader_dir is not None
+                                    and overlay_bar.keeps_strip(console))
         logger.info(
             "bezel: console=%s mode=%s image=%s margin=%s",
             console,
@@ -537,21 +544,40 @@ class RetroArchLauncher:
             margin_active,
         )
         return overlay_bar.write_bezel_overlay(
-            overlay_dir, image, translucent=translucent, margin_active=margin_active
+            overlay_dir, image, translucent=translucent, margin_active=margin_active, source=source
         )
+
+    def _bar_source(self, overlay_dir, overlay_cfg):
+        """The bar file this launch loads so far, or ``None`` if nothing can be written beside it."""
+        if overlay_cfg is not None:
+            return overlay_cfg
+        if Path(overlay_dir) == overlay_bar.OVERLAY_DIR:
+            # The package's own folder: nothing is written there.
+            return None
+        name = (overlay_bar.TRANSLUCENT_CFG if self._translucent_bar() else overlay_bar.OVERLAY_CFG).name
+        return Path(overlay_dir) / name
 
     def _netplay_overlay(self, overlay_dir, overlay_cfg, netplay):
         """The launch's bar without the buttons a session forbids, or ``None``."""
-        if overlay_cfg is None:
-            if Path(overlay_dir) == overlay_bar.OVERLAY_DIR:
-                # The package's own folder: nothing is written there.
-                return None
-            name = (overlay_bar.TRANSLUCENT_CFG if self._translucent_bar() else overlay_bar.OVERLAY_CFG).name
-            overlay_cfg = Path(overlay_dir) / name
-        return overlay_bar.write_netplay_overlay(overlay_cfg, client=netplay.is_client)
+        source = self._bar_source(overlay_dir, overlay_cfg)
+        if source is None:
+            return None
+        return overlay_bar.write_netplay_overlay(source, client=netplay.is_client)
 
-    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None, patch_save_dir=None, entry=None):
+    def _static_overlay(self, overlay_dir, overlay_cfg):
+        """The launch's bar with an eye that only swaps pages, or ``None`` (issue 1573)."""
+        source = self._bar_source(overlay_dir, overlay_cfg)
+        if source is None:
+            logger.info("in-game bar: package folder in use; the eye keeps its shader swap")
+            return None
+        return overlay_bar.write_without_shader_swap(source)
+
+    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None, patch_save_dir=None, entry=None, bench=None, capture=False):
         """Assemble this launch's ``--appendconfig`` file and return its path.
+
+        ``capture``: RetroArch runs on a copy of the user's ``retroarch.cfg``
+        and saves into it at exit, so the end of the game can keep what the
+        user changed in RetroArch (issue 1567).
 
         Seven concerns, one file. They used to be one 170-line function whose
         every block carried its own comment explaining which concern it was --
@@ -577,6 +603,8 @@ class RetroArchLauncher:
         # every layer below wins over it (issue #759).
         overrides = input_baseline.baseline_overrides()
         overrides.update(self._input_overrides(console))
+        overrides.update(self._wii_controller_overrides(console, rom_path, overrides))
+        overrides.update(self._port_device_overrides(console, core_filename))
         overrides.update(self._joypad_driver_overrides())
         overrides.update(self._desktop_ui_overrides())
         overrides.update(DEFAULT_NOTIFICATION_OVERRIDES)
@@ -609,12 +637,17 @@ class RetroArchLauncher:
         overrides.update(self._screenshot_overrides(shots_dir))
         overrides.update(self._window_overrides())
         overrides.update(self._launch_mode_overrides())
-        overrides.update(self._rewind_overrides(console))
+        rewind = self._rewind_overrides(console)
+        overrides.update(rewind)
         # The game's controls are drawn by RetroArch itself (issue #469).
         # With a bezel, the bar's pages with it drawn under them (issue #507).
         overrides.update(overlay_bar.runtime_overrides(
             overlay_dir, self._translucent_bar(), overlay_cfg=overlay_cfg))
-        overrides.update(self._arcade_overrides(console))
+        # What the DS and 3DS "next screen layout" hotkey steps through
+        # (issue 1574), from the bar's button or a key.
+        overrides.update(overlay_bar.screen_layouts_override(core_filename, console))
+        arcade = self._arcade_overrides(console)
+        overrides.update(arcade)
         if shader_dir:
             # Where the bar's hide/show buttons' "next shader" looks.
             overrides["video_shader_dir"] = f'"{cfg_path(shader_dir)}"'
@@ -638,6 +671,10 @@ class RetroArchLauncher:
             console, core_filename, runtime_dir, timestamp,
             extra=self._gc_ipl_options(console, core_filename, launch_prefix, netplay),
             launch_prefix=launch_prefix,
+            # A game's own Graphics values, never in a session: both players
+            # run the host's console settings (issue 1530).
+            rom_path=rom_path if netplay is None else None,
+            bench=bench,
         )
         if options_path:
             overrides["core_options_path"] = f'"{cfg_path(options_path)}"'
@@ -649,12 +686,30 @@ class RetroArchLauncher:
             # The user agreed to play this starting point without hardcore:
             # RetroArch refuses every state in hardcore (issue 1215).
             overrides[retroachievements.CHEEVOS_HARDCORE_KEY] = '"false"'
+        if bench is not None:
+            # A measuring run of "Find the best settings" (issue 1530):
+            # uncapped, silent, and touching nothing of the player's.
+            overrides.update(bench.overrides())
         if netplay is not None:
             # Last, so nothing above can undo a session's privacy settings
             # or give back an action that breaks it (issue 1075).
             overrides.update(netplay.runtime_overrides())
 
+        if capture:
+            # Into the launch's own copy, never the user's file (issue 1567).
+            overrides["config_save_on_exit"] = '"true"'
+        # Every key above is OpenEmux's, except rewind and the arcade aspect:
+        # there the user's choice in RetroArch wins (issue 1567).
+        self.last_runtime_owned = frozenset(set(overrides) - (set(rewind) | set(arcade)))
+        self.last_runtime_baseline = dict(overrides)
+        if netplay is None and bench is None:
+            overrides.update(self._user_layer_overrides(rom_path, self.last_runtime_owned))
+
         override_path = runtime_dir / f"runtime_{resolve_system_id(console).lower()}_{timestamp}.cfg"
+        if bench is not None:
+            bench.files.append(override_path)
+            if options_path:
+                bench.files.append(Path(options_path))
 
         lines = [f"{key} = {value}" for key, value in sorted(overrides.items())]
         override_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -663,6 +718,70 @@ class RetroArchLauncher:
         return str(override_path)
 
     # ----- the pieces of the override file --------------------------------
+
+    def _user_layer(self, rom_path, kind):
+        """The game's values of ``kind`` the user changed in RetroArch (issue 1567)."""
+        store = getattr(self.config_manager, "retroarch_user", None)
+        if store is None or not rom_path:
+            return {}
+        return store.get(rom_path, kind)
+
+    def _user_layer_overrides(self, rom_path, owned):
+        """The game's RetroArch settings, over OpenEmux's where they may be (issue 1567)."""
+        layer = {
+            key: f'"{value}"'
+            for key, value in self._user_layer(rom_path, retroarch_user_layer.CONFIG).items()
+            if key not in owned and not retroarch_user_layer.is_owned_key(key)
+        }
+        if layer:
+            logger.info("retroarch changes applied: rom=%s keys=%s", rom_path, ",".join(sorted(layer)))
+        return layer
+
+    def _capture_base(self, system_id, launch_prefix, extra_flags, rom_path, netplay, bench):
+        """A copy of the user's ``retroarch.cfg`` for RetroArch to save into (issue 1567).
+
+        ``(path, values)``, or ``None`` for a launch that keeps today's way:
+        no game, a netplay session or a measuring run, a ``--config`` the
+        user passes themselves, or no ``retroarch.cfg`` yet -- RetroArch
+        writes a complete one the first time it runs without ``-c``, and the
+        next launch has something to compare against.
+        """
+        if not rom_path or netplay is not None or bench is not None:
+            return None
+        flags = list(extra_flags or [])
+        if any(flag in ("-c", "--config") or flag.startswith("--config=") for flag in flags):
+            return None
+        source = self._user_retroarch_cfg(launch_prefix, flags)
+        if not source.is_file():
+            return None
+        runtime_dir = self.config_manager.get_runtime_dir()
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        copy = runtime_dir / f"base_{system_id.lower()}_{timestamp}.cfg"
+        try:
+            runtime_dir.mkdir(parents=True, exist_ok=True)
+            values = core_options.read_options_file(source)
+            shutil.copyfile(source, copy)
+            # It may hold the user's RetroAchievements token: theirs only.
+            copy.chmod(0o600)
+        except (OSError, ValueError) as exc:
+            logger.warning("retroarch changes: cannot copy %s, not keeping them this time: %s", source, exc)
+            return None
+        return copy, values
+
+    def _config_capture(self, base, rom_path, system_id):
+        """What the end of the game compares the saved copy with (issue 1567)."""
+        copy, values = base
+        unquote = retroarch_user_layer.unquote
+        final = {key: unquote(value) for key, value in self.last_runtime_overrides.items()}
+        without_layer = {key: unquote(value) for key, value in self.last_runtime_baseline.items()}
+        return retroarch_user_layer.ConfigCapture(
+            copy,
+            {**values, **final},
+            {**values, **without_layer},
+            self.last_runtime_owned,
+            rom_path,
+            system_id,
+        )
 
     def _cheat_overrides(self, console, core_filename, rom_path, runtime_dir, timestamp):
         """The cheat file of this launch and the two keys that load it (issue 1042)."""
@@ -759,6 +878,8 @@ class RetroArchLauncher:
         # Left out entirely when unset, so the core keeps its own default --
         # PlayStation boots as a digital pad, and an analog game needs
         # DualShock chosen here just as it does in RetroArch.
+        # RetroArch reads these from a remap file only, which
+        # _port_device_overrides writes (issue 1526).
         controller_type = normalize_controller_type(
             profile.get("controller_type"), console
         )
@@ -789,6 +910,74 @@ class RetroArchLauncher:
         # without it Select feels unresponsive in games that use it.
         overrides["input_hotkey_block_delay"] = '"5"'
         return overrides
+
+    def _wii_controller_overrides(self, console, rom_path, overrides):
+        """The Wii controller dolphin is given, and the D-pad it needs.
+
+        Unlike every other console, the Wii's device is always written, even
+        when the profile names none (issue 1513): the core's own default is
+        the upright Wii Remote, which a game played on its side or with a
+        Nunchuk reads wrong. No choice means Automatic, the device the game
+        table gives the disc's game id (``wii_controllers``). A remote held
+        the other way from the game's has its D-pad turned in the binds this
+        launch writes, so the keyboard and every pad press what they show.
+        The devices also go into the remap file RetroArch reads them from
+        (``port_remap``).
+        """
+        if resolve_system_id(console) != "WII":
+            return {}
+        profile = self.config_manager.get_input_profile(console)
+        game_id = read_wii_game_id(rom_path) if rom_path else None
+        device = wii_controllers.device(profile.get("controller_type"), game_id)
+        result = {"input_libretro_device_p1": f'"{device}"'}
+        turn = wii_controllers.dpad_turn(device, game_id)
+        result.update(wii_controllers.turned_dpad(overrides, turn))
+        devices = profile.get("devices", {}) or {}
+        for device_id in EXTRA_PORT_DEVICE_IDS:
+            if (devices.get(device_id) or {}).get("enabled"):
+                player = player_for_device(device_id)
+                result[f"input_libretro_device_p{player}"] = f'"{device}"'
+                # Players 2-4 hold the same remote, so theirs turns too.
+                result.update(wii_controllers.turned_dpad(overrides, turn, player=player))
+        # RetroArch reads the devices above from a remap file only: without
+        # it dolphin keeps the upright remote whatever is written here.
+        result.update(
+            port_remap.write(
+                self.config_manager.get_runtime_dir(), wii_controllers.LIBRARY_NAME, result
+            )
+        )
+        return result
+
+    def _port_device_overrides(self, console, core_filename):
+        """The remap file that carries the console's controller type (issue 1526).
+
+        ``_input_overrides`` writes the chosen device into the appended config,
+        where RetroArch never reads it: a port's device comes from a remap file
+        only (``port_remap``). So a launch with a controller type writes one,
+        for port 1 and every enabled extra port, under the core's own name. A
+        core whose ids were not read (``CONTROLLER_TYPE_CORES``) is not handed
+        one: the same number can be another controller to it. No choice writes
+        nothing, and the Wii has its own (``_wii_controller_overrides``).
+        """
+        if resolve_system_id(console) == "WII" or not core_filename:
+            return {}
+        profile = self.config_manager.get_input_profile(console)
+        device = normalize_controller_type(profile.get("controller_type"), console)
+        if device is None:
+            return {}
+        library_name = controller_type_core(console, core_filename, device)
+        if library_name is None:
+            logger.info(
+                "launch: controller type %s not sent to %s: its device ids are not known",
+                device, Path(str(core_filename)).name,
+            )
+            return {}
+        lines = {"input_libretro_device_p1": f'"{device}"'}
+        devices = profile.get("devices", {}) or {}
+        for device_id in EXTRA_PORT_DEVICE_IDS:
+            if (devices.get(device_id) or {}).get("enabled"):
+                lines[f"input_libretro_device_p{player_for_device(device_id)}"] = f'"{device}"'
+        return port_remap.write(self.config_manager.get_runtime_dir(), library_name, lines)
 
     def _asset_overrides(self, launch_prefix=None):
         """Point RetroArch at the fonts and icons OpenEmux downloaded.
@@ -1319,6 +1508,7 @@ class RetroArchLauncher:
 
     def _write_core_options(
         self, console, core_filename, runtime_dir, timestamp, extra=None, launch_prefix=None,
+        rom_path=None, bench=None,
     ):
         """This launch's core-options file, or ``None`` when there is nothing to say.
 
@@ -1335,28 +1525,44 @@ class RetroArchLauncher:
         RetroArch saves the options to our file, not to its own ``.opt``:
         ``last_core_options`` says what was written, so the end of the game
         can keep what the user changed in RetroArch's menu (issue 1434).
+
+        ``rom_path`` adds the game's own Graphics values over the console's
+        (issue 1530); ``bench`` (a ``graphics_bench.BenchLaunch``) puts the
+        candidate being measured over both.
         """
         self.last_core_options = None
         if not core_filename:
             return None
         store = getattr(self.config_manager, "core_options", None)
         chosen = (
-            store.get_for_console(resolve_system_id(console), core_filename)
+            store.effective(rom_path, resolve_system_id(console), core_filename)
             if store is not None else {}
         )
-        chosen = {**chosen, **core_options.fixed_options(core_filename, console), **(extra or {})}
-        if not chosen and not core_options.has_launch_defaults(core_filename, console):
+        # The user's choices in OpenEmux, which a change made in RetroArch
+        # for this game wins over; and OpenEmux's own, which nothing does.
+        users = core_options.expand(core_filename, chosen, console) if rom_path and bench is None else {}
+        pinned = {
+            **(bench.options if bench is not None else {}),
+            **core_options.fixed_options(core_filename, console),
+            **(extra or {}),
+        }
+        chosen = {**chosen, **pinned}
+        # The game's own changes made in RetroArch (issue 1567); never in a
+        # measuring run.
+        layer = self._user_layer(rom_path, retroarch_user_layer.CORE_OPTIONS) if bench is None else {}
+        if not chosen and not layer and not core_options.has_launch_defaults(core_filename, console):
             return None
         opt_path, inherited = self._core_options_file(core_filename, launch_prefix)
         # OpenEmux's own: written again on every launch, whatever the game
         # left in the file.
         owned = core_options.expand(core_filename, chosen, console)
+        pinned_keys = set(core_options.expand(core_filename, pinned, console))
+        layer = {key: value for key, value in layer.items() if key not in pinned_keys}
         # The DS touchscreen under the pointer, unless the user chose another
         # mode inside RetroArch (issue 1306).
-        chosen = {
-            **core_options.launch_defaults(core_filename, console, inherited),
-            **owned,
-        }
+        defaults = core_options.launch_defaults(core_filename, console, inherited)
+        without_layer = {**inherited, **defaults, **owned}
+        chosen = {**defaults, **owned, **layer}
         if not chosen:
             return None
         path = runtime_dir / f"coreopts_{resolve_system_id(console).lower()}_{timestamp}.cfg"
@@ -1371,8 +1577,14 @@ class RetroArchLauncher:
             "core options written: console=%s core=%s count=%d path=%s",
             console, core_filename, len(chosen), path,
         )
+        user_keys = (set(users) | set(layer)) - pinned_keys
         self.last_core_options = core_options.LaunchOptionsFile(
-            str(path), {**inherited, **chosen}, owned, opt_path
+            str(path), {**inherited, **chosen}, owned, opt_path,
+            user_keys=user_keys,
+            baseline={key: without_layer[key] for key in user_keys if key in without_layer},
+            rom_path=rom_path,
+            console=resolve_system_id(console),
+            core=core_filename,
         )
         return str(path)
 
@@ -1431,7 +1643,10 @@ class RetroArchLauncher:
             except ValueError as exc:  # not UTF-8: neither read nor rewritten
                 logger.warning("core options: cannot read %s: %s", candidate, exc)
                 continue
-            if any(key.startswith(prefix) for key in values):
+            # A known folder is the core's file whatever it holds: dolphin's
+            # prefix is its one option's whole key, which an older build's
+            # file does not have (issue 1513).
+            if folder is not None or any(key.startswith(prefix) for key in values):
                 return candidate, values
         if fallback is not None and fallback.exists():
             # There, but unreadable: the same as a folder that cannot be
@@ -1442,9 +1657,14 @@ class RetroArchLauncher:
     def launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
         force_extract=False, resume=True,
-        check_bios=True, netplay=None, patch=None, entry=None,
+        check_bios=True, netplay=None, patch=None, entry=None, bench=None,
     ):
         """Start the game, or say why it could not start.
+
+        ``bench`` (a ``graphics_bench.BenchLaunch``) is one measuring run of
+        "Find the best settings" (issue 1530): its options over the game's,
+        its overrides, ``--max-frames``, and every file the launch writes
+        listed in ``bench.files`` for the test to remove.
 
         ``patch`` is a ROM patch's ``rom["patch"]`` (issue 1169): ``rom_path``
         is then the patch file, and its base ROM is what RetroArch plays.
@@ -1464,7 +1684,7 @@ class RetroArchLauncher:
         try:
             return self._launch_process(
                 rom_path, console, state_slot, network_cmd_port, force_extract, resume,
-                check_bios=check_bios, netplay=netplay, patch=patch, entry=entry,
+                check_bios=check_bios, netplay=netplay, patch=patch, entry=entry, bench=bench,
             )
         except Exception as exc:
             logger.exception("retroarch launch failed before starting the process")
@@ -1473,7 +1693,7 @@ class RetroArchLauncher:
     def _launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
         force_extract=False, resume=True,
-        check_bios=True, netplay=None, patch=None, entry=None,
+        check_bios=True, netplay=None, patch=None, entry=None, bench=None,
     ):
         """``netplay`` is one side of a two-player session (issue 1075): the
         session's core, settings and bar, and RetroArch's host/connect flags.
@@ -1585,20 +1805,40 @@ class RetroArchLauncher:
         # RetroArch reads the bar from a copy beside the --appendconfig file,
         # not from the package, which a RetroArch Flatpak cannot see (#482).
         overlay_dir = overlay_bar.stage_assets(self.config_manager.get_runtime_dir())
+        # Our RetroArch keeps the bar's strip clear itself, through the
+        # viewport the pointer is mapped to: no margin pass, and no console
+        # left out of it (issue 1557).
+        reserve = self._reserves_viewport(launch_prefix)
+        # A touchscreen needs the picture where the pointer maps to it,
+        # which the margin pass breaks.
+        keep_strip = overlay_bar.keeps_strip(system_id) and not reserve
         shader_path, shader_dir = overlay_bar.prepare_shaders(
             console_preset,
             video_driver,
             self.config_manager.get_runtime_dir(),
             overlay_dir,
-            translucent=self._translucent_bar(),
-            # A touchscreen needs the picture where the pointer maps to it.
-            keep_strip=overlay_bar.keeps_strip(system_id),
+            keep_strip=keep_strip,
         )
-        overlay_cfg = self._bezel_overlay(system_id, overlay_dir, shader_dir)
+        layout_cfg = self._layout_overlay(
+            system_id, core_filename, overlay_dir,
+            version=retroarch_build.version_of(launch_prefix, env=host_env(os.environ)),
+        )
+        overlay_cfg = self._bezel_overlay(
+            system_id, overlay_dir, shader_dir, reserve=reserve, source=layout_cfg
+        ) or layout_cfg
         if netplay is not None:
             overlay_cfg = self._netplay_overlay(overlay_dir, overlay_cfg, netplay) or overlay_cfg
+        if not overlay_bar.swaps_shader(shader_dir, keep_strip):
+            # Nothing to swap: the eye only changes pages, and RetroArch
+            # prints no "Shader: ..." notice over the game (issue 1573).
+            overlay_cfg = self._static_overlay(overlay_dir, overlay_cfg) or overlay_cfg
 
-        cmd = [*launch_prefix, "-L", core_path]
+        extra_flags = list(self.config_manager.get_retroarch_extra_flags())
+        capture_base = self._capture_base(system_id, launch_prefix, extra_flags, rom_path, netplay, bench)
+        cmd = [*launch_prefix]
+        if capture_base is not None:
+            cmd.extend(["-c", str(capture_base[0])])
+        cmd.extend(["-L", core_path])
         runtime_override = self._write_runtime_override(
             system_id,
             core_filename=core_filename,
@@ -1616,6 +1856,11 @@ class RetroArchLauncher:
             launch_prefix=launch_prefix,
             patch_save_dir=patch_save_dir,
             entry=entry,
+            bench=bench,
+            capture=capture_base is not None,
+        )
+        config_capture = (
+            self._config_capture(capture_base, rom_path, system_id) if capture_base is not None else None
         )
         cmd.extend(["--appendconfig", runtime_override])
         cmd.extend(patch_args)
@@ -1632,7 +1877,6 @@ class RetroArchLauncher:
                 shader_id,
                 video_driver,
             )
-        extra_flags = list(self.config_manager.get_retroarch_extra_flags())
         if "--verbose" not in extra_flags and "-v" not in extra_flags:
             extra_flags.append("--verbose")
         cmd.extend(extra_flags)
@@ -1640,6 +1884,8 @@ class RetroArchLauncher:
             cmd.extend(netplay.cli_args())
         if entry is not None and entry.uses_entry_slot:
             cmd.extend(["--entryslot", str(int(entry.slot))])
+        if bench is not None:
+            cmd.extend(bench.cli_args())
         cmd.append(content_path)
 
         log_handle = None
@@ -1649,6 +1895,9 @@ class RetroArchLauncher:
             timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
             log_path = runtime_dir / f"retroarch_{resolve_system_id(console).lower()}_{timestamp}.log"
             cmd_path = runtime_dir / f"retroarch_{resolve_system_id(console).lower()}_{timestamp}.cmd"
+            if bench is not None:
+                bench.files.extend([cmd_path, log_path])
+                bench.log_path = log_path
             cmd_path.write_text(" ".join(cmd), encoding="utf-8", errors=PATH_ERRORS)
             log_handle = open(log_path, "w", encoding="utf-8")
             # One line of ours above RetroArch's own, naming the driver and
@@ -1703,6 +1952,8 @@ class RetroArchLauncher:
             # The options file RetroArch saves to, so the end of the game can
             # keep what the user changed in it (issue 1434).
             proc._openemux_core_options = self.last_core_options
+            # The copy of retroarch.cfg the end of the game saves into (issue 1567).
+            proc._openemux_config_capture = config_capture
             logger.info(
                 "retroarch launch started: console=%s core=%s rom=%s log=%s cmd_file=%s",
                 system_id,
@@ -1748,40 +1999,12 @@ class RetroArchLauncher:
     def kill_process(self, proc):
         """Last resort, for a game that ignored both QUIT and SIGTERM.
 
-        Inside a Flatpak the handle we hold is the ``flatpak-spawn`` relay,
-        and SIGKILL is the one signal it cannot forward -- killing the relay
-        there would only orphan RetroArch for good. The sandbox is stopped on
-        the host instead, and the relay is killed afterwards so nothing is
-        left waiting on it.
+        The handle is RetroArch itself on every package, the Flatpak
+        included since it runs RetroArch in its own sandbox (issue 1558).
         """
-        killed = False
-        if is_running_in_flatpak():
-            killed = self._host_kill_retroarch()
         try:
             proc.kill()
             return True
         except Exception as exc:  # noqa: BLE001 - a dead process must not raise
             logger.warning("failed to kill RetroArch: %s", exc)
-            return killed
-
-    @staticmethod
-    def _host_kill_retroarch():
-        """Stop the RetroArch Flatpak instance from inside our own sandbox."""
-        if not shutil.which("flatpak-spawn"):
-            return False
-        try:
-            subprocess.run(
-                ["flatpak-spawn", "--host", "flatpak", "kill", RETROARCH_FLATPAK_ID],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=10,
-                # A no-op under Flatpak, where this normally runs; correct if
-                # it is ever reached from the AppImage, where handing the
-                # host's flatpak the bundle's loader path breaks it.
-                env=host_env(os.environ),
-            )
-            logger.info("stopped the RetroArch Flatpak instance on the host")
-            return True
-        except Exception as exc:  # noqa: BLE001 - best effort, never raises
-            logger.warning("failed to stop the RetroArch Flatpak instance: %s", exc)
             return False

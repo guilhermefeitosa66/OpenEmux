@@ -52,7 +52,7 @@ class StatisticsPage(BigPage):
     def __init__(self, shell):
         t = shell.win.t
         title = t("sidebar.statistics")
-        super().__init__(shell, title, crumbs=[t("big_picture.tab.recent"), title], tag="bp-statistics")
+        super().__init__(shell, title, crumbs=[t("big_picture.recent.title"), title], tag="bp-statistics")
         self.period = WEEK
         self._drawn = None
         #: The game whose details were opened: B comes back to its row.

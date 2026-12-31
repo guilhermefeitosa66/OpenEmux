@@ -13,7 +13,7 @@ from pathlib import Path
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.check_schedule import CORE_INDEX, retry_after_seconds
 from openemux.core.extra_cores import is_extra_core
-from openemux.core.paths import get_project_root
+from openemux.core.paths import flatpak_retroarch_dir, get_project_root
 from openemux.core.platform import CORE_SUFFIX
 # Aliased: this class already has a ``bundled_core_dir`` attribute meaning the
 # retroarch-assets directory, and the two must not be confused.
@@ -181,6 +181,11 @@ class RetroArchBuildbotUpdater:
         bundled = platform_bundled_core_dir(get_project_root())
         if bundled:
             return bundled
+        # The Flatpak's own RetroArch reads its cores from its own folder in
+        # the sandbox, never the Flathub RetroArch's (issue 1558).
+        own = flatpak_retroarch_dir()
+        if own is not None:
+            return own / "cores"
         candidates = [
             Path.home() / ".config" / "retroarch" / "cores",
             Path.home() / ".var" / "app" / "org.libretro.RetroArch" / "config" / "retroarch" / "cores",
@@ -672,7 +677,7 @@ class RetroArchBuildbotUpdater:
             shutil.rmtree(staging, ignore_errors=True)
         return summary
 
-    def download_system_packs_if_missing(self, on_progress=None, cancel_event=None, packs=None, quick=False):
+    def download_system_packs_if_missing(self, on_progress=None, cancel_event=None, packs=None, quick=False, refresh=False):
         """Fetch the system files a core reads from its system folder (issue 1359).
 
         Each pack (``system_packs.PACKS``, or ``packs``) not already whole in
@@ -683,6 +688,8 @@ class RetroArchBuildbotUpdater:
         ``quick`` tries once, without the retries: a launch is waiting on it.
         Two downloads of the same pack (the start-up pass and a launch) never
         run at once: the second waits and finds the pack in place.
+        ``refresh`` downloads the packs again even when whole, after an update
+        of the core that reads them (issue 1513).
         """
         packs = list(system_packs.PACKS if packs is None else packs)
         summary = {"total": len(packs), "downloaded": 0, "skipped": 0, "failed": 0, "failures": []}
@@ -691,7 +698,7 @@ class RetroArchBuildbotUpdater:
             return summary
         for index, pack in enumerate(packs, start=1):
             target = system_packs.pack_dir(self.runtime_dir, pack)
-            if system_packs.pack_ready(self.runtime_dir, pack):
+            if not refresh and system_packs.pack_ready(self.runtime_dir, pack):
                 summary["skipped"] += 1
                 continue
             if cancel_event is not None and cancel_event.is_set():
@@ -713,7 +720,7 @@ class RetroArchBuildbotUpdater:
                 continue
             try:
                 with system_packs.PACK_LOCK:
-                    if system_packs.pack_ready(self.runtime_dir, pack):
+                    if not refresh and system_packs.pack_ready(self.runtime_dir, pack):
                         summary["skipped"] += 1
                         continue
                     self._download_system_pack(
@@ -742,7 +749,7 @@ class RetroArchBuildbotUpdater:
             shutil.rmtree(staging, ignore_errors=True)
             self._extract_system_pack(archive_path, pack, staging, cancel_event=cancel_event)
             if not system_packs.has_pack(staging, pack):
-                raise RuntimeError(f"archive has no {pack.name}/{pack.required[0]}")
+                raise RuntimeError(f"archive has no {pack.top}/{pack.required[0]}")
             system_packs.write_stamp(staging, system_packs.file_sha256(archive_path))
             shutil.rmtree(target, ignore_errors=True)
             staging.replace(target)
@@ -752,8 +759,8 @@ class RetroArchBuildbotUpdater:
             shutil.rmtree(staging, ignore_errors=True)
 
     def _extract_system_pack(self, archive_path, pack, target_dir, cancel_event=None):
-        """Extract the members under ``<pack.name>/`` into ``target_dir``."""
-        prefix = f"{pack.name}/"
+        """Extract the members under the pack's top folder into ``target_dir``."""
+        prefix = f"{pack.top}/"
         target_dir.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(archive_path, "r") as archive:
             for member in archive.namelist():
@@ -1036,6 +1043,13 @@ class RetroArchBuildbotUpdater:
         if summary["downloaded"]:
             self.install_core_info()
             self._record_updated_cores(outdated, index, before)
+            # A newer core may want newer system files (Dolphin's Sys): its
+            # pack comes down again, and the next launch puts it in place.
+            refreshed = system_packs.packs_of_cores(outdated)
+            if refreshed and not summary["cancelled"]:
+                summary["packs"] = self.download_system_packs_if_missing(
+                    cancel_event=cancel_event, packs=refreshed, refresh=True
+                )
         logger.info(
             "core update finished: outdated=%d downloaded=%d failed=%d cancelled=%s",
             len(outdated),

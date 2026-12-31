@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>io.github.guilhermefeitosa66.OpenEmux</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>MIT</project_license>
+  <project_license>MIT AND GPL-3.0-or-later</project_license>
   <name>OpenEmux</name>
   <summary>Browse and play your retro game library</summary>
 
@@ -66,6 +66,7 @@
     <mediatype>application/x-sg1000-rom</mediatype>
     <mediatype>application/x-sms-rom</mediatype>
     <mediatype>application/x-virtual-boy-rom</mediatype>
+    <mediatype>application/x-wii-rom</mediatype>
     <mediatype>application/x-wonderswan-color-rom</mediatype>
     <mediatype>application/x-wonderswan-rom</mediatype>
   </provides>
@@ -120,6 +121,18 @@
   </keywords>
 
   <releases>
+    <release version="1.32.0" date="2026-12-30">
+      <description>
+        <p>OpenEmux ships its own RetroArch build, and the in-game bar no longer covers the game.</p>
+        <ul>
+          <li>Every package carries RetroArch with OpenEmux patches; the Flatpak no longer needs the Flathub RetroArch</li>
+          <li>The game sits above the in-game control bar, and DS and 3DS games fit above it too</li>
+          <li>Settings changed inside RetroArch are kept per game, with a button to discard them</li>
+          <li>Nintendo Wii and Pokémon Mini on the desktop</li>
+          <li>Big Picture redesigned, graphics settings per game for the 3D consoles, and a quick controller setup</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.31.0" date="2026-12-28">
       <description>
         <p>A new PlayStation 2 icon and a round of fixes.</p>

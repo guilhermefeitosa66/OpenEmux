@@ -54,16 +54,20 @@ Counted in `src/openemux/ui/style.css` (741 lines):
 | `@accent_color` | 4 | Accent text and lines: `.artwork-drop-hover`, `.controller-drawing-caption.accent`, `.table-resize-handle:hover` |
 | `@window_fg_color` | 4 | `.rom-title`, the `.hint-key` keycap fill and border, the `.log-scroll` border |
 | `@window_bg_color` | 2 | `.artwork-missing-badge` disc, `.theme-fade-host` |
-| `@view_fg_color` | 1 | Seeds `@row_alt_bg_color` (zebra rows, `style.css:20`) |
+| `@view_fg_color` | 5 | Seeds `@row_alt_bg_color` (zebra rows, `style.css:20`) and `@table_divider_color` (the Table's column dividers); the dividers' high-contrast strength (`alpha(..., 0.45)` under `.high-contrast`) |
 | `@card_bg_color`, `@card_shade_color` | 1, 2 | `.rom-cover-placeholder` gradient and border, `.rom-cover-backdrop` |
 | `@headerbar_bg_color`, `@headerbar_shade_color` | 2, 2 | `.tip-bar` and `.log-panel` background and top border |
 | `@warning_color`, `@warning_bg_color` | 2, 3 | `.artwork-missing-badge`, rating stars; `.bios-banner`, `.netplay-notice` |
 | `@success_color` | 2 | `.log-live`, finished play-status badges |
 | `@error_bg_color`, `@error_fg_color` | 1, 1 | `.log-badge` (the log's error count) |
 
-The app defines one named color of its own: `@define-color row_alt_bg_color alpha(@view_fg_color, 0.04)`
+The app defines two named colors of its own. `@define-color row_alt_bg_color alpha(@view_fg_color, 0.04)`
 (`style.css:20`), so a theme can redefine it without a rule that would paint over hover and selection
-(`APP_COLORS`, `ui/theme_css.py`).
+(`APP_COLORS`, `ui/theme_css.py`). And `@define-color table_divider_color alpha(@view_fg_color, 0.10)`
+(issue 1543), the Table's column dividers: no theme key, it follows every theme through its text
+color (`text_primary` redefines `@view_fg_color`). Under high contrast the window carries
+`.high-contrast` (from `Adw.StyleManager:high-contrast`; GTK 4.14 has no `prefers-contrast` query)
+and the dividers go to `alpha(@view_fg_color, 0.45)`.
 
 ### Theme roles (custom themes)
 
@@ -205,10 +209,10 @@ compact 0.85 / default 1 / comfortable 1.15 and `density_fine`.
 **Big Picture** (`SIZES`, `bigpicture/theme.py:48`): every length is `SIZES[name] × scale`, rounded to a
 whole px (`px()`). Spacing comes from `gap` 16 and its derivations in the stylesheet (`gap // 6`, `// 4`,
 `// 3`, `// 2`, `+ 4`, `+ 6`, `* 2`), `row_padding` 24, `shelf_pad_x` 24, `shelf_gap` 20, `chip_icon_gap`
-10, `focus_mat` 9, and the TV safe area `safe_x` 96 / `safe_y` 54 (the page pads half of `safe_x` on
+10, `focus_room` 32, and the TV safe area `safe_x` 96 / `safe_y` 54 (the page pads half of `safe_x` on
 each side).
 
-<!-- lookbook:scale spacing "Big Picture (1080p)" 4 5 9 10 16 20 24 32 -->
+<!-- lookbook:scale spacing "Big Picture (1080p)" 4 5 10 16 20 24 32 -->
 
 **Android**, dp values in `padding(...)`, `Arrangement.spacedBy(...)` and `Spacer(Modifier.height/width(...))`
 across `android:java/com/openemux/mobile`:
@@ -330,8 +334,10 @@ Desktop drop shadows in `style.css`:
 | `.play-overlay.cartridge .play-icon` | `-gtk-icon-shadow: 0 1px 6px alpha(black,0.8), 0 0 2px alpha(black,0.6)` |
 | `.rom-cartridge` | none: the outline's shadow is baked into the composited image (issue 903, `style.css:132–141`) |
 
-Big Picture's only `box-shadow` with a size is the focus mat, a spread of `focus_mat` (9 px × scale) in
-`focus_fill` around a shelf card or grid card (`bigpicture/theme.py:1330–1340`). Android: `shadow(24.dp, …)`
+Big Picture's focus draws no plate since issue 1534: a focused picture (a "Jump back in" tile, a grid
+cover) casts `LIFT_SHADOW`, `0 8px 20px rgba(0,0,0,0.6)` × scale (a `drop-shadow` filter on a focused
+cartridge, so it follows the outline), and with animations on scales up 1.06 or 1.08 (`bigpicture/theme.py`,
+the focus block). Android: `shadow(24.dp, …)`
 twice (one on a 14 dp rounded shape), and two themed shadows.
 
 ---
@@ -468,7 +474,7 @@ its label from the parent's `semantics`.
 > focus models and where each applies are recorded in this section.
 
 ![The library grid with a card focused from the keyboard: the 2 px accent ring](img/foundations/focus-ring-desktop.webp)
-![Big Picture's shelf with a console card focused: the focus mat in the fill color, no ring](img/foundations/focus-fill-big-picture.webp)
+![Big Picture's console cards with one focused: its background in the accent, no ring](img/foundations/focus-fill-big-picture.webp)
 
 ---
 

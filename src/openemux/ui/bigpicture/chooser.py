@@ -7,6 +7,10 @@ picks and pops, B keeps what was there. A text value is the same idea with
 the on-screen keyboard in the body: Done hands the text back and pops,
 Cancel (or B) pops and hands back nothing.
 
+A chooser can also be a list of switches (``multi``, issue 1534: the
+Library's Filter): A turns a row on or off and the page stays, B closes it
+with what is on.
+
 Both pages are single instances the shell reuses, so ``open`` resets all
 of their state every time.
 """
@@ -61,6 +65,7 @@ class OptionRow(Gtk.Button):
         text.set_valign(Gtk.Align.CENTER)
         title = Gtk.Label(label=label, xalign=0.0)
         title.add_css_class("bp-row-title")
+        self.title_label = title
         title.set_ellipsize(Pango.EllipsizeMode.END)
         text.append(title)
         if subtitle:
@@ -99,14 +104,22 @@ class ChooserPage(BigPage):
         self.rows = []
         self.current = None
         self.on_pick = None
+        self.multi = False
+        self.is_on = None
 
-    def open(self, title, options, current, on_pick, crumbs=None, lead=None, back=None):
+    def open(self, title, options, current, on_pick, crumbs=None, lead=None, back=None,
+             multi=False, is_on=None):
         """Show ``options`` (``{"id", "label", "subtitle"?}``), ``current`` marked.
 
         A on a row calls ``on_pick(id)`` and pops the page; B pops it and
         calls nothing, and so does the back link, shown with ``back`` as
         its label.
+
+        With ``multi``, every row is marked by ``is_on(id)``: A calls
+        ``on_pick(id)``, marks the rows again and keeps the page.
         """
+        self.multi = bool(multi)
+        self.is_on = is_on if multi else None
         self.set_title(title)
         self.back_link.set_label(back or "")
         self.back_link.set_visible(bool(back))
@@ -118,8 +131,8 @@ class ChooserPage(BigPage):
         self.current = current
         self.on_pick = on_pick
         for option in options:
-            row = OptionRow(option["id"], option["label"], option.get("subtitle"),
-                            current=option["id"] == current)
+            on = is_on(option["id"]) if self.is_on is not None else option["id"] == current
+            row = OptionRow(option["id"], option["label"], option.get("subtitle"), current=on)
             row.connect("clicked", self._on_row_clicked)
             self.list.append(row)
             self.rows.append(row)
@@ -135,6 +148,11 @@ class ChooserPage(BigPage):
         return self.rows[0] if self.rows else None
 
     def _on_row_clicked(self, row):
+        if self.multi:
+            self.on_pick(row.option_id)
+            for each in self.rows:
+                each.set_current(self.is_on(each.option_id))
+            return
         on_pick = self.on_pick
         # Once: a second A before the pop lands must not pick twice.
         self.on_pick = None
@@ -144,10 +162,12 @@ class ChooserPage(BigPage):
             self.shell.pop()
 
     def focus_default(self):
-        row = self.current_row()
+        row = self.rows[0] if self.multi and self.rows else self.current_row()
         return row.grab_focus() if row is not None else False
 
     def hints(self, g, t):
+        if self.multi:
+            return [(g["confirm"], t("big_picture.hints.toggle")), (g["back"], t("big_picture.hints.done"))]
         return [(g["confirm"], t("big_picture.hints.pick")), (g["back"], t("big_picture.hints.keep"))]
 
 

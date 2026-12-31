@@ -966,6 +966,30 @@ class InAListRowTests(_CardCase):
         width, _height = self.card._cover_target_size()
         self.assertGreater(width, 0)
 
+    def _pointing_to(self):
+        popover = self.card._context_popover
+        self.assertIsNotNone(popover)
+        has_point, rect = popover.get_pointing_to()
+        self.assertTrue(has_point)
+        return rect.x, rect.y, rect.width, rect.height
+
+    def test_the_more_button_opens_the_menu_at_itself_not_at_the_row_start(self):
+        # Issue 1575: the menu opened at the row's corner, thousands of
+        # pixels from the button on a maximised ultrawide window.
+        button = mock.Mock()
+        bounds = mock.Mock()
+        bounds.get_x.return_value = 2994.0
+        bounds.get_y.return_value = 16.0
+        bounds.get_width.return_value = 32.0
+        bounds.get_height.return_value = 32.0
+        button.compute_bounds.return_value = (True, bounds)
+        self.card._on_menu_button_clicked(button)
+        self.assertEqual(self._pointing_to(), (3010, 48, 1, 1))
+
+    def test_a_right_click_opens_the_menu_at_the_pointer(self):
+        self.card._show_context_menu(1234.0, 21.0)
+        self.assertEqual(self._pointing_to(), (1234, 21, 1, 1))
+
     def test_selecting_the_row_ticks_its_checkbox(self):
         self.card.set_selected(True)
         self.assertTrue(self.card.select_check.get_active())
@@ -1152,6 +1176,17 @@ class OnASingleConsoleCoverPageTests(_CardCase):
         self.apply(*self.matching())
         self.assertEqual(self.card.cover_image.get_content_fit(), Gtk.ContentFit.COVER)
         self.assertEqual(self.card.cover_image.get_size_request(), self.box)
+
+    def test_a_cover_decoded_for_a_larger_card_is_fitted_into_the_box(self):
+        # Issue 1527: art decoded before the grid shrank the cards came in
+        # larger than the box and grew the card's whole row.
+        width, height = self.mismatched()
+        self.apply(width * 3, height * 3)
+        self.assertEqual(self.card.cover_image.get_content_fit(), Gtk.ContentFit.CONTAIN)
+        fitted = self.card.cover_image.get_size_request()
+        self.assertLessEqual(fitted[0], self.box[0])
+        self.assertLessEqual(fitted[1], self.box[1])
+        self.assertTrue(fitted[0] == self.box[0] or fitted[1] == self.box[1])
 
     def test_a_cover_of_another_shape_is_shown_whole(self):
         art = self.mismatched()
@@ -1554,6 +1589,32 @@ class TheCartridgeShadowRuleTests(unittest.TestCase):
 
     def test_covers_keep_their_dark_play_overlay(self):
         self.assertIn("alpha(black", self.rule(".play-overlay"))
+
+
+
+class TheTableDividerRuleTests(unittest.TestCase):
+    """The Table's column dividers (issue 1543), readable without a display."""
+
+    rule = staticmethod(TheCartridgeShadowRuleTests.rule)
+
+    def test_the_divider_color_comes_from_the_themes_text_color(self):
+        css = (
+            Path(__file__).resolve().parent.parent
+            / "src" / "openemux" / "ui" / "style.css"
+        ).read_text(encoding="utf-8")
+        self.assertIn("@define-color table_divider_color alpha(@view_fg_color, 0.10);", css)
+
+    def test_the_rows_the_header_and_the_handles_paint_with_it(self):
+        self.assertIn("inset -1px 0 @table_divider_color", self.rule(".rom-row .table-divider"))
+        self.assertIn("inset 0 -1px @table_divider_color", self.rule(".table-header-row"))
+        self.assertIn("@table_divider_color", self.rule(".table-resize-handle"))
+        self.assertIn("transparent", self.rule(".table-resize-handle.table-last-handle"))
+
+    def test_high_contrast_makes_it_stronger(self):
+        for selector in (".high-contrast .rom-row .table-divider",
+                         ".high-contrast .table-header-row",
+                         ".high-contrast .table-resize-handle"):
+            self.assertIn("alpha(@view_fg_color, 0.45)", self.rule(selector))
 
 
 if __name__ == "__main__":

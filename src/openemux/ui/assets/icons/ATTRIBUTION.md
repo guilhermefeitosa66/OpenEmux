@@ -52,6 +52,15 @@ which OpenEmux wrote; the `@2x` file is the Android app's `console_ps2.png`
 pixel for pixel, and the 16 px file is the same drawing reduced with its
 coloured detail placed again. No logo and no wordmark. MIT.
 
+The Nintendo Wii, `nintendo_wii__wii_library.png`, and the Pokémon Mini,
+`pokemon_mini__pokemini_library.png`, with their `@2x` (issue 1513), are drawn
+the same way: OpenEmu has neither. The Wii stands on its stand with its disc
+slot glowing; the Pokémon Mini is the blue handheld from the front. They port
+`gen-console-wii.py` and `gen-console-pokemini.py` from the Android app, which
+OpenEmux wrote; the `@2x` files are its `console_wii.png` and
+`console_pokemini.png` pixel for pixel, and the 16 px files the same drawings
+reduced. No logo and no wordmark. MIT.
+
 The Arcade icon (issue 1142) is OpenEmu's own: `arcade__arcade_library.png` is
 `OpenEmu/SystemPlugins/Arcade/Images.xcassets/arcade_library.imageset/arcade_library.png`
 at the commit above, byte for byte. OpenEmu ships it at 16 px only, so its
@@ -116,7 +125,13 @@ the section below:
 - `symbolic/hicolor/scalable/actions/openemux-tip-symbolic.svg`, the light bulb
   before each tip in the tip bar (issue 1299);
 - `symbolic/hicolor/scalable/actions/openemux-statistics-symbolic.svg`, the
-  three bars of the Statistics page (issue 1458).
+  three bars of the Statistics page (issue 1458);
+- `symbolic/hicolor/scalable/actions/openemux-bar-exit-symbolic.svg`,
+  `openemux-bar-slow-symbolic.svg`, `openemux-bar-turbo-symbolic.svg`,
+  `openemux-bar-save-symbolic.svg`, `openemux-bar-load-symbolic.svg` and
+  `openemux-bar-layout-symbolic.svg`, the in-game bar's own glyphs
+  (`scripts/build_overlay.py`) redrawn as symbolic icons for the quick
+  controller setup (issue 1578).
 
 `symbolic/hicolor/scalable/actions/openemux-moon-symbolic.svg`, the toggle's
 moon, is not an exception: it is Adwaita's `weather-clear-night-symbolic`,

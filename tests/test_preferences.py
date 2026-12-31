@@ -595,7 +595,6 @@ class TheLibraryPageLayoutTests(_PreferencesCase):
             _group_titles(self.prefs._pages["library"]),
             [
                 "prefs.group.roms_folder",
-                "prefs.group.console_folders",
                 "prefs.group.games",
                 "prefs.group.console_order",
                 "prefs.group.artwork",
@@ -1264,6 +1263,18 @@ class TheControllerTypeRowTests(_PreferencesCase):
         self.prefs.select_input_console(console_id)
         self.assertTrue(self.prefs._controller_type_row.get_visible())
         self.assertIsNone(self.prefs._controller_type_ids[0])
+
+    def test_the_wii_offers_automatic_first(self):
+        # Issue 1513: the Wii's "no choice" is Automatic, with its own subtitle.
+        self.prefs.select_input_console("WII")
+        row = self.prefs._controller_type_row
+        self.assertTrue(row.get_visible())
+        self.assertEqual(self.prefs._controller_type_ids, [None, 769, 513, 1, 1025, 1537])
+        self.assertEqual(row.get_model().get_string(0), self.prefs.t("input.controller_type.automatic"))
+        self.assertEqual(row.get_subtitle(), self.prefs.t("input.controller_type.subtitle.wii"))
+        self.prefs.select_input_console("PS")
+        self.assertEqual(row.get_model().get_string(0), self.prefs.t("input.controller_type.core_default"))
+        self.assertEqual(row.get_subtitle(), self.prefs.t("input.controller_type.subtitle"))
 
     def test_choosing_a_type_is_stored(self):
         console_id = self._console_with_types()
@@ -2012,6 +2023,48 @@ class TheControllerDrawingTests(_PreferencesCase):
         # Both were read when first shown, so neither is read again.
         layout_for.assert_not_called()
 
+    def test_arcade_and_the_dreamcast_have_a_drawing(self):
+        # Issue 1576: both fell back to the list alone.
+        self.prefs.select_input_console("ARCADE")
+        self.assertTrue(self.prefs._drawing_group.get_visible())
+        self.assertIn("l1", self.prefs._drawing.buttons)
+        self.prefs.select_input_console("DC")
+        self.assertTrue(self.prefs._drawing_group.get_visible())
+        self.assertIn("r2", self.prefs._drawing.buttons)
+
+    def test_the_wii_draws_the_controller_picked(self):
+        # Issue 1576: Automatic and the Nunchuk show the Wii's own drawing;
+        # each other controller its own, and picking one swaps it at once.
+        self.prefs.select_input_console("WII")
+        nunchuk = self.prefs._drawing
+        self.assertEqual(self.prefs._drawing_shown, "WII")
+        self.assertIn("l_up", nunchuk.buttons)
+        row = self.prefs._controller_type_row
+        row.set_selected(self.prefs._controller_type_ids.index(769))
+        self.assertIs(self.prefs._drawing, nunchuk)
+        row.set_selected(self.prefs._controller_type_ids.index(1025))
+        self.assertIsNot(self.prefs._drawing, nunchuk)
+        self.assertIsNone(nunchuk.get_parent())
+        self.assertEqual(self.prefs._drawing_shown, "WII_CLASSIC")
+        self.assertIn("r_up", self.prefs._drawing.buttons)
+        row.set_selected(self.prefs._controller_type_ids.index(1))
+        self.assertEqual(self.prefs._drawing_shown, "WII_REMOTE")
+        self.assertNotIn("l_up", self.prefs._drawing.buttons)
+        # The choice is the profile's: back on the Wii, its drawing is the one shown.
+        self.prefs.select_input_console("SFC")
+        self.prefs.select_input_console("WII")
+        self.assertEqual(self.prefs._drawing_shown, "WII_REMOTE")
+
+    def test_the_drawing_reads_no_profile_where_it_does_not_vary(self):
+        # Reading the controller type loads the profile from disk; only the
+        # Wii's drawing needs it, so other consoles never pay for it (these
+        # three have no "Controller" row, which reads it for its own sake).
+        with mock.patch.object(self.config.input_profiles, "get_controller_type") as read:
+            for console in ("GB", "N64", "DC"):
+                self.prefs.select_input_console(console)
+                self.assertIsNotNone(self.prefs._drawing)
+        read.assert_not_called()
+
     def test_a_device_change_keeps_the_drawing(self):
         drawing = self.prefs._drawing
         self.prefs._device_combo.set_selected(self.prefs._device_ids.index("gamepad_p1"))
@@ -2257,6 +2310,56 @@ class TheVideoPageTests(_PreferencesCase):
         self.config.set_shader_for_console("SFC", "crt")
         self.prefs._restore_shader_defaults()
         self.assertEqual(self.toasts(), ["toast.shaders.defaults_restored"])
+
+
+@needs_display
+class TheConsoleFoldersSubpageTests(_PreferencesCase):
+    """Issue 1544: the console folders list sits on a subpage of Library."""
+
+    def setUp(self):
+        super().setUp()
+        self.pushed = []
+        patcher = mock.patch.object(self.prefs, "push_subpage", self.pushed.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_row_ends_the_roms_folder_group_and_opens_the_subpage(self):
+        row = self.prefs._console_folders_row
+        group = row.get_ancestor(Adw.PreferencesGroup)
+        self.assertEqual(group.get_title(), "prefs.group.roms_folder")
+        self.assertEqual(row.get_title(), "prefs.group.console_folders")
+        self.assertTrue(row.get_activatable())
+        subpage = self.prefs._console_folders_subpage
+        self.assertEqual(subpage.get_title(), "prefs.group.console_folders")
+        self.assertIs(
+            self.prefs._console_folders.group.get_ancestor(Adw.NavigationPage), subpage
+        )
+        self.assertEqual(_group_titles(subpage), [""])
+        row.emit("activated")
+        self.assertEqual(self.pushed, [subpage])
+        with mock.patch.object(subpage, "get_parent", return_value=object()):
+            row.emit("activated")
+        self.assertEqual(self.pushed, [subpage])
+
+    def test_the_subtitle_follows_the_folders(self):
+        row = self.prefs._console_folders_row
+        self.assertEqual(row.get_subtitle(), "prefs.console_folders.summary")
+        with mock.patch.object(
+            self.prefs._console_folders, "summary", return_value="changed"
+        ):
+            self.prefs._console_folders.rebuild()
+        self.assertEqual(row.get_subtitle(), "changed")
+
+    def test_closing_the_dialog_stops_following_the_folders(self):
+        listeners = self.win.folder_actions.listeners
+        self.assertIn(self.prefs._console_folders.queue_rebuild, listeners)
+        self.prefs._on_closed()
+        self.assertNotIn(self.prefs._console_folders.queue_rebuild, listeners)
+
+    def test_closing_before_the_library_page_was_built(self):
+        prefs = OpenEmuxPreferences(self.win, page="system")
+        self.assertIsNone(prefs._console_folders)
+        prefs._on_closed()
 
 
 @needs_display
@@ -2587,6 +2690,26 @@ class TheCoresPageTests(_PreferencesCase):
         self.assertEqual(self.prefs._core_options_rows, [])
 
 
+@needs_display
+class TheConsoleGraphicsRowsTests(_PreferencesCase):
+    """Issue 1530: one "Graphics" row per console whose core has them."""
+
+    def test_a_graphics_console_gets_one_row_and_its_options_stay_advanced(self):
+        self.config.set_console_core_override("SFC", "bsnes_libretro.so")
+        self.prefs._refresh_core_options()
+        [row] = [row for row in self.prefs._graphics_rows if row.console_id == "SFC"]
+        self.assertEqual(row.get_title(), self.prefs.t("graphics.title"))
+        self.assertTrue(self.prefs._core_options_group.get_visible())
+        self.assertFalse(any(r._core_option[0] == "SFC" for r in self.prefs._core_options_rows))
+        with mock.patch("openemux.ui.graphics_dialog.GraphicsDialog") as dialog:
+            row.emit("activated")
+        dialog.assert_called_once_with(self.win, console="SFC")
+        dialog.return_value.present.assert_called_once_with(self.prefs)
+        # A refresh takes the rows away before building them again.
+        self.prefs._refresh_core_options()
+        self.assertEqual(len([r for r in self.prefs._graphics_rows if r.console_id == "SFC"]), 1)
+
+
 def _walk(widget):
     """Every descendant of a widget, depth first."""
     child = widget.get_first_child()
@@ -2699,47 +2822,17 @@ class TheGameBoyColorsRowTests(_PreferencesCase):
 
 @needs_display
 class TheDsScreenLayoutRowTests(TheGameBoyColorsRowTests):
-    """Issue 1306: "Screen layout" under Nintendo DS, on either DS core."""
+    """Issue 1574: "Screen layout" is a Graphics setting now (per game, and
+    the console's in its Graphics row), no longer an Advanced row."""
 
-    def test_each_ds_core_gets_the_same_translated_row(self):
-        for core in ("desmume_libretro.so", "melonds_libretro.so"):
+    def test_the_ds_and_3ds_get_a_graphics_row_and_no_layout_row(self):
+        for console_id, core in (("NDS", "desmume_libretro.so"), ("NDS", "melonds_libretro.so"),
+                                 ("N3DS", "azahar_libretro.so")):
             with self.subTest(core):
-                self.config.set_console_core_override("NDS", core)
+                self.config.set_console_core_override(console_id, core)
                 self.prefs._refresh_core_options()
-                [row] = self._rows_for("NDS")
-                self.assertEqual(row.get_title(), self.prefs.t("core_options.ds_layout"))
-                self.assertEqual(row.get_subtitle(), "NDS — Nintendo DS")
-                self.assertEqual(self._labels(row), [
-                    self.prefs.t("core_options.ds_layout.top_bottom"),
-                    self.prefs.t("core_options.ds_layout.side_by_side"),
-                    self.prefs.t("core_options.ds_layout.top_only"),
-                    self.prefs.t("core_options.ds_layout.bottom_only"),
-                ])
-                self.assertEqual(row.get_selected(), 0)
-
-    def test_the_3ds_gets_the_same_row(self):
-        # Issue 1392.
-        self.config.set_console_core_override("N3DS", "azahar_libretro.so")
-        self.prefs._refresh_core_options()
-        [row] = self._rows_for("N3DS")
-        self.assertEqual(row.get_title(), self.prefs.t("core_options.ds_layout"))
-        self.assertEqual(row.get_subtitle(), "N3DS — Nintendo 3DS")
-        self.assertEqual(row.get_selected(), 0)
-        row.set_selected(2)
-        self.assertEqual(
-            self.config.core_options.get_for_console("N3DS", "azahar_libretro.so"),
-            {"citra_layout_option": "top_only"},
-        )
-
-    def test_picking_side_by_side_stores_the_cores_own_value(self):
-        self.config.set_console_core_override("NDS", "melonds_libretro.so")
-        self.prefs._refresh_core_options()
-        [row] = self._rows_for("NDS")
-        row.set_selected(1)
-        self.assertEqual(
-            self.config.core_options.get_for_console("NDS", "melonds_libretro.so"),
-            {"melonds_screen_layout": "Left/Right"},
-        )
+                self.assertEqual(self._rows_for(console_id), [])
+                self.assertIn(console_id, [row.console_id for row in self.prefs._graphics_rows])
 
 
 @needs_display
@@ -3000,10 +3093,9 @@ class TheSystemPageTests(_PreferencesCase):
         self.prefs._update_cores_row.emit("activated")
         self.assertEqual(self.called("_start_core_update"), [("_start_core_update", (), {})])
 
-    def test_update_cores_is_hidden_inside_a_flatpak(self):
-        with mock.patch.object(prefs_module, "is_running_in_flatpak", return_value=True):
-            prefs = _built_preferences(self.win)
-        self.assertFalse(prefs._update_cores_row.get_visible())
+    def test_update_cores_is_offered_on_every_package(self):
+        # The Flatpak too, since it bundles RetroArch (issue 1558).
+        self.assertTrue(self.prefs._update_cores_row.get_visible())
 
     def test_a_running_core_job_turns_update_cores_busy_and_back(self):
         row = self.prefs._update_cores_row
@@ -3023,10 +3115,8 @@ class TheSystemPageTests(_PreferencesCase):
             self.called("_start_core_repair"), [("_start_core_repair", (), {"manual": True})]
         )
 
-    def test_it_is_hidden_inside_a_flatpak(self):
-        with mock.patch.object(prefs_module, "is_running_in_flatpak", return_value=True):
-            prefs = _built_preferences(self.win)
-        self.assertFalse(prefs._verify_cores_row.get_visible())
+    def test_it_is_offered_on_every_package(self):
+        self.assertTrue(self.prefs._verify_cores_row.get_visible())
 
     def test_a_running_check_turns_the_row_busy_and_back(self):
         row = self.prefs._verify_cores_row

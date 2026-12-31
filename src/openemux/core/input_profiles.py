@@ -10,9 +10,11 @@ from openemux.core.input_actions import (
     get_actions_for_console,
     normalize_bindings,
 )
+from openemux.core import wii_controllers
+from openemux.core.platform import core_stem
 from openemux.core.systems import resolve_system_id
 
-PROFILE_VERSION = 7
+PROFILE_VERSION = 8
 
 #: Lowest pad button index that no common controller exposes. An Xbox-style
 #: pad stops at 10, so anything from here up can never be pressed.
@@ -50,7 +52,7 @@ ANALOG_DPAD_MODES = (
 #: D-pad there would steal the stick from the game, so they default to off.
 #: Everything else defaults to the left stick -- a digital-only console has
 #: no analog input to lose, and "the stick also moves" is what players expect.
-ANALOG_NATIVE_CONSOLES = {"N64", "PS", "PS2", "PSP", "GC", "SATURN", "DC", "N3DS"}
+ANALOG_NATIVE_CONSOLES = {"N64", "PS", "PS2", "PSP", "GC", "WII", "SATURN", "DC", "N3DS"}
 
 #: The controller types a console's core actually publishes, and the labels it
 #: publishes them under (issue #151).
@@ -85,7 +87,73 @@ CONSOLE_CONTROLLER_TYPES = {
         (2, "SNES Mouse"),
         (257, "Multitap"),
     ),
+    # dolphin on a Wii disc (issue 1513). The one console whose device is
+    # written even when none is chosen: no choice is "Automatic", the device
+    # the game table gives each game (core/wii_controllers.py), never the
+    # core's own upright remote.
+    "WII": wii_controllers.DEVICES,
 }
+
+#: The cores a console's controller types reach, by core stem (issue 1526).
+#:
+#: RetroArch reads a port's device from a remap file only (``port_remap``),
+#: filed under the core's ``library_name`` -- the name
+#: ``retro_get_system_info`` gives, which the ``.info`` ``corename`` does not
+#: always match (dolphin's is "Dolphin", its folder ``dolphin-emu``). And the
+#: ids are each core's own: SwanStation publishes 261 as its DualShock and 517
+#: as an analog joystick, Mesen-S 257 as its plain pad, bsnes no multitap and
+#: PicoDrive no controller list at all. So a device is handed only to a core
+#: listed here, with the ids it published when it was loaded and asked
+#: (``retro_get_system_info`` and ``RETRO_ENVIRONMENT_SET_CONTROLLER_INFO``);
+#: any other core keeps its own default, as it would with no choice. A core
+#: added here is probed the same way first.
+CONTROLLER_TYPE_CORES = {
+    "PS": {
+        "mednafen_psx": ("Beetle PSX", frozenset({1, 517, 261, 258, 260})),
+        "mednafen_psx_hw": ("Beetle PSX HW", frozenset({1, 517, 261, 258, 260})),
+        "pcsx_rearmed": ("PCSX-ReARMed", frozenset({1, 517, 261, 258, 260})),
+    },
+    "MD": {
+        "genesis_plus_gx": ("Genesis Plus GX", frozenset({1, 257, 513})),
+    },
+    "SFC": {
+        "snes9x": ("Snes9x", frozenset({1, 2, 257})),
+        "bsnes": ("bsnes", frozenset({1, 2})),
+    },
+}
+
+
+def controller_type_core(console, core_filename, device):
+    """The ``library_name`` of the core that takes ``device`` for ``console``.
+
+    ``None`` when the core is not one :data:`CONTROLLER_TYPE_CORES` lists for
+    the console, or does not publish that device: the launch then leaves the
+    port on the core's own default rather than hand it an id that may mean
+    another controller to it.
+    """
+    cores = CONTROLLER_TYPE_CORES.get(resolve_system_id(console), {})
+    stem = core_stem(Path(str(core_filename or "")).name)
+    entry = cores.get(stem[: -len("_libretro")] if stem.endswith("_libretro") else stem)
+    if entry is None or device not in entry[1]:
+        return None
+    return entry[0]
+
+
+#: Consoles whose "no choice" is not the core's default but a pick of the
+#: app's own, per game; the pickers name it "Automatic".
+AUTOMATIC_CONTROLLER_CONSOLES = frozenset({"WII"})
+
+
+def controller_default_is_automatic(console):
+    """Whether no controller choice means "Automatic" for ``console``."""
+    return resolve_system_id(console) in AUTOMATIC_CONTROLLER_CONSOLES
+
+
+def controller_type_text_keys(console):
+    """The i18n keys of the controller row's "no choice" entry and subtitle."""
+    if controller_default_is_automatic(console):
+        return "input.controller_type.automatic", "input.controller_type.subtitle.wii"
+    return "input.controller_type.core_default", "input.controller_type.subtitle"
 
 
 def controller_types_for(console):
@@ -263,6 +331,24 @@ def _held_by_another(bindings, action, key):
     )
 
 
+#: Keyboard bindings introduced in profile version 8 (issue 1574): filled where
+#: still unset and the key is free, like version 5's.
+V8_KEYBOARD_ACTIONS = ("screen_layout_next",)
+
+
+def apply_v8_keyboard_defaults(bindings, defaults):
+    """Fill the version-8 keyboard bindings that are still unset and free."""
+    if not isinstance(bindings, dict):
+        bindings = {}
+    updated = dict(bindings)
+    for action in V8_KEYBOARD_ACTIONS:
+        new_value = defaults.get(action, "")
+        if (new_value and not str(updated.get(action, "")).strip()
+                and not _held_by_another(updated, action, new_value)):
+            updated[action] = new_value
+    return updated
+
+
 def apply_v5_keyboard_defaults(bindings, defaults):
     """Fill the version-5 keyboard bindings that are still unset."""
     if not isinstance(bindings, dict):
@@ -406,6 +492,8 @@ class InputProfileManager:
                 bindings = apply_v5_keyboard_defaults(bindings, keyboard_defaults)
             if loaded_version < 6 and default_device["type"] == "keyboard":
                 bindings = apply_v6_keyboard_defaults(bindings, keyboard_defaults)
+            if loaded_version < 8 and default_device["type"] == "keyboard":
+                bindings = apply_v8_keyboard_defaults(bindings, keyboard_defaults)
             default_device["bindings"] = normalize_bindings(bindings, default_device["type"], console=system_id)
             if device_id in EXTRA_PORT_DEVICE_IDS:
                 default_device["enabled"] = bool(loaded_device.get("enabled", False))

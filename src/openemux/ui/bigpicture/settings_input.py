@@ -24,7 +24,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Gdk, GLib, Gtk, Pango
 
-from openemux.core.controller_layouts import layout_for
+from openemux.core.controller_layouts import drawing_folder, drawing_varies, layout_for
 from openemux.core.gamepad_backend import list_gamepads, make_capture_reader, make_held_reader
 from openemux.core.gamepad_reader import GAMEPAD_ERROR_KEYS, describe_token
 from openemux.core.input_actions import (
@@ -44,6 +44,7 @@ from openemux.core.input_profiles import (
     TURBO_DUTY_RANGE,
     TURBO_MODES,
     TURBO_PERIOD_RANGE,
+    controller_type_text_keys,
     controller_types_for,
     device_type_for,
     player_for_device,
@@ -125,6 +126,7 @@ class InputSection:
         self._held_reader_port = None
         self._drawing = None
         self._drawing_console = None
+        self._drawing_shown = None
         self._drawing_highlight = None
         self._controller_layouts = {}
         self._countdown_source = 0
@@ -471,9 +473,12 @@ class InputSection:
             self._controller_type_options = []
             return
         # None first: "whatever the core boots with", the default and the only
-        # honest option for a core nobody has verified.
+        # honest option for a core nobody has verified -- or, for the Wii,
+        # "Automatic", the controller each game plays with.
+        default_key, subtitle_key = controller_type_text_keys(console)
+        self.controller_type_row.subtitle_label.set_label(self.t(subtitle_key))
         self._controller_type_options = [
-            (CORE_DEFAULT, self.t("input.controller_type.core_default"))
+            (CORE_DEFAULT, self.t(default_key))
         ] + [(str(ident), label) for ident, label in types]
         self.controller_type_row.set_value(
             dict(self._controller_type_options)[self._controller_type_current()]
@@ -495,6 +500,8 @@ class InputSection:
         ident = None if choice == CORE_DEFAULT else int(choice)
         self.config.input_profiles.set_controller_type(self._console, ident)
         self._sync_controller_type_row()
+        # The Wii draws the controller just picked (issue 1576).
+        self._rebuild_drawing(self._console)
 
     def _pick_analog_dpad(self):
         options = [
@@ -688,19 +695,34 @@ class InputSection:
             self._set_binding(action, "")
 
     # -- the controller drawing (issue 815) ------------------------------------------
+    def _drawing_controller_type(self, console_id):
+        """The controller type the console's drawing depends on: on the Wii, the
+        chosen controller (issue 1576); elsewhere None, without reading the profile."""
+        if not drawing_varies(console_id):
+            return None
+        return self.config.input_profiles.get_controller_type(console_id)
+
+    def _drawing_folder(self, console_id):
+        """Which drawing the console shows."""
+        return drawing_folder(console_id, self._drawing_controller_type(console_id))
+
     def _controller_layout(self, console_id):
         """The console's drawing, read once per section (None: it has none)."""
-        if console_id not in self._controller_layouts:
-            self._controller_layouts[console_id] = layout_for(console_id)
-        return self._controller_layouts[console_id]
+        controller_type = self._drawing_controller_type(console_id)
+        folder = drawing_folder(console_id, controller_type)
+        if folder not in self._controller_layouts:
+            self._controller_layouts[folder] = layout_for(console_id, controller_type=controller_type)
+        return self._controller_layouts[folder]
 
     def _rebuild_drawing(self, console_id):
         """Put the console's drawing in its card, or hide the group.
 
-        Only a console change builds a new drawing; a device change keeps it
-        and refreshes what each target says and whether it can be used.
+        Only a console change, or on the Wii another controller, builds a new
+        drawing; a device change keeps it and refreshes what each target says
+        and whether it can be used.
         """
-        if self._drawing is None or self._drawing_console != console_id:
+        folder = self._drawing_folder(console_id)
+        if self._drawing is None or self._drawing_console != console_id or self._drawing_shown != folder:
             if self._drawing is not None:
                 self.drawing_card.remove(self._drawing)
                 # Unparent its targets now: by the time it is finalized its
@@ -709,6 +731,7 @@ class InputSection:
                 self._drawing = None
             self._drawing_highlight = None
             self._drawing_console = console_id
+            self._drawing_shown = folder
             layout = self._controller_layout(console_id)
             self.drawing_group.set_visible(layout is not None)
             if layout is None:

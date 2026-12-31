@@ -83,7 +83,8 @@ class TheRulesOfTheConsoleTests(unittest.TestCase):
         self.assertFalse(overlay_bar.keeps_strip("N3DS"))
         self.assertIn("N3DS", REWIND_HEAVY_SYSTEMS)
         self.assertNotIn("N3DS", bezels.BEZEL_CONSOLES)
-        self.assertEqual(shaders.resolve_default_shader_id("N3DS"), shaders.resolve_default_shader_id("NDS"))
+        # Not the DS's dot grid: the 3DS starts with no shader (issue 1549).
+        self.assertEqual(shaders.resolve_default_shader_id("N3DS"), shaders.DISABLED_SHADER_ID)
 
     def test_what_is_off(self):
         self.assertFalse(netplay.console_allowed("N3DS"))
@@ -124,9 +125,9 @@ class TheRulesOfTheConsoleTests(unittest.TestCase):
 
 
 class TheCoreOptionsTests(unittest.TestCase):
-    def test_the_layouts_are_the_dss_four(self):
-        [option] = core_options.options_for_core(AZAHAR, "N3DS")
-        [desmume] = core_options.options_for_core("desmume_libretro.so", "NDS")
+    def test_the_layouts_are_the_dss_six(self):
+        option = core_options.screen_layout_option(AZAHAR, "N3DS")
+        desmume = core_options.screen_layout_option("desmume_libretro.so", "NDS")
         self.assertEqual(option.key, LAYOUT)
         self.assertEqual(option.label_key, desmume.label_key)
         self.assertEqual(
@@ -144,9 +145,31 @@ class TheCoreOptionsTests(unittest.TestCase):
             {LAYOUT: "single_screen", "citra_swap_screen": "Bottom"},
         )
 
+    def test_a_large_screen_is_two_of_the_cores_options(self):
+        self.assertEqual(
+            core_options.expand(AZAHAR, {LAYOUT: "large_top"}, "N3DS"),
+            {LAYOUT: "large_screen", "citra_swap_screen": "Top"},
+        )
+        self.assertEqual(
+            core_options.expand(AZAHAR, {LAYOUT: "large_bottom"}, "N3DS"),
+            {LAYOUT: "large_screen", "citra_swap_screen": "Bottom"},
+        )
+
+    def test_collapse_reads_the_layout_back(self):
+        option = core_options.screen_layout_option(AZAHAR, "N3DS")
+        self.assertEqual(core_options.collapse(option, {LAYOUT: "single_screen", "citra_swap_screen": "Top"}), "top_only")
+        self.assertEqual(
+            core_options.collapse(option, {LAYOUT: "large_screen", "citra_swap_screen": "Bottom"}), "large_bottom")
+        # Azahar swaps the stacked layout too: bottom over top is none of ours.
+        self.assertEqual(core_options.collapse(option, {LAYOUT: "default", "citra_swap_screen": "Top"}), "default")
+        self.assertIsNone(core_options.collapse(option, {LAYOUT: "default", "citra_swap_screen": "Bottom"}))
+
     def test_every_other_choice_is_written_as_it_is(self):
-        chosen = {LAYOUT: "side_by_side", "citra_graphics_api": "OpenGL"}
+        chosen = {"citra_graphics_api": "OpenGL"}
         self.assertEqual(core_options.expand(AZAHAR, chosen, "N3DS"), chosen)
+        # Every layout puts the swap back, side by side included.
+        self.assertEqual(core_options.expand(AZAHAR, {LAYOUT: "side_by_side"}, "N3DS"),
+                         {LAYOUT: "side_by_side", "citra_swap_screen": "Top"})
         chosen = {"desmume_screens_layout": "top only"}
         self.assertEqual(core_options.expand("desmume_libretro.so", chosen, "NDS"), chosen)
 

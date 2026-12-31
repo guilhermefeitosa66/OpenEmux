@@ -315,6 +315,15 @@ class GameSession:
         ``on_failed(message)`` takes over from the toast when the launch does
         not start; ``prepare=False`` skips fetching the console's core.
         """
+        if getattr(self.win, "graphics_bench", None) is not None:
+            # A graphics test is running its own game (issue 1530). A caller
+            # waiting for the answer (Play together) gets it.
+            message = self.win.t("graphics.find.wait")
+            if on_failed is not None:
+                on_failed(message)
+            else:
+                self.win._toast(message, timeout=4)
+            return
         self._settle_ended_game(starting_netplay=bool(kwargs.get("netplay_launch")))
         self._launching = rom
         self._stop_requested = False
@@ -754,7 +763,7 @@ class GameSession:
         GLib.timeout_add(RELAUNCH_POLL_INTERVAL_MS, _launch_when_free)
         return True
 
-    def apply_input_changes(self):
+    def apply_input_changes(self, saving_key="toast.input_apply.saving"):
         """Make a saved remap reach the running game, keeping its progress.
 
         The whole of issue #129: the process only reads bindings at spawn and
@@ -764,6 +773,9 @@ class GameSession:
         the snapshot back. If the core cannot save states the timeout fires
         and nothing is relaunched: losing the game to apply a binding is
         worse than the binding waiting for the next launch.
+
+        The pause menu's Graphics restart (issue 1530) is the same relaunch,
+        toasted with its own ``saving_key``.
         """
         runtime = self.win.runtime_manager
         if not runtime.is_running() or getattr(runtime, "active_netplay", None) is not None:
@@ -776,7 +788,7 @@ class GameSession:
         if marker is None:
             self.win._toast(self.win.t("toast.input_apply.no_state"), timeout=5)
             return False
-        self.win._toast(self.win.t("toast.input_apply.saving"))
+        self.win._toast(self.win.t(saving_key))
         remaining = [SNAPSHOT_MAX_POLLS]
 
         def _relaunch_when_saved():

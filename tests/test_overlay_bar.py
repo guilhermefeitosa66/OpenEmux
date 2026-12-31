@@ -1,4 +1,5 @@
 import ast
+import inspect
 import os
 import re
 import tempfile
@@ -123,22 +124,33 @@ class TranslucentBarTests(unittest.TestCase):
         for name, body in icon.items():
             self.assertNotIn("{bg}", body, name)
 
-    def test_no_strip_is_kept_with_or_without_a_console_shader(self):
-        _, shader_dir = overlay_bar.prepare_shaders(None, "gl", self.runtime, translucent=True)
+    def test_the_strip_is_kept_for_either_bar_style(self):
+        # Issue 1546: the semi-transparent bar is drawn above the game too, so
+        # the pair is the margin pair whatever the bar looks like; the style
+        # is no longer an argument of the shaders at all.
+        self.assertNotIn("translucent",
+                         inspect.signature(overlay_bar.prepare_shaders).parameters)
+        _, shader_dir = overlay_bar.prepare_shaders(None, "gl", self.runtime)
         folder = Path(shader_dir)
         hidden = (folder / f"{overlay_bar.HIDDEN_PRESET}.glslp").read_text()
         shown = (folder / f"{overlay_bar.SHOWN_PRESET}.glslp").read_text()
-        self.assertEqual(shown, hidden)
-        self.assertIn('MARGIN = "0.0"', shown)
+        self.assertNotEqual(shown, hidden)
+        self.assertNotIn('MARGIN = "0.0"', shown)
 
+        # A multi-pass console preset (a CRT one, as in the report) keeps its
+        # passes and gets the margin pass after the last of them.
         preset = Path(self._tmp.name) / "crt" / "a.glslp"
         preset.parent.mkdir(parents=True)
-        preset.write_text('shaders = 1\nshader0 = "a.glsl"\n', encoding="utf-8")
-        _, shader_dir = overlay_bar.prepare_shaders(str(preset), "gl", self.runtime,
-                                                    translucent=True)
+        preset.write_text('shaders = 2\nshader0 = "a.glsl"\nshader1 = "b.glsl"\n',
+                          encoding="utf-8")
+        _, shader_dir = overlay_bar.prepare_shaders(str(preset), "gl", self.runtime)
         shown = (Path(shader_dir) / f"{overlay_bar.SHOWN_PRESET}.glslp").read_text()
-        self.assertIn('shaders = "1"', shown)
-        self.assertNotIn("margin", shown)
+        hidden = (Path(shader_dir) / f"{overlay_bar.HIDDEN_PRESET}.glslp").read_text()
+        self.assertIn('shaders = "3"', shown)
+        self.assertIn("shader2 = ", shown)
+        self.assertIn("margin", shown)
+        self.assertIn('shaders = "2"', hidden)
+        self.assertNotIn("margin", hidden)
 
 
 class ShippedAssetsTests(unittest.TestCase):
@@ -484,6 +496,103 @@ class NintendoDsTouchscreenTests(unittest.TestCase):
         self.assertEqual(text, (Path(folder) / f"{overlay_bar.HIDDEN_PRESET}.glslp").read_text())
 
 
+def _page_keys(path):
+    """{page name: {key suffix: value}} for every page of a bar cfg."""
+    names, keys = {}, {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        match = re.match(r'^overlay(\d+)_([a-z_]+) = "?([^"]*)"?$', line)
+        if match:
+            page, key, value = match.groups()
+            if key == "name":
+                names[page] = value
+            keys.setdefault(page, {})[key] = value
+    return {names[page]: values for page, values in keys.items()}
+
+
+def _bar_bottom(aspect, desc_y, half_h, overlay_aspect=4.0 / 3.0, y_separation=True):
+    """Where RetroArch 1.22.2 draws a descriptor's bottom edge, as a share of
+    the window's height, under ``input_overlay_auto_scale``.
+
+    ``input_overlay_parse_layout``: a window narrower than the overlay scales
+    it to the width (``y_scale``) and, with auto y separation, sets
+    ``y_separation``; ``input_overlay_scale`` then centres the box and moves
+    every descriptor below the middle down by that much.
+    """
+    y_scale, separation = 1.0, 0.0
+    if aspect <= overlay_aspect:
+        y_scale = aspect / overlay_aspect
+        if y_separation:
+            separation = ((1.0 / y_scale) - 1.0) * 0.5
+    mod_y = 0.5 + (0.0 - 0.5) * y_scale
+    shift = separation if desc_y > 0.5 + 0.0001 else -separation if desc_y < 0.5 - 0.0001 else 0.0
+    return mod_y + (desc_y + shift) * y_scale + half_h * y_scale
+
+
+class ViewportReserveTests(unittest.TestCase):
+    """Issue 1557: the pages tell our RetroArch how much to keep clear."""
+
+    CFGS = (overlay_bar.OVERLAY_CFG, overlay_bar.TRANSLUCENT_CFG)
+
+    def test_every_shown_page_reserves_the_strip_and_every_hidden_one_nothing(self):
+        for cfg in self.CFGS:
+            pages = _page_keys(cfg)
+            self.assertEqual(len(pages), 64)
+            for name, keys in pages.items():
+                with self.subTest(cfg=cfg.name, page=name):
+                    expected = overlay_bar.MARGIN if name.startswith("b") else 0.0
+                    self.assertAlmostEqual(float(keys["viewport_reserve_bottom"]), expected, places=6)
+
+    def test_the_key_fits_retroarchs_page_key_buffer(self):
+        # The fork's fix widened task_overlay.c's conf_key to 64 bytes; the
+        # longest page index the bar uses has to fit with its terminator.
+        longest = max(f"overlay{page}_viewport_reserve_bottom" for page in range(64))
+        self.assertLess(len(longest), 64)
+
+    def test_every_page_anchors_the_bar_to_the_bottom_edge(self):
+        for cfg in self.CFGS:
+            for name, keys in _page_keys(cfg).items():
+                with self.subTest(cfg=cfg.name, page=name):
+                    self.assertEqual(keys["auto_y_separation"], "true")
+
+    def test_a_narrow_window_keeps_the_bar_on_the_bottom_edge(self):
+        # The study's 900x820 window, and narrower: the bar used to float up
+        # over the picture. Landscape windows were already right.
+        text = overlay_bar.OVERLAY_CFG.read_text(encoding="utf-8")
+        strip = re.search(r'^overlay0_desc0 = "nul,[^,]+,([^,]+),rect,[^,]+,([^"]+)"', text, re.M)
+        center, half_h = float(strip.group(1)), float(strip.group(2))
+        for aspect in (900 / 820, 1.0, 9 / 16, 4 / 3, 16 / 9, 21 / 9):
+            with self.subTest(aspect=round(aspect, 3)):
+                self.assertAlmostEqual(_bar_bottom(aspect, center, half_h), 1.0, places=4)
+        # What it was without the separation, in the study's window.
+        self.assertLess(_bar_bottom(900 / 820, center, half_h, y_separation=False), 0.95)
+
+    def test_the_bezel_pages_keep_the_reserve(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        staged = overlay_bar.stage_assets(Path(tmp.name) / "runtime")
+        image = Path(tmp.name) / "frame.png"
+        image.write_bytes(b"\x89PNG fake bezel")
+        for translucent in (False, True):
+            with self.subTest(translucent=translucent):
+                source = staged / (overlay_bar.TRANSLUCENT_CFG if translucent else overlay_bar.OVERLAY_CFG).name
+                bezel = overlay_bar.write_bezel_overlay(staged, image, translucent=translucent)
+                for name, keys in _page_keys(bezel).items():
+                    original = _page_keys(source)[name]
+                    self.assertEqual(keys["viewport_reserve_bottom"], original["viewport_reserve_bottom"])
+                    self.assertEqual(keys["auto_y_separation"], "true")
+
+    def test_the_netplay_pages_keep_the_reserve(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        copy = Path(tmp.name) / "openemux-bar.cfg"
+        copy.write_text(overlay_bar.OVERLAY_CFG.read_text(encoding="utf-8"), encoding="utf-8")
+        for client in (False, True):
+            with self.subTest(client=client):
+                session = _page_keys(overlay_bar.write_netplay_overlay(copy, client=client))
+                for name, keys in _page_keys(overlay_bar.OVERLAY_CFG).items():
+                    self.assertEqual(session[name]["viewport_reserve_bottom"], keys["viewport_reserve_bottom"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -553,9 +662,15 @@ class BezelOverlayTests(unittest.TestCase):
         values = self.values(self.write(margin_active=False))
         self.assertGeometry(self.geometry(values, "bpmfst"), (0.5, 0.5, 2.0 / 3.0, 0.5))
 
-    def test_the_translucent_bar_is_extended_and_never_shrinks(self):
+    def test_the_translucent_bar_is_extended_and_shrinks_like_the_opaque_one(self):
+        # Issue 1546: shown, the semi-transparent bar keeps the game above it,
+        # so the bezel hugs the shrunk game there too; hidden, the full one.
         values = self.values(self.write(translucent=True, margin_active=True))
-        self.assertGeometry(self.geometry(values, "bpmfst"), (0.5, 0.5, 2.0 / 3.0, 0.5))
+        s = 1.0 - overlay_bar.MARGIN
+        self.assertGeometry(self.geometry(values, "bpmfst"), (0.5, 0.5 * s, 2.0 / 3.0 * s, 0.5 * s))
+        self.assertGeometry(self.geometry(values, "hpmfst"), (0.5, 0.5, 2.0 / 3.0, 0.5))
+        unshrunk = self.values(self.write(translucent=True, margin_active=False))
+        self.assertGeometry(self.geometry(unshrunk, "bpmfst"), (0.5, 0.5, 2.0 / 3.0, 0.5))
         # Its own pages, with their own "show" button, one place further on.
         translucent = self.values(self.staged / "openemux-bar-translucent.cfg")
         key = next(k for k, v in translucent.items() if v == "btn_show_translucent.png")
@@ -578,3 +693,115 @@ class BezelOverlayTests(unittest.TestCase):
         path = self.write()
         overrides = overlay_bar.runtime_overrides(self.staged, overlay_cfg=path)
         self.assertEqual(Path(overrides["input_overlay"].strip('"')), path)
+
+
+class StaticEyeTests(unittest.TestCase):
+    """The eye that only swaps pages, where the shader swap is no use (issue 1573)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.staged = overlay_bar.stage_assets(Path(self._tmp.name) / "runtime")
+
+    def test_the_swap_is_kept_only_for_the_margin_pass(self):
+        self.assertTrue(overlay_bar.swaps_shader("/pair", True))
+        self.assertFalse(overlay_bar.swaps_shader("/pair", False))
+        self.assertFalse(overlay_bar.swaps_shader(None, True))
+        self.assertFalse(overlay_bar.swaps_shader(None, False))
+
+    def test_every_bar_loses_only_the_shader_swap(self):
+        for cfg in (overlay_bar.OVERLAY_CFG, overlay_bar.TRANSLUCENT_CFG):
+            with self.subTest(cfg=cfg.name):
+                source = self.staged / cfg.name
+                out = overlay_bar.write_without_shader_swap(source)
+                self.assertEqual(out, self.staged / overlay_bar.STATIC_CFG_NAME)
+                text = out.read_text(encoding="utf-8")
+                original = source.read_text(encoding="utf-8")
+                self.assertIn("shader_next", original)
+                self.assertNotIn("shader_next", text)
+                # The eye still swaps pages, and nothing else moved: page
+                # names, targets, images and the reserve are the same.
+                self.assertEqual(text, original.replace("overlay_next|shader_next", "overlay_next"))
+                self.assertEqual(_page_keys(out).keys(), _page_keys(source).keys())
+
+    def test_the_bezel_and_netplay_bars_lose_it_too(self):
+        image = Path(self._tmp.name) / "frame.png"
+        image.write_bytes(b"\x89PNG fake bezel")
+        bezel = overlay_bar.write_bezel_overlay(self.staged, image)
+        netplay = overlay_bar.write_netplay_overlay(bezel, client=True)
+        for source in (bezel, netplay):
+            with self.subTest(source=source.name):
+                text = overlay_bar.write_without_shader_swap(source).read_text(encoding="utf-8")
+                self.assertNotIn("shader_next", text)
+                self.assertIn("bezel.png", text)
+
+    def test_a_shader_swap_alone_becomes_an_inert_button(self):
+        source = Path(self._tmp.name) / "bar.cfg"
+        source.write_text('overlay0_desc0 = "shader_next,0.5,0.5,rect,0.1,0.1"\n'
+                          'overlay0_desc1 = "reset|shader_next,0.5,0.5,rect,0.1,0.1"\n',
+                          encoding="utf-8")
+        lines = overlay_bar.write_without_shader_swap(source).read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines, ['overlay0_desc0 = "nul,0.5,0.5,rect,0.1,0.1"',
+                                 'overlay0_desc1 = "reset,0.5,0.5,rect,0.1,0.1"'])
+
+    def test_an_unreadable_bar_is_left_as_it_was(self):
+        with self.assertLogs("openemux.core.overlay_bar", level="WARNING"):
+            self.assertIsNone(overlay_bar.write_without_shader_swap(Path(self._tmp.name) / "none.cfg"))
+
+
+class ScreenLayoutBarTests(unittest.TestCase):
+    """Issue 1574: the DS and 3DS bar, with the "Screen layout" button."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.staged = overlay_bar.stage_assets(Path(self._tmp.name) / "runtime")
+
+    values = staticmethod(BezelOverlayTests.values)
+
+    def test_the_dual_bar_is_the_plain_one_with_the_layout_button_on_every_shown_page(self):
+        for plain_cfg, dual_cfg in ((overlay_bar.OVERLAY_CFG, overlay_bar.DUAL_CFG),
+                                    (overlay_bar.TRANSLUCENT_CFG, overlay_bar.DUAL_TRANSLUCENT_CFG)):
+            with self.subTest(cfg=dual_cfg.name):
+                plain, dual = self.values(plain_cfg), self.values(dual_cfg)
+                self.assertEqual(dual["overlays"], plain["overlays"])
+                for page in range(int(plain["overlays"])):
+                    actions = [value.split(",")[0] for key, value in dual.items()
+                               if re.fullmatch(rf"overlay{page}_desc\d+", key)]
+                    shown = dual[f"overlay{page}_name"].startswith("b")
+                    self.assertEqual(actions.count("screen_layout_next"), 1 if shown else 0)
+                    self.assertEqual(len(actions), int(plain[f"overlay{page}_descs"]) + (1 if shown else 0))
+        self.assertNotIn("screen_layout_next", overlay_bar.OVERLAY_CFG.read_text(encoding="utf-8"))
+        self.assertTrue((overlay_bar.OVERLAY_DIR / "btn_layout.png").is_file())
+
+    def test_it_is_staged_with_the_rest(self):
+        self.assertEqual(overlay_bar.dual_cfg(self.staged), self.staged / "openemux-bar-dual.cfg")
+        self.assertTrue(overlay_bar.dual_cfg(self.staged).is_file())
+        self.assertEqual(overlay_bar.dual_cfg(self.staged, translucent=True),
+                         self.staged / "openemux-bar-dual-translucent.cfg")
+
+    def test_the_layouts_are_listed_in_the_cores_own_options(self):
+        listed = overlay_bar.screen_layouts_override("desmume_libretro.so", "NDS")["openemux_screen_layouts"]
+        self.assertEqual(listed.strip('"').split("|"), [
+            "desmume_screens_layout=top/bottom",
+            "desmume_screens_layout=left/right",
+            "desmume_screens_layout=top only",
+            "desmume_screens_layout=bottom only",
+            "desmume_screens_layout=hybrid/top;desmume_hybrid_showboth_screens=disabled",
+            "desmume_screens_layout=hybrid/bottom;desmume_hybrid_showboth_screens=disabled",
+        ])
+        azahar = overlay_bar.screen_layouts_override("azahar_libretro.so", "N3DS")["openemux_screen_layouts"]
+        self.assertIn("|citra_layout_option=large_screen;citra_swap_screen=Bottom", azahar)
+        self.assertTrue(azahar.startswith('"citra_layout_option=default;citra_swap_screen=Top|'))
+
+    def test_no_list_for_a_core_without_a_layout(self):
+        self.assertEqual(overlay_bar.screen_layouts_override("mgba_libretro.so", "GBA"), {})
+        self.assertEqual(overlay_bar.screen_layouts_override("melondsds_libretro.so", "NDS"), {})
+
+    def test_a_bezel_goes_under_the_dual_bar_too(self):
+        image = Path(self._tmp.name) / "frame.png"
+        image.write_bytes(b"\x89PNG fake bezel")
+        path = overlay_bar.write_bezel_overlay(self.staged, image, source=overlay_bar.dual_cfg(self.staged))
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("screen_layout_next", text)
+        self.assertIn("bezel.png", text)

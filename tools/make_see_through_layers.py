@@ -121,6 +121,9 @@ BOARDS = {
     # A DVD case holds a disc, not a board, and the cover hides all of it: an
     # empty "board" inside the window leaves only the clear plastic around it.
     "PS2": Board(0.85, 0.85, 0, 0.0, 0.0, (), "centre"),
+    # The Pokémon Mini's tiny board: one chip, its pads along the top edge
+    # inside the console (issue 1513).
+    "POKEMINI": Board(0.78, 0.60, 0, 0.0, 0.0, ("blob",), "top"),
     "S32X": Board(0.76, 0.68, 32, 0.97, 0.71, ("rom", "rom")),
     "SFC": Board(0.75, 0.62, 23, 0.58, 0.75, ("rom", "chip", "small", "cell")),
     "SG1000": Board(0.93, 0.47, 25, 0.97, 0.71, ("rom", "rom")),
@@ -128,6 +131,8 @@ BOARDS = {
     "VB": Board(0.80, 0.65, 30, 0.80, 0.67, ("rom", "small", "cell")),
     "VECTREX": Board(0.70, 0.50, 18, 0.84, 0.67, ("rom",)),
     "WS": Board(0.90, 0.64, 48, 0.90, 0.67, ("rom", "chip", "small")),
+    # The Wii keep case, the PS2's case: the cover hides the disc (issue 1513).
+    "WII": Board(0.85, 0.85, 0, 0.0, 0.0, (), "centre"),
 }
 
 #: A console with a white shell but no entry above (a new one) gets this.

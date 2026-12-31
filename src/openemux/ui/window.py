@@ -16,6 +16,7 @@ from gi.repository import Gtk, Adw, Gdk, GLib, Gio, GObject, Pango
 from openemux.core.appimage_env import host_env
 from openemux.core.bios_manager import find_missing_required_for_core, get_console_bios_dir
 from openemux.core.check_schedule import APP_UPDATE, schedule_for
+from openemux.core import flatpak_migration
 from openemux.core.cores import CoreCatalog
 from openemux.core.extra_cores import (
     CANCELLED as EXTRA_CANCELLED,
@@ -68,7 +69,7 @@ from openemux.core.game_data import GameData, PathStore, library_game_data
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.save_history import SaveHistory
 from openemux.core.starting_points import StartingPointStore
-from openemux.core.paths import display_text, get_project_root, is_running_in_flatpak
+from openemux.core.paths import display_text, get_project_root
 from openemux.core.rom_actions import RomActionError, can_rename, delete_rom, rename_rom
 from openemux.core.runtime_manager import RuntimeManager
 from openemux.core.theme import toggled_theme
@@ -140,7 +141,9 @@ from openemux.ui.scene_background import SceneBackground
 from openemux.ui.smart_playlists import SmartPlaylists
 from openemux.ui.theme_crossfade import ThemeCrossfade
 from openemux.ui.console_icons import console_icon
-from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
+from openemux.ui.icons import (
+    DELETE_ICON, EDIT_ICON, MOON_ICON, SELECT_ALL_ICON, SHARE_ICON, SUN_ICON, SYNC_COVERS_ICON,
+)
 from openemux.ui.captures import SUBTITLE_KEYS as CAPTURE_SUBTITLE_KEYS, CaptureActions, CapturesPage
 from openemux.ui.starting_points import StartingPointActions
 from openemux.ui.statistics_page import StatisticsPage
@@ -176,6 +179,7 @@ from openemux.ui.task_banner import TaskBanner
 from openemux.ui.agent_bridge import AgentBridgeHost
 from openemux.ui.navigation import NavigationController
 from openemux.ui.preferences import PLACES as PREFERENCE_PLACES, OpenEmuxPreferences
+from openemux.ui.quick_controller import QuickControllerDialog
 from openemux.ui import theme_css, theming
 from openemux.ui.welcome import WelcomeAssistant
 
@@ -397,6 +401,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         #: it is showing (issue 957).
         self.pause_menu = None
         self.pause_menu_open = False
+        #: The "Find the best settings" test running now (issue 1530), or None.
+        self.graphics_bench = None
         self.big_picture_shell = None
         # The card transitions follow the desktop's animation setting (issue
         # 915): a class on the window the CSS keys off.
@@ -459,6 +465,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # breakpoint only flags the width and the same sync decides.
         breakpoint.connect("apply", lambda _b: self._set_header_narrow(True))
         breakpoint.connect("unapply", lambda _b: self._set_header_narrow(False))
+        # The selection bar keeps its icons and drops its labels (issue 1568).
+        breakpoint.connect("apply", lambda _b: self._set_selection_bar_narrow(True))
+        breakpoint.connect("unapply", lambda _b: self._set_selection_bar_narrow(False))
         breakpoint.add_setter(self.big_picture_btn, "visible", False)
         breakpoint.add_setter(self.theme_btn, "visible", False)
         self.add_breakpoint(breakpoint)
@@ -539,6 +548,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._start_startup_scan()
         self._warm_core_catalog()
         self._maybe_show_bootstrap_warning()
+        self._maybe_announce_flatpak_migration()
         # A repair that starts chains the deferred sweep from its done handler.
         if not self._start_core_repair():
             self._start_deferred_asset_download()
@@ -823,8 +833,6 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """
         if self._core_job_running:
             return False
-        if is_running_in_flatpak():
-            return False
         sweep_owed = self.config_manager.deferred_assets_pending()
         if (
             not sweep_owed
@@ -906,8 +914,6 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if self._core_job_running:
             if manual:
                 self._core_toast(self.t("toast.cores.verify.busy"))
-            return False
-        if is_running_in_flatpak():
             return False
         if not manual:
             if self.config_manager.get_bootstrap_state().get("status") != "completed":
@@ -1027,8 +1033,6 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """
         if self._core_job_running:
             self._core_toast(self.t("toast.cores.verify.busy"))
-            return False
-        if is_running_in_flatpak():
             return False
         self._core_job_running = True
         self._core_repair_running = True
@@ -1271,6 +1275,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if view_mode is not None:
             view_mode.set_visible(is_games_scope(self.current_console))
 
+    def _on_console_input_clicked(self):
+        console = self._console_scope_id()
+        if console is not None:
+            self.open_quick_controller(console)
+
     def _set_header_narrow(self, narrow):
         """The narrow breakpoint drops the controller button (issue 1044)."""
         self._header_narrow = narrow
@@ -1349,7 +1358,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.big_picture_btn.set_action_name("win.big-picture")
         header.pack_end(self.big_picture_btn)
 
-        # Straight to this console's controller mapping. Only shown on a
+        # This console's quick controller setup (issue 1578). Only shown on a
         # console's own page: on All, Favourites or a collection there is no
         # single console to configure. The least used button, and the
         # farthest from the edge: coming and going with the page, it moves
@@ -1360,7 +1369,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._translatable(lambda: self.console_input_btn.set_tooltip_text(self.t("header.console_input")))
         self.console_input_btn.set_visible(False)
         self.console_input_btn.connect(
-            "clicked", lambda _b: self._open_preferences(page="input")
+            "clicked", lambda _b: self._on_console_input_clicked()
         )
         header.pack_end(self.console_input_btn)
 
@@ -1548,6 +1557,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._style_manager_handler = self._style_manager.connect(
             "notify::dark", lambda *_: self._sync_theme_button()
         )
+        # The Table's column dividers get stronger in high contrast (issue
+        # 1543): GTK 4.14 has no prefers-contrast media query, so the CSS
+        # keys off a class on the window, as with .animated.
+        self._high_contrast_handler = self._style_manager.connect(
+            "notify::high-contrast", self._sync_high_contrast_class
+        )
+        self._sync_high_contrast_class()
         self.connect("close-request", self._on_close_disconnect_style_manager)
         # A custom theme's sizes the widgets read themselves (issue 1012).
         self._theme_grid_metrics = (None, None)
@@ -1597,11 +1613,21 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _on_close_disconnect_style_manager(self, *_args):
         """Let go of the process-lifetime style manager on the way out."""
         theming.remove_listener(self._on_theme_painted)
-        handler = getattr(self, "_style_manager_handler", None)
-        if handler is not None:
-            self._style_manager.disconnect(handler)
-            self._style_manager_handler = None
+        for name in ("_style_manager_handler", "_high_contrast_handler"):
+            handler = getattr(self, name, None)
+            if handler is not None:
+                self._style_manager.disconnect(handler)
+                setattr(self, name, None)
         return False
+
+    def _sync_high_contrast_class(self, *_args):
+        """``.high-contrast`` on the window while the desktop asks for it (issue 1543)."""
+        enabled = bool(self._style_manager.get_high_contrast())
+        if enabled:
+            self.add_css_class("high-contrast")
+        else:
+            self.remove_css_class("high-contrast")
+        return enabled
 
     def _on_theme_toggle_clicked(self, _button):
         ui = self.config_manager.get_ui_settings()
@@ -2057,6 +2083,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         it belongs to what is selected on the page, not to the window.
         """
         self._selected_roms = []
+        self._selection_actions = []
+        self._selection_bar_narrow = False
 
         self.selection_label = Gtk.Label()
         self.selection_label.add_css_class("heading")
@@ -2065,37 +2093,34 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Narrow windows give up the count before the buttons' labels.
         self.selection_label.set_ellipsize(Pango.EllipsizeMode.END)
 
-        select_all_button = Gtk.Button(label=self.t("selection.select_all"))
+        select_all_button = self._selection_button(SELECT_ALL_ICON, "selection.select_all")
         select_all_button.connect("clicked", lambda _b: self._select_all_visible())
 
-        sync_button = Gtk.Button(label=self.t("selection.sync_covers"))
+        sync_button = self._selection_button(SYNC_COVERS_ICON, "selection.sync_covers")
         sync_button.connect("clicked", lambda _b: self._sync_covers_for_selection())
 
         # Many games at once (issue 1029); one game gets its own dialog.
-        self.selection_metadata_button = Gtk.Button(label=self.t("selection.edit_metadata"))
+        self.selection_metadata_button = self._selection_button(
+            EDIT_ICON, "selection.edit_metadata"
+        )
         self.selection_metadata_button.connect(
             "clicked", lambda _b: self.metadata.edit_games(self._selected_roms)
         )
 
-        self.selection_share_button = Gtk.Button()
-        share_content = Adw.ButtonContent(icon_name=SHARE_ICON)
-        self._translatable(lambda: share_content.set_label(self.t("share.selection.label")))
-        self.selection_share_button.set_child(share_content)
-        # "raised": a toolbar draws icon buttons flat, and this one sits among
-        # text buttons that keep their background.
-        self.selection_share_button.add_css_class("raised")
-        self._translatable(
-            lambda: self.selection_share_button.set_tooltip_text(self.t("share.selection.tooltip"))
+        self.selection_share_button = self._selection_button(
+            SHARE_ICON, "share.selection.label", tooltip_key="share.selection.tooltip"
         )
         self.selection_share_button.connect("clicked", lambda _b: self.share_roms(self._selected_roms))
 
-        delete_button = Gtk.Button(label=self.t("selection.delete"))
-        delete_button.add_css_class("destructive-action")
-        delete_button.connect("clicked", lambda _b: self._confirm_delete_roms(self._selected_roms))
+        self.selection_delete_button = self._selection_button(DELETE_ICON, "selection.delete")
+        self.selection_delete_button.add_css_class("destructive-action")
+        self.selection_delete_button.connect(
+            "clicked", lambda _b: self._confirm_delete_roms(self._selected_roms)
+        )
 
         clear_button = Gtk.Button.new_from_icon_name("window-close-symbolic")
         clear_button.add_css_class("flat")
-        clear_button.set_tooltip_text(self.t("selection.clear"))
+        self._translatable(lambda: clear_button.set_tooltip_text(self.t("selection.clear")))
         clear_button.connect("clicked", lambda _b: self._clear_selection())
 
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -2106,8 +2131,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         box.set_margin_end(12)
         for child in (
             self.selection_label, select_all_button, sync_button, self.selection_metadata_button,
-            self.selection_share_button,
-            delete_button, clear_button,
+            self.selection_share_button, self.selection_delete_button, clear_button,
         ):
             box.append(child)
 
@@ -2115,6 +2139,40 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.selection_bar.set_child(box)
         self.selection_bar.set_reveal_child(False)
         return self.selection_bar
+
+    def _selection_button(self, icon_name, label_key, tooltip_key=None):
+        """One action of the selection bar: a symbolic icon beside its label (issue 1568).
+
+        ``raised`` because a toolbar draws an icon-and-label button flat. The
+        content may shrink, ellipsizing its label, so the bar never holds the
+        window wider than it is; below the narrow breakpoint the label goes
+        and the icon stays, named by the tooltip
+        (:meth:`_set_selection_bar_narrow`). ``tooltip_key`` is a tooltip the
+        button keeps at every width.
+        """
+        content = Adw.ButtonContent(icon_name=icon_name, can_shrink=True)
+        button = Gtk.Button(child=content)
+        button.add_css_class("raised")
+        self._selection_actions.append((button, content, label_key, tooltip_key))
+        self._translatable(lambda: self._label_selection_button(button, content, label_key, tooltip_key))
+        return button
+
+    def _label_selection_button(self, button, content, label_key, tooltip_key):
+        label = self.t(label_key)
+        content.set_label("" if self._selection_bar_narrow else label)
+        # A tooltip is only a description: the name a screen reader reads has
+        # to survive the label going away in a narrow window.
+        button.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        if tooltip_key is not None:
+            button.set_tooltip_text(self.t(tooltip_key))
+        else:
+            button.set_tooltip_text(label if self._selection_bar_narrow else None)
+
+    def _set_selection_bar_narrow(self, narrow):
+        """Icons only in the collapsed window, where the labels cannot fit."""
+        self._selection_bar_narrow = narrow
+        for action in self._selection_actions:
+            self._label_selection_button(*action)
 
     def _on_selection_changed(self, roms):
         self._selected_roms = list(roms)
@@ -2736,6 +2794,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """
         # The session's save history copy is taken on the way (issue 1168).
         self.game.stop_for_exit()
+        # A graphics test's game goes too (issue 1530).
+        if self.graphics_bench is not None:
+            self.graphics_bench.cancel()
         return False
 
     def set_input_capture_active(self, active):
@@ -2791,6 +2852,21 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self._preferences_dialog.show_place(place)
         self._preferences_dialog.present(self)
         return self._preferences_dialog
+
+    def open_quick_controller(self, console):
+        """The quick controller setup for ``console`` (issue 1578).
+
+        Reached from the header's controller button and the console's sidebar
+        entry. Big Picture has no such dialog: its own Settings holds the
+        console's controls, so it goes there as before. Returns the dialog,
+        or None in Big Picture.
+        """
+        if self._big_picture:
+            self._open_preferences(page="input", console=console)
+            return None
+        dialog = QuickControllerDialog(self, console)
+        dialog.present(self)
+        return dialog
 
     def _open_welcome(self):
         WelcomeAssistant(self).present(self)
@@ -3315,6 +3391,33 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         failed_step = state.get("failed_step", "-")
         toast = Adw.Toast(title=self.t("toast.bootstrap.failed", step=failed_step))
         toast.set_timeout(6)
+        self.add_toast(toast)
+
+    #: The toast each outcome of the Flatpak's copy from Flathub's RetroArch
+    #: gets (issue 1558). ``nothing`` gets none: there was nothing to say.
+    FLATPAK_MIGRATION_TOASTS = {
+        "copied": "toast.flatpak_migration.copied",
+        "unreadable": "toast.flatpak_migration.unreadable",
+        "no_space": "toast.flatpak_migration.no_space",
+        "failed": "toast.flatpak_migration.failed",
+    }
+
+    def _maybe_announce_flatpak_migration(self):
+        """Say once what the first start of the new Flatpak copied (issue 1558)."""
+        state = self.config_manager.get_flatpak_migration()
+        if not state or state.get("announced"):
+            return
+        self.config_manager.mark_flatpak_migration_announced()
+        status = state.get("status")
+        count = sum(int(n) for n in (state.get("copied") or {}).values())
+        key = self.FLATPAK_MIGRATION_TOASTS.get(status)
+        if key is None or (status == "copied" and not count):
+            return
+        if flatpak_migration.gave_up(state):
+            # No "tries again at the next start": it will not (issue 1558).
+            key = "toast.flatpak_migration.stopped"
+        toast = Adw.Toast(title=self.t(key, count=count))
+        toast.set_timeout(8)
         self.add_toast(toast)
 
     def _startup_view(self):
@@ -4328,6 +4431,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         from openemux.ui.cheats_dialog import CheatsDialog
 
         dialog = CheatsDialog(self, rom)
+        dialog.present(self)
+        return dialog
+
+    def open_graphics_dialog(self, rom=None, console=None, on_changed=None):
+        """A game's Graphics settings, or a console's (issue 1530)."""
+        from openemux.ui.graphics_dialog import GraphicsDialog
+
+        dialog = GraphicsDialog(self, rom=rom, console=console, on_changed=on_changed)
         dialog.present(self)
         return dialog
 

@@ -20,6 +20,7 @@ from gi.repository import Adw, Gdk, GLib, GObject, Gio, Gtk, Pango
 
 from openemux.core import cartridge_render, cover_cache, play_status, rom_patches
 from openemux.core.library_view import (
+    ACHIEVEMENTS_COLUMN,
     TABLE_ART_NONE,
     TABLE_BADGES_WIDTH,
     TABLE_COLUMN_CHARS,
@@ -78,6 +79,7 @@ def texture_for(pixbuf):
 from openemux.ui.icons import TROPHY_ICON
 from openemux.ui.context_menu import (
     build_context_popover,
+    pointing_rect,
     present_context_popover,
     unparent_when_idle,
 )
@@ -323,6 +325,57 @@ class CardContext:
 
 #: What a card that never drew its achievements has shown: not even "none".
 _NOT_SHOWN = object()
+
+
+class AchievementsCell(Gtk.Box):
+    """The Table's achievements cell (issue 1545): the card's language in a row.
+
+    The trophy and the column's text on one line, the card's progress bar
+    (the same widget and ``.achievements-bar`` class) under them. In a narrow
+    column the text ellipsizes from its end, the percent first, and the
+    trophy and the bar stay. The states are the card's: nothing for a game
+    with no set (or not checked yet), no bar at 0, the accent when mastered.
+    """
+
+    def __init__(self, label):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        self.add_css_class("achievements-cell")
+        self.set_valign(Gtk.Align.CENTER)
+        self.label = label
+        line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.icon = Gtk.Image.new_from_icon_name(TROPHY_ICON)
+        self.icon.set_accessible_role(Gtk.AccessibleRole.PRESENTATION)
+        line.append(self.icon)
+        line.append(label)
+        self.append(line)
+        self.bar = Gtk.ProgressBar()
+        self.bar.add_css_class("achievements-bar")
+        self.bar.set_hexpand(True)
+        self.bar.set_can_target(False)
+        self.append(self.bar)
+        self.show(None, None)
+
+    def show(self, progress, t):
+        """Draw ``progress`` (``achievements_cache.Progress`` or None)."""
+        if progress is None:
+            self.icon.set_visible(False)
+            self.bar.set_opacity(0)
+            self.remove_css_class("mastered")
+            self.label.update_property([Gtk.AccessibleProperty.LABEL], [""])
+            return
+        self.icon.set_visible(True)
+        # Transparent, never hidden: its room stays, so a row is as tall at
+        # 0 or with no set as in progress.
+        self.bar.set_opacity(1 if progress.awarded else 0)
+        self.bar.set_fraction(min(1.0, progress.awarded / progress.total))
+        if progress.awarded >= progress.total:
+            self.add_css_class("mastered")
+        else:
+            self.remove_css_class("mastered")
+        self.label.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            [t("achievements.card.a11y", unlocked=progress.awarded, total=progress.total)],
+        )
 
 
 class RomItem(Gtk.Box):
@@ -709,6 +762,10 @@ class RomItem(Gtk.Box):
             group = ctx.column_groups.get(TITLE_GROUP)
             if group is not None:
                 group.add_widget(self.title_cell)
+            if ctx.table_columns:
+                # A hairline on the edge of every column a column follows
+                # (issue 1543), where the header's resize handle is.
+                self.title_cell.add_css_class("table-divider")
             self.append(self.title_cell)
         else:
             self.append(text_box)
@@ -716,17 +773,24 @@ class RomItem(Gtk.Box):
         # One fixed-width cell per Table column (issue 1023), the same width
         # the page's header gives it, so they line up without measuring.
         self.column_labels = []
+        #: The achievements column's trophy and bar (issue 1545), when shown.
+        self.achievements_cell = None
         # Each sits in a cell as wide as its column (issue 1039): the
         # default width in characters, or the one the user dragged it to.
-        for field in ctx.table_columns:
+        last = len(ctx.table_columns) - 1
+        for index, field in enumerate(ctx.table_columns):
             label = Gtk.Label()
             label.set_xalign(0.0)
             label.set_valign(Gtk.Align.CENTER)
             label.set_ellipsize(Pango.EllipsizeMode.END)
             label.add_css_class("dim-label")
             label.add_css_class("rom-column")
+            content = label
+            if field == ACHIEVEMENTS_COLUMN:
+                self.achievements_cell = AchievementsCell(label)
+                content = self.achievements_cell
             cell = TableCell(
-                label,
+                content,
                 field,
                 TABLE_COLUMN_CHARS[field],
                 TABLE_COLUMN_CHARS[field],
@@ -735,6 +799,8 @@ class RomItem(Gtk.Box):
             group = ctx.column_groups.get(field)
             if group is not None:
                 group.add_widget(cell)
+            if index < last and self.title_cell is not None:
+                cell.add_css_class("table-divider")
             self.append(cell)
             self.column_labels.append((field, label))
 
@@ -1168,6 +1234,10 @@ class RomItem(Gtk.Box):
         # shadow hug the cover, not the empty area around it. Never in a row
         # (it has no backdrop): there the thumbnail box is a column shared with
         # every other row, and resizing it per cover would stagger the titles.
+        # Never past the box: art decoded for a larger card (one the grid has
+        # since shrunk, issue 1527) would grow the card and its whole row.
+        if art_size[0] > card_size[0] or art_size[1] > card_size[1]:
+            art_size = fit_in_slot(art_size, card_size)
         self.cover_image.set_content_fit(Gtk.ContentFit.CONTAIN)
         self._size_cover_image(*art_size)
 
@@ -1585,6 +1655,8 @@ class RomItem(Gtk.Box):
                 continue
             label.set_label(value)
             label.set_tooltip_text(value or None)
+        if self.achievements_cell is not None:
+            self.achievements_cell.show(self._achievements_progress(), self.t)
 
     def _status_now(self):
         lookup = self.ctx.metadata_value
@@ -1742,7 +1814,7 @@ class RomItem(Gtk.Box):
         popover = build_context_popover(card_menu_entries(self))
         popover.set_parent(self)
         if x is not None and y is not None:
-            popover.set_pointing_to(Gdk.Rectangle(x=int(x), y=int(y), width=1, height=1))
+            popover.set_pointing_to(pointing_rect(x, y))
         popover.connect("closed", self._on_context_popover_closed)
         self._context_popover = popover
         # Through the shared owner, so the keyboard and gamepad paths cannot
@@ -1867,3 +1939,33 @@ class RomItem(Gtk.Box):
         self._refresh_cover_after_change()
 
 
+class _PinnedWidthLayout(Gtk.BoxLayout):
+    """A box layout whose natural width is its minimum (issue 1534)."""
+
+    def do_measure(self, widget, orientation, for_size):
+        minimum, natural, min_baseline, nat_baseline = Gtk.BoxLayout.do_measure(
+            self, widget, orientation, for_size
+        )
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            natural = minimum
+        return minimum, natural, min_baseline, nat_baseline
+
+
+class FitRomItem(RomItem):
+    """Big Picture's card: as wide as its pinned size, never wider (issue 1534).
+
+    A card is centred in its cell at its natural width, and a picture's
+    natural width is its texture's: a full-resolution cover, or a long
+    title, made a card wider than its cover, so the cover's backdrop and the
+    focus reached into the next game's gap (seen on GBA). The cell's spare
+    width belongs to the gap, so the card's layout reports its minimum --
+    the pinned size -- as its natural width too.
+    """
+
+    def __init__(self, ctx):
+        super().__init__(ctx)
+        old = self.get_layout_manager()
+        layout = _PinnedWidthLayout()
+        layout.set_orientation(old.get_orientation())
+        layout.set_spacing(old.get_spacing())
+        self.set_layout_manager(layout)

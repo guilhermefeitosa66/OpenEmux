@@ -276,6 +276,32 @@ class TableTests(_MetadataCase):
         self.assertTrue(page.columns.get_first_child().get_hexpand())
         self.assertFalse(page.columns.get_first_child().handle.get_visible())
 
+    def test_a_divider_follows_every_column_but_the_last(self):
+        # Issue 1543: a hairline on the edge of the title and of each column a
+        # column follows, in the rows; the header's last handle has none.
+        def dividers(card):
+            cells = [card.title_cell] + [label.get_parent() for _f, label in card.column_labels]
+            return [cell.has_css_class("table-divider") for cell in cells]
+
+        def last_handles(page):
+            out, cell = [], page.columns.get_first_child()
+            while cell is not None:
+                out.append(cell.handle.has_css_class("table-last-handle"))
+                cell = cell.get_next_sibling()
+            return out
+
+        page = self.win.pages._pages["SFC"]
+        grid = self.table(columns=("developer", "region", "version"))
+        self.assertEqual(dividers(next(iter(grid._bound.values()))), [True, True, True, False])
+        self.assertEqual(last_handles(page), [False, False, False, True])
+        grid = self.table(columns=("region",))
+        self.assertEqual(dividers(next(iter(grid._bound.values()))), [True, False])
+        self.assertEqual(last_handles(page), [False, True])
+        # Title alone: no line, and its hidden handle is not marked either.
+        grid = self.table(columns=())
+        self.assertEqual(dividers(next(iter(grid._bound.values()))), [False])
+        self.assertEqual(last_handles(page), [False])
+
     def test_header_cells_start_where_the_row_cells_do(self):
         def starts(widgets):
             out = []

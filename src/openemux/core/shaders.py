@@ -19,7 +19,12 @@ INDEX_CACHE_VERSION = 1
 DEFAULT_SHADERS_CONFIG_FILE = store_path("shaders")
 DISABLED_SHADER_ID = "disabled"
 
-HANDHELD_SHADER_CONSOLES = {"GBA", "GBC", "GB", "NDS", "N3DS"}
+HANDHELD_SHADER_CONSOLES = {"GBA", "GBC", "GB", "POKEMINI", "NDS"}
+# Consoles of the flat-panel and LCD era: they were played on an LCD TV or a
+# handheld screen, so a CRT mask or a dot grid by default does not match how
+# they looked. They start with the raw picture; any shader is still one pick
+# away (issue 1549).
+NO_SHADER_CONSOLES = {"GC", "WII", "N3DS", "DC", "PSP", "PS2"}
 SHORT_SHADER_IDS = [
     DISABLED_SHADER_ID,
     "dot",
@@ -76,6 +81,8 @@ def normalize_shader_id(shader_id):
 
 def resolve_default_shader_id(console_id):
     canonical = resolve_system_id(console_id)
+    if canonical in NO_SHADER_CONSOLES:
+        return DISABLED_SHADER_ID
     if canonical in HANDHELD_SHADER_CONSOLES:
         return "dot"
     if canonical in SYSTEM_IDS:

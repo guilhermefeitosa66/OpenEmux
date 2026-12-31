@@ -166,6 +166,20 @@ def library_game_data(
                 _no_console(config.forget_rom_core),
                 config.cores.rom_override_paths,
             ),
+            # A game's own Graphics values (issue 1530).
+            PathStore(
+                "core_options",
+                _no_console(config.core_options.repath_rom),
+                _no_console(config.core_options.forget_rom),
+                config.core_options.rom_override_paths,
+            ),
+            # What the user changed inside RetroArch (issue 1567).
+            PathStore(
+                "retroarch_user",
+                _no_console(config.retroarch_user.repath_rom),
+                _no_console(config.retroarch_user.forget_rom),
+                config.retroarch_user.rom_override_paths,
+            ),
             PathStore(
                 "cartridge_colors",
                 _no_console(config.repath_rom_cartridge_color),

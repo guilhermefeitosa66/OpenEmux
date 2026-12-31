@@ -1,4 +1,5 @@
 import subprocess
+import contextlib
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -832,9 +833,16 @@ class RetroArchLauncherTests(unittest.TestCase):
                 launcher._bezel_overlay("MD", base, None)
                 self.assertFalse(write.call_args.kwargs["margin_active"])
                 cfg.get_ui_settings = lambda: {"translucent_game_bar": True}
+                # Issue 1546: the semi-transparent bar keeps the game above
+                # it too, so its bezel shrinks with the game as well...
                 launcher._bezel_overlay("MD", base, base / "pair")
-                self.assertFalse(write.call_args.kwargs["margin_active"])
+                self.assertTrue(write.call_args.kwargs["margin_active"])
                 self.assertTrue(write.call_args.kwargs["translucent"])
+                # ...except where no margin pass runs: DS and 3DS (issue 1306).
+                with patch.object(retroarch_launcher.bezels, "resolve_image", return_value=base / "b.png"):
+                    for console in ("NDS", "N3DS"):
+                        launcher._bezel_overlay(console, base, base / "pair")
+                        self.assertFalse(write.call_args.kwargs["margin_active"])
 
     def test_override_seeds_the_state_slot_when_asked(self):
         with TemporaryDirectory() as tmp_dir:
@@ -1397,72 +1405,25 @@ class StoppingAGameTests(unittest.TestCase):
             base, _DummyConfig(base, base / "retroarch", base / f"mgba_libretro{CORE_SUFFIX}")
         )
 
-    def test_the_flatpak_prefix_ties_the_sandbox_to_the_process_we_hold(self):
-        # Without --die-with-parent our SIGTERM stops at the host's
-        # `flatpak run`: bwrap lives on in its own systemd scope and the game
-        # keeps playing inside a sandbox nothing can signal.
-        with TemporaryDirectory() as tmp_dir:
-            launcher = self._launcher(tmp_dir)
-            with patch(
-                "openemux.core.retroarch_launcher.is_running_in_flatpak",
-                return_value=True,
-            ), patch(
-                "openemux.core.retroarch_launcher.shutil.which",
-                return_value="/usr/bin/flatpak-spawn",
-            ), patch(
-                "openemux.core.retroarch_launcher.x11_display_available",
-                return_value=False,
-            ):
-                prefix, error = launcher._launch_prefix()
-        self.assertIsNone(error)
-        self.assertEqual(
-            prefix,
-            [
-                "flatpak-spawn",
-                "--host",
-                "flatpak",
-                "run",
-                "--die-with-parent",
-                "org.libretro.RetroArch",
-            ],
-        )
-
-    def _flatpak_prefix(self, x11):
+    def test_the_flatpaks_bundled_retroarch_runs_directly(self):
+        # The Flatpak links its own build at the vendored path under /app
+        # (issue 1558): the prefix is that binary, never flatpak-spawn.
         with TemporaryDirectory() as tmp_dir:
             base = Path(tmp_dir)
-            cfg = _DummyConfig(base, base / "retroarch", base / f"mgba_libretro{CORE_SUFFIX}")
-            launcher = RetroArchLauncher(base, cfg)
-            with patch(
-                "openemux.core.retroarch_launcher.is_running_in_flatpak",
-                return_value=True,
-            ), patch(
-                "openemux.core.retroarch_launcher.shutil.which",
-                return_value="/usr/bin/flatpak-spawn",
-            ), patch(
-                "openemux.core.retroarch_launcher.x11_display_available",
-                return_value=x11,
-            ):
-                return launcher._launch_prefix()
-
-    def test_the_flatpak_prefix_denies_the_wayland_socket_where_x_exists(self):
-        # What we do to WAYLAND_DISPLAY in *our* environment never reaches the
-        # sandbox -- `flatpak run` gets the host's. Denying the socket does,
-        # and it is what makes --socket=fallback-x11 hand out X11, so the
-        # game runs as the X client the bar expects (issues #267, #469).
-        prefix, error = self._flatpak_prefix(x11=True)
-        self.assertIsNone(error)
-        self.assertIn("--nosocket=wayland", prefix)
-        # Never after the app id, or flatpak hands it to RetroArch as an
-        # argument instead of reading it as a sandbox option.
-        self.assertLess(
-            prefix.index("--nosocket=wayland"), prefix.index("org.libretro.RetroArch")
-        )
-
-    def test_without_an_x_display_the_flatpak_keeps_its_wayland_socket(self):
-        # Denying it there would leave RetroArch with no display at all.
-        prefix, error = self._flatpak_prefix(x11=False)
-        self.assertIsNone(error)
-        self.assertNotIn("--nosocket=wayland", prefix)
+            real = base / "bin" / "retroarch"
+            real.parent.mkdir(parents=True)
+            real.write_text("#!/bin/sh\n", encoding="utf-8")
+            vendored = base / VENDORED_RETROARCH
+            vendored.parent.mkdir(parents=True)
+            vendored.symlink_to(real)
+            launcher = RetroArchLauncher(
+                base, _DummyConfig(base, VENDORED_RETROARCH, base / f"mgba_libretro{CORE_SUFFIX}")
+            )
+            prefix, error = launcher._launch_prefix()
+            self.assertIsNone(error)
+            self.assertEqual(prefix, [str(vendored)])
+            # ...and it counts as the vendored RetroArch: our fonts and icons.
+            self.assertTrue(launcher._launches_vendored_retroarch(prefix))
 
     def test_terminate_signals_the_process(self):
         with TemporaryDirectory() as tmp_dir:
@@ -1478,45 +1439,23 @@ class StoppingAGameTests(unittest.TestCase):
             proc.terminate.side_effect = OSError("no such process")
             self.assertFalse(launcher.terminate_process(proc))
 
-    def test_kill_outside_a_flatpak_is_just_the_signal(self):
+    def test_kill_is_just_the_signal(self):
+        # RetroArch is our own child everywhere, the Flatpak included.
         with TemporaryDirectory() as tmp_dir:
             launcher = self._launcher(tmp_dir)
             proc = Mock()
-            with patch(
-                "openemux.core.retroarch_launcher.is_running_in_flatpak",
-                return_value=False,
-            ), patch("openemux.core.retroarch_launcher.subprocess.run") as run_mock:
+            with patch("openemux.core.retroarch_launcher.subprocess.run") as run_mock:
                 self.assertTrue(launcher.kill_process(proc))
             proc.kill.assert_called_once_with()
             run_mock.assert_not_called()
 
-    def test_kill_inside_a_flatpak_stops_the_instance_on_the_host(self):
-        # SIGKILL is the one signal flatpak-spawn cannot forward, so killing
-        # the relay alone would orphan RetroArch for good.
+    def test_kill_survives_a_process_that_is_already_gone(self):
         with TemporaryDirectory() as tmp_dir:
             launcher = self._launcher(tmp_dir)
             proc = Mock()
-            with patch(
-                "openemux.core.retroarch_launcher.is_running_in_flatpak",
-                return_value=True,
-            ), patch(
-                "openemux.core.retroarch_launcher.shutil.which",
-                return_value="/usr/bin/flatpak-spawn",
-            ), patch(
-                "openemux.core.retroarch_launcher.subprocess.run"
-            ) as run_mock:
-                self.assertTrue(launcher.kill_process(proc))
-            self.assertEqual(
-                run_mock.call_args[0][0],
-                [
-                    "flatpak-spawn",
-                    "--host",
-                    "flatpak",
-                    "kill",
-                    "org.libretro.RetroArch",
-                ],
-            )
-            proc.kill.assert_called_once_with()
+            proc.kill.side_effect = OSError("no such process")
+            with self.assertLogs("openemux.core.retroarch_launcher", level="WARNING"):
+                self.assertFalse(launcher.kill_process(proc))
 
 
 class CoreOptionsOverrideTests(unittest.TestCase):
@@ -1608,6 +1547,192 @@ class CoreOptionsOverrideTests(unittest.TestCase):
         self.assertIn('reicast_threaded_rendering = "disabled"', written)
 
 
+class ViewportReserveLaunchTests(unittest.TestCase):
+    """Issue 1557: our RetroArch keeps the bar's strip clear by itself."""
+
+    def setUp(self):
+        self._dir = TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.base = Path(self._dir.name)
+
+    def _launch(self, console, rom, core_name, reserve):
+        binary = self.base / "retroarch"
+        core = self.base / f"{core_name}{CORE_SUFFIX}"
+        binary.write_text("", encoding="utf-8")
+        core.write_text("", encoding="utf-8")
+        cfg = _DummyConfig(self.base, binary, core)
+        launcher = RetroArchLauncher(self.base, cfg)
+        with patch.object(RetroArchLauncher, "_reserves_viewport", return_value=reserve) as probe, \
+                patch.object(overlay_bar, "prepare_shaders", wraps=overlay_bar.prepare_shaders) as shaders, \
+                patch.object(RetroArchLauncher, "_bezel_overlay", return_value=None) as bezel, \
+                patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen:
+            popen.return_value = Mock()
+            proc, error = launcher.launch_process(rom, console)
+            _close_log(proc)
+        self.assertIsNone(error)
+        probe.assert_called_once()
+        # The probe asks about the binary the launch runs.
+        self.assertEqual(probe.call_args.args[0][0], str(binary))
+        return shaders.call_args.kwargs["keep_strip"], bezel.call_args.kwargs["reserve"]
+
+    def test_our_build_drops_the_margin_pass_on_every_console(self):
+        for console, rom, core in (("GBA", "/tmp/game.gba", "mgba_libretro"),
+                                   ("NDS", "/tmp/game.nds", "desmume_libretro")):
+            with self.subTest(console=console):
+                keep_strip, reserve = self._launch(console, rom, core, reserve=True)
+                self.assertFalse(keep_strip)
+                self.assertTrue(reserve)
+
+    def test_a_stock_build_keeps_the_margin_pass_but_not_on_the_ds(self):
+        keep_strip, reserve = self._launch("GBA", "/tmp/game.gba", "mgba_libretro", reserve=False)
+        self.assertTrue(keep_strip)
+        self.assertFalse(reserve)
+        keep_strip, _reserve = self._launch("NDS", "/tmp/game.nds", "desmume_libretro", reserve=False)
+        self.assertFalse(keep_strip)
+
+    def _loaded_bar(self, console, rom, core_name, reserve, shaders=None):
+        """The text of the bar file the launch hands RetroArch (issue 1573)."""
+        binary = self.base / "retroarch"
+        core = self.base / f"{core_name}{CORE_SUFFIX}"
+        binary.write_text("", encoding="utf-8")
+        core.write_text("", encoding="utf-8")
+        launcher = RetroArchLauncher(self.base, _DummyConfig(self.base, binary, core))
+        extra = (patch.object(overlay_bar, "prepare_shaders", return_value=shaders)
+                 if shaders is not None else contextlib.nullcontext())
+        with patch.object(RetroArchLauncher, "_reserves_viewport", return_value=reserve), extra, \
+                patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen:
+            popen.return_value = Mock()
+            proc, error = launcher.launch_process(rom, console)
+            _close_log(proc)
+        self.assertIsNone(error)
+        cmd = popen.call_args.args[0]
+        override = Path(cmd[cmd.index("--appendconfig") + 1]).read_text(encoding="utf-8")
+        line = next(line for line in override.splitlines() if line.startswith("input_overlay ="))
+        bar = Path(line.split("=", 1)[1].strip().strip('"'))
+        return bar.name, bar.read_text(encoding="utf-8")
+
+    def test_the_eye_only_swaps_pages_where_the_shader_swap_does_nothing(self):
+        for console, rom, core, reserve, shaders in (
+                ("GBA", "/tmp/game.gba", "mgba_libretro", True, None),
+                ("NDS", "/tmp/game.nds", "desmume_libretro", True, None),
+                # A stock build on the DS: the pair is the same preset twice.
+                ("NDS", "/tmp/game.nds", "desmume_libretro", False, None),
+                # No pair at all: it would step through RetroArch's own folder.
+                ("GBA", "/tmp/game.gba", "mgba_libretro", False, (None, None))):
+            with self.subTest(console=console, reserve=reserve, shaders=shaders):
+                name, text = self._loaded_bar(console, rom, core, reserve, shaders)
+                self.assertEqual(name, overlay_bar.STATIC_CFG_NAME)
+                self.assertNotIn("shader_next", text)
+                self.assertIn("overlay_next", text)
+
+    def test_the_margin_pass_keeps_its_shader_swap(self):
+        name, text = self._loaded_bar("GBA", "/tmp/game.gba", "mgba_libretro", False)
+        self.assertEqual(name, overlay_bar.OVERLAY_CFG.name)
+        self.assertIn("overlay_next|shader_next", text)
+
+    def test_the_package_folder_keeps_the_bar_as_it_is(self):
+        launcher = RetroArchLauncher(self.base, _DummyConfig(self.base, self.base / "ra", self.base / "core"))
+        with patch.object(overlay_bar, "write_without_shader_swap") as write, \
+                self.assertLogs("openemux.core.retroarch_launcher", level="INFO") as logs:
+            self.assertIsNone(launcher._static_overlay(overlay_bar.OVERLAY_DIR, None))
+        write.assert_not_called()
+        self.assertTrue(any("keeps its shader swap" in line for line in logs.output), logs.output)
+        # A bar already written for this launch is the one copied.
+        with patch.object(overlay_bar, "write_without_shader_swap", return_value="x") as write:
+            self.assertEqual(launcher._static_overlay(self.base, self.base / "bezel.cfg"), "x")
+        write.assert_called_once_with(self.base / "bezel.cfg")
+
+    def test_the_build_is_told_by_its_version_and_logged(self):
+        launcher = RetroArchLauncher(self.base, _DummyConfig(self.base, self.base / "ra", self.base / "core"))
+        for version, expected, words in (("1.22.2-openemux.1", True, "viewport reserve"),
+                                         ("1.22.2", False, "margin pass"),
+                                         (None, False, "version=unknown")):
+            with self.subTest(version=version), \
+                    patch.object(retroarch_launcher.retroarch_build, "version_of",
+                                 return_value=version) as version_of, \
+                    self.assertLogs("openemux.core.retroarch_launcher", level="INFO") as logs:
+                self.assertIs(launcher._reserves_viewport(["/opt/ra/retroarch"]), expected)
+                self.assertEqual(version_of.call_args.args[0], ["/opt/ra/retroarch"])
+                self.assertIn("env", version_of.call_args.kwargs)
+                self.assertTrue(any(words in line for line in logs.output), logs.output)
+
+    def test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only(self):
+        # Issue 1574: only our build has the hotkey the button sends.
+        cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / f"core{CORE_SUFFIX}")
+        launcher = RetroArchLauncher(self.base, cfg)
+        ours = "1.22.2-openemux.3"
+        self.assertIsNone(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base))
+        self.assertIsNone(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base, version="1.22.2"))
+        # Our build before the hotkey: the button would do nothing.
+        self.assertIsNone(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base,
+                                                   version="1.22.2-openemux.2"))
+        self.assertIsNone(launcher._layout_overlay("GBA", "mgba_libretro.so", self.base, version=ours))
+        self.assertEqual(launcher._layout_overlay("NDS", "desmume_libretro.so", self.base, version=ours),
+                         self.base / "openemux-bar-dual.cfg")
+        cfg.get_ui_settings = lambda: {"translucent_game_bar": True}
+        self.assertEqual(launcher._layout_overlay("N3DS", "azahar_libretro.so", self.base, version=ours),
+                         self.base / "openemux-bar-dual-translucent.cfg")
+
+    def test_a_ds_launch_lists_its_screen_layouts(self):
+        cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / f"desmume_libretro{CORE_SUFFIX}")
+        launcher = RetroArchLauncher(self.base, cfg)
+        text = Path(launcher._write_runtime_override("NDS", core_filename="desmume_libretro.so")).read_text(
+            encoding="utf-8")
+        self.assertIn('openemux_screen_layouts = "desmume_screens_layout=top/bottom|', text)
+        text = Path(launcher._write_runtime_override("GBA", core_filename="mgba_libretro.so")).read_text(
+            encoding="utf-8")
+        self.assertNotIn("openemux_screen_layouts", text)
+
+    def test_the_launch_loads_the_layout_bar_with_the_bezel_over_it(self):
+        binary = self.base / "retroarch"
+        core = self.base / f"desmume_libretro{CORE_SUFFIX}"
+        binary.write_text("", encoding="utf-8")
+        core.write_text("", encoding="utf-8")
+        launcher = RetroArchLauncher(self.base, _DummyConfig(self.base, binary, core))
+        for bezel_cfg, expected in ((None, "layout.cfg"), ("bezel.cfg", "bezel.cfg")):
+            with self.subTest(bezel=bezel_cfg), \
+                    patch.object(RetroArchLauncher, "_reserves_viewport", return_value=True), \
+                    patch.object(retroarch_launcher.retroarch_build, "version_of",
+                                 return_value="1.22.2-openemux.3"), \
+                    patch.object(RetroArchLauncher, "_layout_overlay", return_value="layout.cfg") as layout, \
+                    patch.object(RetroArchLauncher, "_bezel_overlay", return_value=bezel_cfg) as bezel, \
+                    patch.object(RetroArchLauncher, "_write_runtime_override",
+                                 wraps=launcher._write_runtime_override) as override, \
+                    patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen:
+                popen.return_value = Mock()
+                proc, error = launcher.launch_process("/tmp/game.nds", "NDS")
+                _close_log(proc)
+                self.assertIsNone(error)
+                self.assertEqual(layout.call_args.args[:2], ("NDS", core.name))
+                self.assertEqual(layout.call_args.kwargs["version"], "1.22.2-openemux.3")
+                self.assertEqual(bezel.call_args.kwargs["source"], "layout.cfg")
+                self.assertEqual(override.call_args.kwargs["overlay_cfg"], expected)
+
+    def test_the_bezel_shrinks_on_every_console_and_bar_with_our_build(self):
+        cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / f"core{CORE_SUFFIX}")
+        cfg.get_bezel_settings = lambda: {
+            "console_overrides": {"NDS": "simple", "MD": "simple"}, "custom_names": {},
+            "custom_dir": self.base / "bezels"}
+        launcher = RetroArchLauncher(self.base, cfg)
+        with patch.object(retroarch_launcher.bezels, "resolve_image", return_value=self.base / "b.png"), \
+                patch.object(overlay_bar, "write_bezel_overlay", return_value="x") as write:
+            # The DS, and no shader pipeline at all: the reserve needs none.
+            launcher._bezel_overlay("NDS", self.base, None, reserve=True)
+            self.assertTrue(write.call_args.kwargs["margin_active"])
+            cfg.get_ui_settings = lambda: {"translucent_game_bar": True}
+            launcher._bezel_overlay("MD", self.base, self.base / "pair", reserve=True)
+            self.assertTrue(write.call_args.kwargs["margin_active"])
+            self.assertTrue(write.call_args.kwargs["translucent"])
+            # A stock build: the margin pass keeps the strip, translucent bar
+            # included (issue 1546), but not on the DS, nor without shaders.
+            launcher._bezel_overlay("MD", self.base, self.base / "pair")
+            self.assertTrue(write.call_args.kwargs["margin_active"])
+            launcher._bezel_overlay("NDS", self.base, self.base / "pair")
+            self.assertFalse(write.call_args.kwargs["margin_active"])
+            launcher._bezel_overlay("MD", self.base, None)
+            self.assertFalse(write.call_args.kwargs["margin_active"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1680,25 +1805,6 @@ class FindingRetroArchTests(_ResolutionCase):
             self.assertEqual(
                 self.launcher._resolve_retroarch_binary(), str(appimage)
             )
-
-    def test_an_appimage_is_never_assumed_inside_a_flatpak(self):
-        # There the binary is the host's, reached through flatpak-spawn.
-        with patch(
-            "openemux.core.retroarch_launcher.is_running_in_flatpak",
-            return_value=True,
-        ):
-            self.assertFalse(self.launcher.launches_an_appimage())
-
-    def test_a_flatpak_with_no_spawn_helper_cannot_reach_the_host(self):
-        with patch(
-            "openemux.core.retroarch_launcher.is_running_in_flatpak",
-            return_value=True,
-        ), patch(
-            "openemux.core.retroarch_launcher.shutil.which", return_value=None
-        ):
-            prefix, error = self.launcher._launch_prefix()
-        self.assertIsNone(prefix)
-        self.assertIn("flatpak-spawn", error)
 
 
 class FindingACoreTests(_ResolutionCase):
@@ -1803,31 +1909,6 @@ class TheHostFlatpakFallbackTests(_ResolutionCase):
             side_effect=OSError("no flatpak"),
         ):
             self.assertIsNone(self._prefix())
-
-
-class StoppingTheHostFlatpakTests(unittest.TestCase):
-    def test_without_the_spawn_helper_there_is_nothing_to_stop_it_with(self):
-        with patch(
-            "openemux.core.retroarch_launcher.shutil.which", return_value=None
-        ):
-            self.assertFalse(RetroArchLauncher._host_kill_retroarch())
-
-    def test_the_host_is_asked_to_kill_the_flatpak(self):
-        with patch(
-            "openemux.core.retroarch_launcher.shutil.which", return_value="/bin/x"
-        ), patch("openemux.core.retroarch_launcher.subprocess.run") as run:
-            self.assertTrue(RetroArchLauncher._host_kill_retroarch())
-        self.assertIn("kill", run.call_args[0][0])
-
-    def test_a_host_that_will_not_answer_is_reported_not_raised(self):
-        with patch(
-            "openemux.core.retroarch_launcher.shutil.which", return_value="/bin/x"
-        ), patch(
-            "openemux.core.retroarch_launcher.subprocess.run",
-            side_effect=OSError("no host"),
-        ):
-            with self.assertLogs("openemux.core.retroarch_launcher", level="WARNING"):
-                self.assertFalse(RetroArchLauncher._host_kill_retroarch())
 
 
 class TheInheritedCoreOptionsTests(_ResolutionCase):
@@ -2172,6 +2253,75 @@ class TheRuntimeOverrideCornersTests(_ResolutionCase):
         self.assertIn("input_libretro_device_p2", text)
 
 
+    def _controller_type(self, value, port2=False):
+        devices = {"gamepad_p1": {"type": "gamepad", "bindings": {}}}
+        if port2:
+            devices["gamepad_p2"] = {"type": "gamepad", "bindings": {}, "enabled": True}
+        self.config.input_profile = {
+            "active_device": "gamepad_p1",
+            "controller_type": value,
+            "devices": devices,
+        }
+
+    def _override(self, console, core):
+        path = self.launcher._write_runtime_override(console, core_filename=core)
+        return Path(path).read_text(encoding="utf-8")
+
+    def test_a_playstation_dualshock_goes_where_retroarch_reads_it(self):
+        # RetroArch reads a port's device from a remap file only: from the
+        # appended config alone the game started on the digital pad (issue 1526).
+        self._controller_type(517, port2=True)
+        text = self._override("PS", "mednafen_psx_libretro.so")
+        folder = self.config.get_runtime_dir() / "remaps"
+        self.assertIn(f'input_remapping_directory = "{folder}"', text)
+        self.assertIn('auto_remaps_enable = "true"', text)
+        self.assertIn('input_remap_sort_by_controller_enable = "false"', text)
+        self.assertEqual(
+            (folder / "Beetle PSX" / "Beetle PSX.rmp").read_text(encoding="utf-8"),
+            'input_libretro_device_p1 = "517"\ninput_libretro_device_p2 = "517"\n',
+        )
+
+    def test_the_mega_drive_and_snes_types_go_there_too(self):
+        folder = self.config.get_runtime_dir() / "remaps"
+        self._controller_type(513)
+        self._override("MD", "genesis_plus_gx_libretro.so")
+        self.assertEqual(
+            (folder / "Genesis Plus GX" / "Genesis Plus GX.rmp").read_text(encoding="utf-8"),
+            'input_libretro_device_p1 = "513"\n',
+        )
+        self._controller_type(257)
+        self._override("SFC", "snes9x_libretro.so")
+        self.assertEqual(
+            (folder / "Snes9x" / "Snes9x.rmp").read_text(encoding="utf-8"),
+            'input_libretro_device_p1 = "257"\n',
+        )
+        # Only this launch's core has a file to read.
+        self.assertFalse((folder / "Genesis Plus GX").exists())
+
+    def test_no_controller_type_writes_no_remap_file(self):
+        self._controller_type(None)
+        text = self._override("PS", "mednafen_psx_libretro.so")
+        self.assertNotIn("input_remapping_directory", text)
+        self.assertIn('auto_remaps_enable = "false"', text)
+        self.assertFalse((self.config.get_runtime_dir() / "remaps").exists())
+
+    def test_a_core_whose_ids_are_not_known_keeps_its_default(self):
+        self._controller_type(517)
+        with self.assertLogs("openemux.core.retroarch_launcher", level="INFO") as logs:
+            text = self._override("PS", "swanstation_libretro.so")
+        self.assertNotIn("input_remapping_directory", text)
+        self.assertFalse((self.config.get_runtime_dir() / "remaps").exists())
+        self.assertTrue(
+            any("controller type 517 not sent to swanstation_libretro.so" in line for line in logs.output)
+        )
+
+    def test_a_launch_without_a_core_or_on_the_wii_is_left_to_its_own(self):
+        self._controller_type(517)
+        self.assertEqual(self.launcher._port_device_overrides("PS", None), {})
+        self.config.input_profile["controller_type"] = 769
+        self.assertEqual(self.launcher._port_device_overrides("WII", "dolphin_libretro.so"), {})
+
+
 class WritingTheCoreOptionsTests(_ResolutionCase):
     def test_a_file_that_cannot_be_written_is_reported_not_raised(self):
         store = CoreOptionsStore(self.base / "core_options.json")
@@ -2360,7 +2510,7 @@ class TheLastResortLookupsTests(_ResolutionCase):
         ), patch(
             "openemux.core.retroarch_launcher.overlay_bar.stage_assets",
             return_value=overlay_bar.OVERLAY_DIR,
-        ):
+        ), patch.object(RetroArchLauncher, "_capture_base", return_value=None):
             with self.assertLogs("openemux.core.retroarch_launcher", level="WARNING"):
                 proc, error = self.launcher._launch_process("/roms/SFC/a.sfc", "SFC")
         self.assertIsNone(proc)
@@ -2409,9 +2559,7 @@ class TheInputBaselineTests(unittest.TestCase):
             with patch.dict(
                 "openemux.core.retroarch_launcher.os.environ",
                 {"XDG_CONFIG_HOME": str(base / "xdg")},
-            ), patch("openemux.core.retroarch_launcher.IS_WINDOWS", False), patch(
-                "openemux.core.retroarch_launcher.is_running_in_flatpak", return_value=False
-            ), patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen_mock:
+            ), patch("openemux.core.retroarch_launcher.IS_WINDOWS", False), patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen_mock:
                 popen_mock.return_value = Mock()
                 with self.assertLogs("openemux.core.retroarch_launcher", level="INFO") as logs:
                     proc, error = launcher.launch_process("/tmp/game.gba", "GBA")
@@ -3006,7 +3154,7 @@ class QuickMenuCoreOptionsTests(unittest.TestCase):
     def test_a_core_whose_folder_is_unknown_has_nowhere_to_keep_them(self):
         self.config_root.mkdir(parents=True)
         self.assertEqual(
-            self.launcher._core_options_file("mednafen_psx_hw_libretro.so", ["retroarch"]), (None, {}))
+            self.launcher._core_options_file("gambatte_libretro.so", ["retroarch"]), (None, {}))
 
     def test_a_folder_that_cannot_be_listed_names_no_file_to_write(self):
         self.config_root.mkdir(parents=True)
@@ -3029,3 +3177,89 @@ class QuickMenuCoreOptionsTests(unittest.TestCase):
         _proc, error, _cmd, _cfg = RomPatchLaunchTests()._launch(self.base, str(rom))
         self.assertIsNone(error)
         self.assertIsNone(_proc._openemux_core_options)
+
+
+class GraphicsLaunchTests(unittest.TestCase):
+    """Issue 1530: a game's own Graphics values, and the runs of the test."""
+
+    CORE = f"mednafen_psx_hw_libretro{CORE_SUFFIX}"
+    SCALE = "beetle_psx_hw_internal_resolution"
+
+    def _launcher(self, base):
+        binary = base / "retroarch"
+        core = base / self.CORE
+        binary.write_text("", encoding="utf-8")
+        core.write_text("", encoding="utf-8")
+        cfg = _DummyConfig(base, binary, core)
+        cfg.core_options = CoreOptionsStore(base / "core_options.config")
+        return RetroArchLauncher(base, cfg), cfg
+
+    def _written(self, override):
+        lines = Path(override).read_text(encoding="utf-8").splitlines()
+        named = [line for line in lines if line.startswith("core_options_path")]
+        if not named:
+            return None
+        return Path(named[0].split("=", 1)[1].strip().strip('"')).read_text(encoding="utf-8")
+
+    def test_the_games_value_goes_over_the_consoles(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            launcher, cfg = self._launcher(base)
+            cfg.core_options.set_for_console("PS", self.CORE, self.SCALE, "2x")
+            cfg.core_options.set_for_rom("/g/a.cue", "PS", self.CORE, self.SCALE, "4x")
+            game = self._written(launcher._write_runtime_override("PS", core_filename=self.CORE, rom_path="/g/a.cue"))
+            other = self._written(launcher._write_runtime_override("PS", core_filename=self.CORE, rom_path="/g/b.cue"))
+        self.assertIn(f'{self.SCALE} = "4x"', game)
+        self.assertIn(f'{self.SCALE} = "2x"', other)
+
+    def test_a_session_never_gets_the_games_own_values(self):
+        netplay = Mock()
+        netplay.runtime_overrides.return_value = {}
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            launcher, cfg = self._launcher(base)
+            cfg.core_options.set_for_rom("/g/a.cue", "PS", self.CORE, self.SCALE, "4x")
+            with patch.object(launcher, "_gc_ipl_options", return_value={}):
+                written = self._written(launcher._write_runtime_override(
+                    "PS", core_filename=self.CORE, rom_path="/g/a.cue", netplay=netplay,
+                ))
+        self.assertIsNone(written)
+
+    def test_nothing_chosen_still_writes_no_options_file(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            launcher, _cfg = self._launcher(base)
+            written = self._written(launcher._write_runtime_override("PS", core_filename=self.CORE, rom_path="/g/a.cue"))
+        self.assertIsNone(written)
+
+    def test_a_test_run_is_capped_by_frames_and_lists_every_file_it_wrote(self):
+        from openemux.core.graphics_bench import BenchLaunch
+
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            launcher, cfg = self._launcher(base)
+            cfg.core_options.set_for_rom("/g/a.cue", "PS", self.CORE, self.SCALE, "4x")
+            bench = BenchLaunch({self.SCALE: "2x"}, 120)
+            entry = EntryLaunch(slot=0, sandbox=base / "sandbox")
+            with patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen_mock:
+                popen_mock.return_value = Mock()
+                proc, error = launcher.launch_process(
+                    "/g/a.cue", "PS", check_bios=False, resume=False, entry=entry, bench=bench,
+                )
+                _close_log(proc)
+            self.assertIsNone(error)
+            cmd = popen_mock.call_args[0][0]
+            self.assertIn("--max-frames=120", cmd)
+            files = [Path(path) for path in bench.files]
+            self.assertEqual(len(files), 4)
+            self.assertTrue(all(path.exists() for path in files))
+            override = [path for path in files if path.name.startswith("runtime_")][0]
+            text = override.read_text(encoding="utf-8")
+            self.assertIn('video_vsync = "false"', text)
+            self.assertIn('cheevos_enable = "false"', text)
+            options = [path for path in files if path.name.startswith("coreopts_")][0]
+            # The candidate, over the game's own value.
+            self.assertIn(f'{self.SCALE} = "2x"', options.read_text(encoding="utf-8"))
+            self.assertEqual(bench.log_path, [path for path in files if path.suffix == ".log"][0])
+            bench.cleanup()
+            self.assertFalse(any(path.exists() for path in files))

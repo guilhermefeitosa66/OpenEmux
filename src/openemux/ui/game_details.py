@@ -42,6 +42,7 @@ from openemux.core.game_metadata import display_title, is_rom_hack
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, resolve_local_art
 from openemux.core.systems import get_system_display_name, resolve_system_id
+from openemux.ui import graphics_dialog
 from openemux.ui.box_art import BoxArt
 from openemux.ui.cheats_dialog import summary as cheats_summary
 from openemux.ui.game_details_artwork import GameDetailsArtwork
@@ -577,9 +578,64 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.play_together_button.connect("clicked", self._on_play_together)
         buttons.append(self.play_together_button)
         facts.append(buttons)
+        facts.append(self._build_retroarch_changes())
         row.append(facts)
         self.refresh_hero()
         return row
+
+    # ----- what the user changed inside RetroArch (issue 1567) ---------------
+    def _build_retroarch_changes(self):
+        """The badge saying this game keeps changes made in RetroArch, and Discard."""
+        self.retroarch_changes_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        badge = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        badge.add_css_class("retroarch-changes-badge")
+        badge.set_valign(Gtk.Align.CENTER)
+        badge.set_tooltip_text(self.t("details.retroarch_changes.tooltip"))
+        badge.append(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+        badge.append(Gtk.Label(label=self.t("details.retroarch_changes")))
+        self.retroarch_changes_row.append(badge)
+        self.discard_changes_button = Gtk.Button(label=self.t("details.retroarch_changes.discard"))
+        self.discard_changes_button.add_css_class("flat")
+        self.discard_changes_button.connect("clicked", lambda _b: self.ask_discard_changes())
+        self.retroarch_changes_row.append(self.discard_changes_button)
+        return self.retroarch_changes_row
+
+    def _retroarch_layer(self):
+        return getattr(self.win.config_manager, "retroarch_user", None)
+
+    def _sync_retroarch_changes(self):
+        layer = self._retroarch_layer()
+        self.retroarch_changes_row.set_visible(layer is not None and layer.has_changes(self.path))
+
+    def ask_discard_changes(self):
+        """Confirm, then throw the game's RetroArch changes away. Returns the dialog."""
+        dialog = Adw.AlertDialog(
+            heading=self.t("details.retroarch_changes.heading"),
+            body=self.t("details.retroarch_changes.body"),
+        )
+        dialog.add_response("cancel", self.t("dialog.cancel"))
+        dialog.add_response("discard", self.t("details.retroarch_changes.confirm"))
+        dialog.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+        dialog.connect("response", lambda _d, response: self._on_discard_changes(response))
+        dialog.present(self)
+        return dialog
+
+    def _on_discard_changes(self, response):
+        if response != "discard":
+            return
+        layer = self._retroarch_layer()
+        if layer is None:
+            return
+        try:
+            layer.discard(self.path)
+        except OSError as exc:
+            logger.warning("game details: cannot discard the RetroArch changes of %s: %s", self.path, exc)
+            self.toast(self.t("details.retroarch_changes.failed"))
+            return
+        self._sync_retroarch_changes()
+        self.toast(self.t("details.retroarch_changes.discarded"))
 
     def refresh_box(self):
         """The cartridge from the cartridge view, else the box from the cover
@@ -620,6 +676,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.played_label.set_label(self.win.play_caption(rom) or self.t("details.never_played"))
         self._sync_favorite()
         self.play_together_button.set_visible(self.win.can_play_together(rom))
+        self._sync_retroarch_changes()
 
     def _sync_status_label(self, status):
         self.status_label.set_visible(bool(status))
@@ -679,6 +736,12 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         group = Adw.PreferencesGroup(title=self.t("details.group.settings"))
         self.core_row = self._combo_row(group, "context.core", self._on_core_selected)
         self.shader_row = self._combo_row(group, "context.shader", self._on_shader_selected)
+        # The game's Graphics settings (issue 1530), in a dialog of their own.
+        self.graphics_row = Adw.ActionRow(title=self.t("graphics.title"), activatable=True)
+        self.graphics_row.add_prefix(Gtk.Image.new_from_icon_name("video-display-symbolic"))
+        self.graphics_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        self.graphics_row.connect("activated", lambda _r: self._on_graphics())
+        group.add(self.graphics_row)
         # The game's cheats (issue 1042): what is on, and the way to the list.
         self.cheats_row = Adw.ActionRow(title=self.t("cheats.title"), activatable=True)
         self.cheats_row.add_prefix(Gtk.Image.new_from_icon_name("applications-games-symbolic"))
@@ -690,6 +753,15 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self._sync_cheats()
         self._sync_settings()
         return group
+
+    def _sync_graphics(self):
+        offered = graphics_dialog.offered(self.win, self.rom)
+        self.graphics_row.set_visible(offered)
+        if offered:
+            self.graphics_row.set_subtitle(graphics_dialog.summary(self.t, self.win, self.rom))
+
+    def _on_graphics(self):
+        return self.win.open_graphics_dialog(rom=self.rom, on_changed=self._sync_graphics)
 
     def _sync_cheats(self):
         self.cheats_row.set_subtitle(
@@ -780,6 +852,8 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             shaders.get_options(show_all=show_all),
             self.config.get_rom_shader_override(path),
         )
+        # The core decides which Graphics settings there are.
+        self._sync_graphics()
 
     def _chosen(self, row):
         """The value a combo row's selection stands for; None for the console default."""

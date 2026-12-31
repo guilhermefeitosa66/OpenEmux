@@ -53,12 +53,12 @@ class TheChooserPage(BigPictureCase):
         page.rows[2].emit("clicked")
         self.pump()
         self.assertEqual(picked, ["c"])
-        self.assertIs(self.visible_page(), self.shell.shelf)
+        self.assertIs(self.visible_page(), self.shell.home)
         # A second A before the pop lands picks nothing and pops nothing.
         page.rows[2].emit("clicked")
         self.pump()
         self.assertEqual(picked, ["c"])
-        self.assertIs(self.visible_page(), self.shell.shelf)
+        self.assertIs(self.visible_page(), self.shell.home)
 
     def test_b_keeps_what_was_there(self):
         self.show()
@@ -69,7 +69,7 @@ class TheChooserPage(BigPictureCase):
         self.assertEqual(page.get_title(), "Pick one")
         self.press("back")
         self.assertEqual(picked, [])
-        self.assertIs(self.visible_page(), self.shell.shelf)
+        self.assertIs(self.visible_page(), self.shell.home)
 
     def test_the_back_link_only_when_asked_and_it_does_what_b_does(self):
         """Issue 1274: Play together's chooser asks for one; the others do not."""
@@ -84,11 +84,11 @@ class TheChooserPage(BigPictureCase):
         page.back_link.emit("clicked")
         self.pump()
         self.assertEqual(picked, [])
-        self.assertIs(self.visible_page(), self.shell.shelf)
+        self.assertIs(self.visible_page(), self.shell.home)
         # Off the stack already: a late click pops nothing more.
         page.back_link.emit("clicked")
         self.pump()
-        self.assertIs(self.visible_page(), self.shell.shelf)
+        self.assertIs(self.visible_page(), self.shell.home)
         # The page is reused: the next chooser without ``back`` has no link.
         self.shell.open_chooser("Two", OPTIONS, "a", picked.append)
         self.pump()
@@ -143,7 +143,7 @@ class TheTextEntryPage(BigPictureCase):
         page.osk.done()
         self.pump()
         self.assertEqual(done, ["abx "])
-        self.assertIs(self.visible_page(), self.shell.shelf)
+        self.assertIs(self.visible_page(), self.shell.home)
         # The page is gone: nothing more is handed back.
         page.osk.done()
         self.assertEqual(done, ["abx "])
@@ -160,9 +160,9 @@ class TheTextEntryPage(BigPictureCase):
         page.osk.cancel()
         self.pump()
         self.assertEqual(done, [])
-        self.assertIs(self.visible_page(), self.shell.shelf)
+        self.assertIs(self.visible_page(), self.shell.home)
         page.osk.cancel()  # already popped: nothing happens
-        self.assertIs(self.visible_page(), self.shell.shelf)
+        self.assertIs(self.visible_page(), self.shell.home)
 
         self.shell.open_text_entry("Name", "q", done.append)
         self.pump()
@@ -171,7 +171,7 @@ class TheTextEntryPage(BigPictureCase):
         self.assertIs(self.visible_page(), page)
         self.press("back")
         self.assertEqual(done, [])
-        self.assertIs(self.visible_page(), self.shell.shelf)
+        self.assertIs(self.visible_page(), self.shell.home)
 
 
 if __name__ == "__main__":

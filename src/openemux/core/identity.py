@@ -467,7 +467,10 @@ def match_entry(index, system_id, entry):
 
 #: Consoles the shipped dump list has nothing for (issues 1392 and 1415):
 #: reading their files, gigabytes each, could only end in "Not recognized".
-UNLISTED_SYSTEMS = frozenset({"N3DS", "PS2"})
+#: The Wii too (issue 1513): its discs are Redump's, not in the shipped list;
+#: and the Pokémon Mini until the list is generated again with its No-Intro
+#: DAT (``tools/generate_identity_db.py`` picks it up by its libretro name).
+UNLISTED_SYSTEMS = frozenset({"N3DS", "PS2", "WII", "POKEMINI"})
 
 
 class Identifier:

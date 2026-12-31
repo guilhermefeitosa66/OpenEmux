@@ -50,9 +50,6 @@ class OffersCase(WindowCase):
         patcher = mock.patch.object(core_offers_ui, "Thread", _SyncThread)
         patcher.start()
         self.addCleanup(patcher.stop)
-        flatpak = mock.patch.object(core_offers_ui, "is_running_in_flatpak", return_value=False)
-        flatpak.start()
-        self.addCleanup(flatpak.stop)
 
     def updater(self, index=None, outdated=(), error=None):
         fake = mock.Mock()
@@ -93,12 +90,6 @@ class WhenItApplies(OffersCase):
     def test_a_completed_first_boot_with_the_updater_on(self):
         self.assertTrue(self.offers.available())
 
-    def test_not_inside_flatpak(self):
-        with mock.patch.object(core_offers_ui, "is_running_in_flatpak", return_value=True):
-            self.assertFalse(self.offers.available())
-            self.assertFalse(REAL_CORE_OFFERS_START(self.offers))
-        self.assertFalse(self.offers.active)
-
     def test_not_before_the_first_boot_completed(self):
         self.config.start_bootstrap_run()
         self.assertFalse(self.offers.available())
@@ -108,6 +99,8 @@ class WhenItApplies(OffersCase):
             "enabled": False
         }
         self.assertFalse(self.offers.available())
+        self.assertFalse(REAL_CORE_OFFERS_START(self.offers))
+        self.assertFalse(self.offers.active)
 
     def test_a_refresh_before_the_start_does_nothing(self):
         self.assertFalse(self.offers.refresh())
@@ -438,8 +431,8 @@ class TheActions(OffersCase):
 
     def test_where_cores_are_not_downloaded_nothing_starts(self):
         offer = Offer(OFFER_DOWNLOAD, ("SFC",), ("a",), "SFC")
-        with mock.patch.object(core_offers_ui, "is_running_in_flatpak", return_value=True):
-            self.assertFalse(self.offers.activate(offer))
+        self.config.config.setdefault("runtime", {}).setdefault("retroarch", {})["updater"] = {"enabled": False}
+        self.assertFalse(self.offers.activate(offer))
         self.assertEqual(_SyncThread.started, [])
 
     def test_what_each_download_outcome_says(self):
@@ -535,25 +528,33 @@ class TheBigPictureBanner(BigPictureCase):
         self.offers.active = True
         self.offers._check = (CHECK_OK, None, [])
 
-    def test_the_shelf_speaks_for_the_library_and_the_games_for_their_scope(self):
+    def test_home_speaks_for_the_library_and_the_games_for_their_scope(self):
         self.offers.state = CoreOfferState(missing={"SFC": ["a"]}, outdated=["x"], outdated_by_console={"FC": ["x"]})
         self.shell.open_library("FC")
         self.offers.sync()
-        shelf = self.shell.shelf.banners
+        home = self.shell.home.banners
         games = self.shell.library.banners
-        self.assertTrue(shelf.cores.get_visible())
+        self.assertTrue(home.cores.get_visible())
         self.assertEqual(
-            shelf.cores.title_label.get_label(),
+            home.cores.title_label.get_label(),
             self.said("banner.cores.missing.library.one", console=get_system_display_name("SFC")),
         )
-        self.assertEqual(shelf.cores.icon.get_icon_name(), "folder-download-symbolic")
+        self.assertEqual(home.cores.icon.get_icon_name(), "folder-download-symbolic")
         self.assertTrue(games.cores.get_visible())
+        # The games page's is a chip in its header row (issue 1527): the
+        # action in a word or two, the desktop's sentence as its tooltip.
+        self.assertTrue(games.cores.has_css_class("bp-banner-chip"))
         self.assertEqual(
             games.cores.title_label.get_label(),
+            self.said("big_picture.banner.cores_chip", action=self.said("banner.cores.update")),
+        )
+        self.assertEqual(
+            games.cores.get_tooltip_text(),
             self.said("banner.cores.update.console.one", console=get_system_display_name("FC")),
         )
         self.assertEqual(games.cores.icon.get_icon_name(), "software-update-available-symbolic")
-        self.assertEqual(games.cores.detail_label.get_label(), "· " + self.said("banner.cores.update"))
+        self.assertEqual(games.cores.detail_label.get_label(), "")
+        self.assertFalse(home.cores.has_css_class("bp-banner-chip"))
         with mock.patch.object(self.offers, "activate") as activate:
             games.cores.emit("clicked")
         activate.assert_called_once_with(games.cores_offer)
@@ -561,8 +562,8 @@ class TheBigPictureBanner(BigPictureCase):
     def test_nothing_to_offer_hides_it(self):
         self.offers.state = CoreOfferState()
         self.offers.sync()
-        self.assertFalse(self.shell.shelf.banners.cores.get_visible())
-        self.assertFalse(self.shell.shelf.banners.get_visible())
+        self.assertFalse(self.shell.home.banners.cores.get_visible())
+        self.assertFalse(self.shell.home.banners.get_visible())
 
 
 if __name__ == "__main__":

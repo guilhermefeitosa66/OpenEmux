@@ -363,10 +363,12 @@ What differs from Linux, all decided in `core/platform.py`:
 - **RetroArch** is an app bundle. The order is the configured binary, `PATH`,
   the vendored `vendors/RetroArch-macOS/RetroArch.app`, then
   `/Applications/RetroArch.app` or `~/Applications/RetroArch.app`.
-  `make vendor-retroarch` fetches libretro's universal `RetroArch_Metal.dmg`
-  (the `macos-universal` entry of `vendors/manifest.json`, one bundle for
-  Apple Silicon and Intel) and unpacks its `RetroArch.app` with `hdiutil` and
-  `ditto`, checked against both recorded hashes. The launch override names the
+  `make vendor-retroarch` fetches `RetroArch-macOS-openemux.dmg`, RetroArch
+  1.22.2 with OpenEmux patches (the `macos-universal` entry of
+  `vendors/manifest.json`, one bundle for Apple Silicon and Intel: libretro's
+  universal `RetroArch_Metal.app` with the binary the fork's
+  `openemux-macos.yml` builds, issue 1560), and unpacks its `RetroArch.app`
+  with `hdiutil` and `ditto`, checked against both recorded hashes. The launch override names the
   `glcore` video driver, so shader presets resolve to `.slangp`: with `metal`,
   RetroArch 1.22 stalls in fullscreen (`core/video_driver.py`).
 - **Gamepads** are read through SDL2 (`brew install sdl2`), as on Windows.
@@ -519,12 +521,44 @@ the download cache is gone.
 host, so no platform gets a single portable file. Upstream's Linux build is an
 AppImage; what OpenEmux vendors is that image's own contents, unwrapped —
 `usr/bin/retroarch` plus the 56 libraries it finds through
-`RUNPATH=$ORIGIN/../lib`, byte for byte as libretro published them. Nothing in
+`RUNPATH=$ORIGIN/../lib`, the libraries byte for byte as libretro published
+them. The binary itself is ours (issue 1557): RetroArch 1.22.2 with OpenEmux
+patches, built by the public fork
+[`openemux-retroarch`](https://github.com/guilhermefeitosa66/openemux-retroarch)
+on the same Ubuntu 16.04 base, checked there against libretro's binary, and
+written over it by `scripts/vendor_retroarch.py` (the entry's
+`patched_binary`, pinned by its published sha256). Nothing in
 RetroArch knows it was launched from an image, so unwrapping it costs nothing
 and buys back the FUSE dependency, the unpacking on first launch, and a
 squashfs image nested inside the OpenEmux AppImage (issue #328). An AppImage a
 *user* points `runtime.retroarch.binary` at still gets the
 `--appimage-extract-and-run` handling it needs.
+
+What the patches change for a player (the fork's `CHANGES-openemux.md` has the
+full list): the in-game bar's strip is kept clear by RetroArch's own viewport
+(issue 1557); **the fullscreen toggle resizes the game's window in place**
+instead of rebuilding the video (issue 1530), so a 3D game keeps running with
+its Graphics settings when the player presses F or the bar's button. Before
+that, Dolphin came back from the toggle at the console's native resolution. It
+needs windowed fullscreen, which OpenEmux always turns on; on X11, Windows and
+macOS. Under Wayland (only when there is no X11 display) the toggle still
+rebuilds the video. The patches also add the
+`SAVE_STATE_SLOT` command that the Big Picture pause menu and the starting
+points save with, and that carries a game across a relaunch the player asks
+for: "Restart and continue" after a Graphics setting that needs a restart, and
+an input remap applied in game. On a RetroArch that is not ours (the
+distribution's on ARM, or a binary the user picks), all of that is missing. The
+toggle there can drop a 3D core back to its defaults, and "Restart and continue"
+or a remap in game says the change applies at the next launch instead. OpenEmux
+accepts those limitations: it never closes and relaunches a game behind the
+player's back to work around them.
+
+On such a RetroArch the bar's eye also has to swap shader presets to give the
+strip back to the game (the margin pass), and RetroArch announces every swap:
+hiding or showing the bar prints `Shader: "Controls hidden..."` over the game.
+Ours keeps the strip through the viewport, so there the eye only swaps pages
+and nothing is printed (issue 1573); the same holds on any RetroArch for the DS
+and 3DS, and for a video driver with no shader pipeline.
 
 ### Tests that do not run on Windows
 
@@ -621,10 +655,16 @@ the ostree repo under `flatpak-repo/` that the separate
 repository publishes for `flatpak update`-able installs. The first run
 downloads the GNOME runtime + SDK inside the container (a few GB).
 
-Inside the sandbox OpenEmux launches the **host's RetroArch Flatpak**
-(`org.libretro.RetroArch`) via `flatpak-spawn`; users install it once with
-`flatpak install flathub org.libretro.RetroArch`, and its own Online Updater
-manages the cores.
+The Flatpak **bundles its own RetroArch** (issue 1558): the manifest's
+`retroarch` module builds RetroArch 1.22.2 with OpenEmux patches from the fork
+[`guilhermefeitosa66/openemux-retroarch`](https://github.com/guilhermefeitosa66/openemux-retroarch)
+at a pinned tag and commit, so the build also fetches that repository and
+compiles it (about a minute on eight cores, a few on a CI runner, and the
+same on the aarch64 leg). Games run in it inside the sandbox, and OpenEmux
+downloads the cores into the sandbox's own `config/retroarch/cores`, as on
+every other format. Nothing needs Flathub's `org.libretro.RetroArch` any more;
+on its first start the new build copies a user's `system/`, `saves/`,
+`states/` and `config/` from it once, without changing it.
 
 ```bash
 make flatpak
@@ -653,7 +693,7 @@ none of them is Wine:
   into an otherwise self-contained Debian image.)
 
 ```bash
-make windows            # fetches vendors/RetroArch-Win64 (~193 MiB) the first time
+make windows            # fetches vendors/RetroArch-Win64 (~202 MiB, RetroArch 1.22.2 with OpenEmux patches) the first time
 # -> dist/OpenEmux-<version>-windows-x86_64.zip
 # -> dist/OpenEmux-<version>-setup.exe
 ```
@@ -808,8 +848,9 @@ back to `/Applications/RetroArch.app`; the release build sets
 - **Unsigned** apart from the ad-hoc signature Apple Silicon requires. Without
   a Developer ID and notarization, Gatekeeper refuses the first open; users
   allow it once in System Settings → Privacy & Security → "Open Anyway".
-  `RetroArch.app` keeps libretro's own signature (the outer app is re-sealed
-  without `--deep`).
+  `RetroArch.app` keeps the ad-hoc signature the fork's workflow gave it when
+  it put OpenEmux's binary in (the outer app is re-sealed without `--deep`), so
+  macOS may ask for "Open Anyway" once more, for RetroArch.
 - **Releases only, by hand.** `.github/workflows/macos.yml` has no trigger but
   `workflow_dispatch`, and no other workflow starts a macOS runner. Dispatched
   with `release_tag`, it builds both `.dmg` files from that tag and a separate
@@ -897,7 +938,11 @@ system. The launcher then resolves in this order:
 5. `flatpak run org.libretro.RetroArch`, if that Flatpak is installed;
 6. an error naming all of the above.
 
-Building an ARM RetroArch is possible and is not done here: the thing that
+The Flatpak is the exception: it builds RetroArch from source for each
+architecture it is built on, aarch64 included (issue 1558).
+
+Building an ARM RetroArch for the other packages is possible and is not done
+here: the thing that
 would have to be proven is that it *works* -- GL/EGL, audio and gamepad on a
 real ARM desktop -- and until somebody can prove that on hardware, shipping one
 would be shipping a binary nobody has run. The chain above is the position

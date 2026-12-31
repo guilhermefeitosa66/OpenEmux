@@ -15,11 +15,23 @@ Two pieces, both shipped in ``openemux/data/overlay``:
   fast-forward, slow motion, turbo) and shown/hidden -- overlays have no state
   of their own, so a toggle is a page swap.
 - ``margin.glsl`` / ``margin.slang``: an overlay is drawn *over* the game, and
-  RetroArch has no setting that reserves room for one. This last shader pass
-  shrinks the image so the bottom strip stays clear, and unlike a custom
+  stock RetroArch has no setting that reserves room for one. This last shader
+  pass shrinks the image so the bottom strip stays clear, and unlike a custom
   viewport it follows the window through resizes and fullscreen. A console's
   own shader keeps working: the pass is appended to the end of its preset, and
   hiding the bar swaps to the same preset without it (``prepare_shaders``).
+
+RetroArch with OpenEmux patches, the build the packages ship (issue 1557),
+does have that setting, per overlay page: every page of the bar carries
+``overlayN_viewport_reserve_bottom``, and RetroArch fits the picture above
+the strip itself, so the pointer maps to the picture where it is drawn and
+no margin pass is needed (``retroarch_build``). Stock RetroArch ignores the key.
+
+DS and 3DS games on RetroArch with OpenEmux patches get the bar with one
+more button, "Screen layout" (issue 1574): ``openemux-bar-dual.cfg``. It
+sends that RetroArch's ``screen_layout_next`` hotkey, the same one a key or a
+pad button can be bound to, which steps through the layouts the launch lists
+in ``openemux_screen_layouts`` (``screen_layouts_override``).
 
 A third piece is optional: the bezel (issue #507), a picture framing a 4:3
 game on a wide window. RetroArch shows one overlay only, so it is drawn as
@@ -37,7 +49,7 @@ import shutil
 from pathlib import Path
 
 from openemux import __version__
-from openemux.core import bezels
+from openemux.core import bezels, core_options
 from openemux.core.atomic_write import atomic_write_bytes, atomic_write_text
 from openemux.core.platform import cfg_path
 from openemux.core.systems import resolve_system_id
@@ -50,6 +62,11 @@ OVERLAY_CFG = OVERLAY_DIR / "openemux-bar.cfg"
 #: The same pages for the semi-transparent bar, whose "show" button makes up
 #: for the lower opacity in its own image (issue #477).
 TRANSLUCENT_CFG = OVERLAY_DIR / "openemux-bar-translucent.cfg"
+
+#: The DS and 3DS bar, with the screen layout picker (issue 1574), opaque and
+#: semi-transparent.
+DUAL_CFG = OVERLAY_DIR / "openemux-bar-dual.cfg"
+DUAL_TRANSLUCENT_CFG = OVERLAY_DIR / "openemux-bar-dual-translucent.cfg"
 
 #: RetroArch's overlay opacity for the semi-transparent bar. Must agree with
 #: TRANSLUCENT_OPACITY in scripts/build_overlay.py.
@@ -66,11 +83,13 @@ WINDOW_SIZE = (1280, 720)
 
 #: The share of the screen's height kept for the bar while it is shown. Must
 #: agree with ``MARGIN`` in the margin shaders and STRIP / H in
-#: scripts/build_overlay.py.
+#: scripts/build_overlay.py, which writes it as each shown page's
+#: ``viewport_reserve_bottom``.
 MARGIN = 60.0 / 720.0
 
 #: Consoles whose bar is drawn over a full-size picture, with no margin pass
-#: (issue 1306). RetroArch maps the pointer to the viewport it computed, not
+#: (issue 1306), on a stock RetroArch only: ours keeps the strip clear through
+#: its own viewport, which the pointer follows (issue 1557). RetroArch maps the pointer to the viewport it computed, not
 #: to what the last shader pass draws: under the margin pass a click lands
 #: ``y * MARGIN`` higher than the pointer and is pulled toward the middle,
 #: and the top of the DS or 3DS touchscreen cannot be touched at all. A custom
@@ -82,7 +101,7 @@ NO_MARGIN_CONSOLES = frozenset({"NDS", "N3DS"})
 
 
 def keeps_strip(console):
-    """Whether the bar keeps its strip clear with the margin pass."""
+    """Whether the bar keeps its strip clear with the margin pass (stock RetroArch)."""
     return resolve_system_id(console) not in NO_MARGIN_CONSOLES
 
 
@@ -155,25 +174,41 @@ def _copy_is_current(copy, source):
     return copied.st_size == shipped.st_size and copied.st_mtime_ns >= shipped.st_mtime_ns
 
 
-def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active=True):
+def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active=True, source=None):
     """The bar's pages with ``bezel_png`` drawn under them; return the cfg.
 
     Every page gets the bezel as a new image-only descriptor 0, so it is
     drawn first and the bar's buttons stay on top of it, and the bar's own
-    descriptors move up by one. Where the bar is shown on its opaque strip
-    (``margin_active``, pages named ``b...``), the margin pass has shrunk the
-    game and the bezel shrinks with it; on the hidden pages, and on every
-    page when the bar is translucent or no margin pass runs, it frames the
-    full-size game. ``next_target`` values are page names, untouched.
+    descriptors move up by one. Where the bar is shown (pages named
+    ``b...``) and keeps its strip clear (``margin_active``: the margin pass,
+    or our RetroArch's viewport reserve), the game is shrunk and the bezel
+    shrinks with it; on the hidden pages, and on every page when nothing
+    keeps the strip, it frames the full-size game.
+
+    A known limit: in a window narrower than the bar's 4:3 box, the pages'
+    ``auto_y_separation`` (which keeps the bar on the bottom edge) also
+    moves a shrunk bezel, whose centre sits just above the middle, up and off
+    the picture. RetroArch applies separation to every descriptor off the
+    centre line, so the bar cannot stay anchored with the bezel left in
+    place; the bar wins, since covering the game is the worse failure
+    (issue 1557). ``next_target`` values
+    are page names, untouched, and so are the pages' own keys
+    (``viewport_reserve_bottom`` among them). The semi-transparent bar
+    shrinks the same way: it is drawn above the game too (issue 1546), only
+    see-through.
+
+    ``source`` is the bar to draw it under, when not the plain one: the DS
+    and 3DS bar (``dual_cfg``).
 
     The image is copied beside the bar first, for the same reason the bar's
     files are (``stage_assets``). ``None``, with a warning, when anything
     cannot be read or written: the game then starts with the plain bar.
     """
     folder = Path(overlay_dir)
-    source = folder / (TRANSLUCENT_CFG if translucent else OVERLAY_CFG).name
+    if source is None:
+        source = folder / (TRANSLUCENT_CFG if translucent else OVERLAY_CFG).name
     full = bezels.bezel_desc_geometry()
-    shrunk = bezels.bezel_desc_geometry(MARGIN if margin_active and not translucent else 0.0)
+    shrunk = bezels.bezel_desc_geometry(MARGIN if margin_active else 0.0)
     try:
         image = folder / BEZEL_IMAGE_NAME
         data = Path(bezel_png).read_bytes()
@@ -211,6 +246,29 @@ def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active
         logger.warning("bezel: cannot write it beside the bar in %s: %s", folder, exc)
         return None
     return target
+
+
+def dual_cfg(overlay_dir, translucent=False):
+    """The DS and 3DS bar, with its "Screen layout" button, in ``overlay_dir``."""
+    return Path(overlay_dir) / (DUAL_TRANSLUCENT_CFG if translucent else DUAL_CFG).name
+
+
+def screen_layouts_override(core_filename, console):
+    """``{"openemux_screen_layouts": ...}`` for a DS or 3DS core, or ``{}`` (issue 1574).
+
+    Every layout of ``core_options.SCREEN_LAYOUTS``, in order, as the core's
+    own options, ``key=value;key=value``, one per ``|``: what the
+    ``screen_layout_next`` hotkey of RetroArch with OpenEmux patches steps
+    through. Stock RetroArch ignores the key.
+    """
+    option = core_options.screen_layout_option(core_filename, console)
+    if option is None:
+        return {}
+    layouts = (
+        ";".join(f"{key}={value}" for key, value in core_options.layout_writes(option, name).items())
+        for name in core_options.SCREEN_LAYOUTS
+    )
+    return {"openemux_screen_layouts": '"' + "|".join(layouts) + '"'}
 
 
 #: The bar's file during a netplay session (issue 1075).
@@ -258,12 +316,65 @@ def write_netplay_overlay(overlay_cfg, client):
     return target
 
 
+#: The bar's file when its eye only swaps pages (issue 1573).
+STATIC_CFG_NAME = "openemux-bar-static.cfg"
+#: The bind that steps through the preset pair (``prepare_shaders``).
+_SHADER_SWAP = "shader_next"
+
+
+def swaps_shader(shader_dir, keep_strip):
+    """Whether the eye's ``shader_next`` does anything (issue 1573).
+
+    It is what gives the strip back to the game on a stock RetroArch, where
+    the margin pass keeps it clear: a pair of different presets to step
+    through (``shader_dir``) and a console that keeps the strip
+    (``keep_strip``). Anywhere else it is no use: on our RetroArch (issue
+    1557) and on the DS the two presets are the same file twice, and with
+    no pair at all it would step through RetroArch's own shader folder and
+    load whatever comes first there. Each step also makes RetroArch print
+    ``Shader: "Controls hidden..."`` over the game.
+    """
+    return shader_dir is not None and bool(keep_strip)
+
+
+def write_without_shader_swap(overlay_cfg):
+    """A copy of the bar at ``overlay_cfg`` whose eye only swaps pages.
+
+    ``shader_next`` is taken out of every descriptor's action, so the hide
+    and show buttons are a plain ``overlay_next`` and RetroArch, which only
+    announces shaders, has nothing to say (issue 1573). Everything else is
+    kept, images and page names included; written beside the source, whose
+    images it shares. ``None``, with a warning, when it cannot be written:
+    the bar then works as before, notice and all.
+    """
+    source = Path(overlay_cfg)
+    try:
+        out = []
+        for raw in source.read_text(encoding="utf-8").splitlines():
+            desc = _DESC_ACTION.match(raw)
+            if desc:
+                head, _page, _index, action, rest = desc.groups()
+                parts = action.split("|")
+                if _SHADER_SWAP in parts:
+                    kept = [part for part in parts if part != _SHADER_SWAP]
+                    raw = f"{head}{'|'.join(kept) or 'nul'}{rest}"
+            out.append(raw)
+        target = source.parent / STATIC_CFG_NAME
+        atomic_write_text(target, "\n".join(out) + "\n")
+    except OSError as exc:
+        logger.warning("in-game bar: cannot write the bar without its shader swap beside %s: %s",
+                       source, exc)
+        return None
+    return target
+
+
 def runtime_overrides(overlay_dir=OVERLAY_DIR, translucent=False, overlay_cfg=None):
     """The ``--appendconfig`` lines that turn the bar on for one launch.
 
     ``overlay_dir`` is where the bar's files are, as ``stage_assets`` left them.
-    ``translucent`` draws it see-through, over the game (issue #477); the
-    shaders then keep no strip for it (``prepare_shaders``). ``overlay_cfg``
+    ``translucent`` draws it see-through (issue #477), still above the game:
+    the shaders keep its strip clear as for the opaque bar (issue 1546), so
+    it is seen over the black strip or the bezel. ``overlay_cfg``
     is the bar with a bezel under it, from ``write_bezel_overlay``, loaded in
     place of the plain bar (issue #507).
     """
@@ -295,8 +406,9 @@ def runtime_overrides(overlay_dir=OVERLAY_DIR, translucent=False, overlay_cfg=No
         # the overlay stops seeing clicks afterwards -- including the one that
         # would leave fullscreen. Windowed fullscreen keeps it working.
         "video_windowed_fullscreen": '"true"',
-        # The core's own aspect: the margin pass shrinks the viewport RetroArch
-        # computes, so that viewport has to be the right shape to begin with.
+        # The core's own aspect: the margin pass (or our RetroArch's reserve)
+        # shrinks the viewport RetroArch computes, so that viewport has to be
+        # the right shape to begin with.
         "aspect_ratio_index": '"22"',
         "video_window_custom_size_enable": '"true"',
         "window_position_width": f'"{width}"',
@@ -321,7 +433,9 @@ def _backend_for(video_driver):
 #: "Next shader" cycles through that directory in name order, starting from
 #: its first entry, so the order is the whole mechanism: the launch loads
 #: "shown", and the first hide (``overlay_next|shader_next``) lands on
-#: "hidden". The names are also what RetroArch's "Shader: ..." notice prints.
+#: "hidden". The names are also what RetroArch's "Shader: ..." notice prints,
+#: which only happens where the swap is needed (``swaps_shader``): everywhere
+#: else the eye loses its ``shader_next`` (issue 1573).
 HIDDEN_PRESET = "Controls hidden"
 SHOWN_PRESET = "Controls shown"
 
@@ -372,7 +486,7 @@ def _absolute_passes(source):
 
 
 def prepare_shaders(user_preset, video_driver, runtime_dir, overlay_dir=OVERLAY_DIR,
-                    translucent=False, keep_strip=True):
+                    keep_strip=True):
     """The preset to load and the shader directory to point RetroArch at.
 
     Returns ``(preset, shader_dir)``. ``shader_dir`` holds exactly the two
@@ -383,11 +497,11 @@ def prepare_shaders(user_preset, video_driver, runtime_dir, overlay_dir=OVERLAY_
     simply sits over the bottom of the game. The margin pass is read from
     ``overlay_dir``, as ``stage_assets`` left it.
 
-    A ``translucent`` bar is drawn over the game on purpose, so both presets
-    are the margin-free one: the hide and show buttons still step through
-    the folder, and land on the same full-size image either way. So does
-    ``keep_strip=False``, for a console whose opaque bar sits over the game
-    (``keeps_strip``).
+    The pair is the same for the opaque and the semi-transparent bar: shown,
+    either keeps the game above it (issue 1546). Only ``keep_strip=False``,
+    for a console whose bar sits over the game (``keeps_strip``), makes both
+    presets the margin-free one: the hide and show buttons still step
+    through the folder, and land on the same full-size image either way.
     """
     backend = _backend_for(video_driver)
     if backend is None:
@@ -427,7 +541,7 @@ def prepare_shaders(user_preset, video_driver, runtime_dir, overlay_dir=OVERLAY_
         # RetroArch would draw with no shader at all.
         hidden = [*plain, 'parameters = "MARGIN"', 'MARGIN = "0.0"']
         shown = plain
-    if translucent or not keep_strip:
+    if not keep_strip:
         shown = hidden
 
     folder = Path(runtime_dir) / "in_game_bar"

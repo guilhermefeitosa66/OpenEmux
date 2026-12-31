@@ -157,9 +157,6 @@ class InstallerTestBase(unittest.TestCase):
         self.root = Path(tmp.name)
         self.core_dir = self.root / "cores"
         self.record = self.root / "extra_cores.json"
-        flatpak = mock.patch("openemux.core.extra_cores.is_running_in_flatpak", return_value=False)
-        flatpak.start()
-        self.addCleanup(flatpak.stop)
 
     def installer(self, net, enabled=True):
         return ExtraCoreInstaller(_Config(enabled), self.core_dir, record_file=self.record, opener=net)
@@ -223,12 +220,14 @@ class InstallTests(InstallerTestBase):
         self.assertEqual(self.installer(net).install("mgba_libretro.so"), FAILED)
         self.assertEqual(net.urls, [])
 
-    def test_updater_off_or_flatpak_downloads_nothing(self):
+    def test_updater_off_downloads_nothing(self):
         net = _Net(_manifest())
         self.assertEqual(self.installer(net, enabled=False).install("pokedaisy_gba_libretro.so"), UNAVAILABLE)
-        with mock.patch("openemux.core.extra_cores.is_running_in_flatpak", return_value=True):
-            self.assertEqual(self.installer(net).install("pokedaisy_gba_libretro.so"), UNAVAILABLE)
         self.assertEqual(net.urls, [])
+
+    def test_inside_the_flatpak_it_downloads_like_anywhere_else(self):
+        # The Flatpak bundles its own RetroArch now (issue 1558).
+        self.assertTrue(self.installer(_Net(_manifest())).available())
 
     def test_the_real_opener_sends_a_user_agent(self):
         installer = ExtraCoreInstaller(_Config(), self.core_dir, record_file=self.record)

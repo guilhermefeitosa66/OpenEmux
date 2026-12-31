@@ -2130,3 +2130,66 @@ class TheSyncQuestionTests(_DetailsCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@needs_display
+class TheRetroArchChangesTests(_DetailsCase):
+    """The badge and Discard changes, for settings changed in RetroArch (issue 1567)."""
+
+    def layer(self):
+        return self.win.config_manager.retroarch_user
+
+    def changed(self):
+        self.layer().merge(self.rom["path"], self.rom["console"], "config", {"rewind_granularity": "4"})
+
+    def test_a_game_with_no_changes_shows_nothing(self):
+        dialog = self.dialog()
+        self.assertFalse(dialog.retroarch_changes_row.get_visible())
+
+    def test_a_game_with_changes_shows_the_badge(self):
+        self.changed()
+        dialog = self.dialog()
+        self.assertTrue(dialog.retroarch_changes_row.get_visible())
+        self.assertEqual(dialog.discard_changes_button.get_label(), self.said("details.retroarch_changes.discard"))
+
+    def test_discard_asks_and_cancel_keeps_them(self):
+        self.changed()
+        dialog = self.dialog()
+        dialog.discard_changes_button.emit("clicked")
+        question = dialog.ask_discard_changes()
+        self.addCleanup(question.force_close)
+        self.assertEqual(question.get_heading(), self.said("details.retroarch_changes.heading"))
+        self.assertEqual(question.get_close_response(), "cancel")
+        question.emit("response", "cancel")
+        self.assertTrue(self.layer().has_changes(self.rom["path"]))
+        self.assertTrue(dialog.retroarch_changes_row.get_visible())
+
+    def test_discard_throws_them_away(self):
+        self.changed()
+        dialog = self.dialog()
+        question = dialog.ask_discard_changes()
+        self.addCleanup(question.force_close)
+        with mock.patch.object(dialog, "toast") as toast:
+            question.emit("response", "discard")
+        self.assertFalse(self.layer().has_changes(self.rom["path"]))
+        self.assertFalse(dialog.retroarch_changes_row.get_visible())
+        toast.assert_called_once_with(self.said("details.retroarch_changes.discarded"))
+
+    def test_a_layer_that_cannot_be_written_says_so(self):
+        self.changed()
+        dialog = self.dialog()
+        with mock.patch.object(self.layer(), "discard", side_effect=OSError("read-only")), \
+                mock.patch.object(dialog, "toast") as toast, \
+                self.assertLogs("openemux.ui.game_details", level="WARNING"):
+            dialog._on_discard_changes("discard")
+        toast.assert_called_once_with(self.said("details.retroarch_changes.failed"))
+        self.assertTrue(dialog.retroarch_changes_row.get_visible())
+
+    def test_no_store_nothing_to_show_or_discard(self):
+        dialog = self.dialog()
+        with mock.patch.object(self.win.config_manager, "retroarch_user", None):
+            dialog._sync_retroarch_changes()
+            self.assertFalse(dialog.retroarch_changes_row.get_visible())
+            with mock.patch.object(dialog, "toast") as toast:
+                dialog._on_discard_changes("discard")
+        toast.assert_not_called()

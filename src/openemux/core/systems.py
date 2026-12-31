@@ -165,9 +165,33 @@ SYSTEMS = [
         "id": "GC",
         "display_name": "Nintendo GameCube",
         "aliases": [],
-        "extensions": [".iso", ".gcm", ".ciso", ".rvz"],
+        "extensions": [".iso", ".gcm", ".ciso", ".rvz", ".wia"],
         "thumbnail_system": "Nintendo - GameCube",
         "runtime_core_candidates": ["dolphin_libretro.so"],
+        "icon_name": "applications-games-symbolic",
+    },
+    # The Wii runs on the GameCube's dolphin core, with no BIOS (issue 1513).
+    # `.wad` channels install to a NAND, which is out of scope; `.elf`/`.dol`
+    # are generic. A disc image both consoles take is told apart by its
+    # header on import (core/disc_header.py); in the library the folder decides.
+    {
+        "id": "WII",
+        "display_name": "Nintendo Wii",
+        "aliases": ["nintendowii"],
+        "extensions": [".wbfs", ".iso", ".rvz", ".wia", ".ciso"],
+        "thumbnail_system": "Nintendo - Wii",
+        "runtime_core_candidates": ["dolphin_libretro.so"],
+        "icon_name": "applications-games-symbolic",
+    },
+    # Pokémon Mini on PokeMini (issue 1513), which boots with its own free
+    # BIOS: bios.min is optional.
+    {
+        "id": "POKEMINI",
+        "display_name": "Pokémon Mini",
+        "aliases": ["pokemonmini"],
+        "extensions": [".min"],
+        "thumbnail_system": "Nintendo - Pokemon Mini",
+        "runtime_core_candidates": ["pokemini_libretro.so"],
         "icon_name": "applications-games-symbolic",
     },
     {
@@ -344,8 +368,8 @@ SYSTEMS = [
 #: until it is here). An id with no system yet is skipped.
 CONSOLE_ORDER = (
     # Nintendo
-    "FC", "FDS", "SFC", "N64", "GC",
-    "GB", "VB", "GBC", "GBA", "NDS", "N3DS",
+    "FC", "FDS", "SFC", "N64", "GC", "WII",
+    "GB", "VB", "GBC", "GBA", "POKEMINI", "NDS", "N3DS",
     # Sega
     "SG1000", "SMS", "MD", "MCD", "S32X", "SATURN", "DC",
     "GG",
@@ -418,6 +442,8 @@ FOLDER_ALIASES = {
     "NDS": ("nds", "nintendods"),
     "N3DS": ("n3ds", "3ds", "nintendo3ds", "nintendo3dsfamily"),
     "GC": ("gc", "gamecube", "nintendogamecube"),
+    "WII": ("wii", "nintendowii"),
+    "POKEMINI": ("pokemini", "pokemonmini", "nintendopokemonmini"),
     "O2": ("o2", "odyssey2", "magnavoxodyssey2", "videopac", "philipsvideopac"),
     "SG1000": ("sg1000", "segasg1000"),
     "S32X": ("s32x", "32x", "sega32x"),

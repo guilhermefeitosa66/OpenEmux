@@ -18,17 +18,24 @@ from openemux.ui.bigpicture import theme
 
 #: ``stylesheet(scale)`` before issue 1012, frozen: a sheet with no theme
 #: must stay byte for byte what it was. Re-frozen since only for the rules
-#: issues 1141, 1142, 1392 and 1415 added (the Dreamcast's, the Arcade's,
-#: the Nintendo 3DS's and the PlayStation 2's shelf card colours) and for the icon sizes of issue 1259 (one block of rules added,
+#: issues 1141, 1142, 1392, 1415 and 1513 added (the Dreamcast's, the Arcade's,
+#: the Nintendo 3DS's, the PlayStation 2's, the Wii's and the Pokémon Mini's shelf card colours) and for the icon sizes of issue 1259 (one block of rules added,
 #: and the pause tiles sharing one icon size) and for the two netplay page
 #: rules of issue 1258 (``.bp-netplay-field``, ``.bp-netplay-notice``) and
 #: the Play pair's radius of issue 1274 (``.bp-play-line .bp-plain-button``)
-#: and the bar in a row of issue 1458 (``.bp-row progressbar``), and nothing else.
+#: and the bar in a row of issue 1458 (``.bp-row progressbar``) and the
+#: banner chip and header row of issue 1527 (``.bp-banner-chip``,
+#: ``.bp-games-header``) and the details card of issue 1535 (``.bp-details-*``,
+#: the console stripes, the Play pair's radius moved to ``.bp-details-actions``)
+#: and the focus lift of issue 1534 (no plate: console cards in the accent,
+#: pictures with a shadow and a scale, ``focus_room`` around the scrollers),
+#: and the badge of a game changed in RetroArch of issue 1567
+#: (``.bp-changes-badge``), and nothing else.
 FROZEN = {
-    0.6: "4ec036b789ae5c931efd4d9432df90004b765a014cde5d515652785ffa819e8b",
-    1.0: "514140dbef690ca9d14f204083cdab69f702446e82580bfb92cfbd187d3de06a",
-    1.333: "f4aedec5050895d565930a03a3706a1bc465a8bd76179565a3cac23139eac243",
-    2.2: "e6d947d3f8e5718678ead93760bdd14f747e58a42f7a8d4542f8426889e74738",
+    0.6: "7a010c7a2617b3693ca0f96ea3c5dfaff21dc5030f883473953a9d752adb56c4",
+    1.0: "ea1970c3ff346dba795a09ab389be10d6b378de1af4722de91cb0337a85491ba",
+    1.333: "fe7724e41a673e6fdcc8f8b9856d834b2b4852da3bc587b4ef8640f1cbb85647",
+    2.2: "a1b6322f890adf2a0925b67846143157b9c5d78847b7320466b7671510b4b162",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST
@@ -102,13 +109,27 @@ class UnchangedTest(unittest.TestCase):
         self.assertIn(theme.FOCUS_FILL, css)
 
     def test_the_play_pair_shares_plays_corners(self):
-        """Issue 1274: the secondary beside Play has Play's radius."""
+        """Issues 1274, 1535: Restart beside Continue has its radius and height."""
         css = theme.stylesheet(1.0)
         radius = f"border-radius: {theme.px('radius', 1.0) + 6}px;"
         play = css[css.index(".big-picture .bp-play {"):]
         self.assertIn(radius, play[:play.index("}")])
-        pair = css[css.index(".big-picture .bp-play-line .bp-plain-button {"):]
+        pair = css[css.index(".big-picture .bp-details-actions .bp-plain-button {"):]
         self.assertIn(radius, pair[:pair.index("}")])
+        self.assertIn(f"min-height: {theme.px('play_h', 1.0)}px;", pair[:pair.index("}")])
+        self.assertNotIn("bp-play-line", css)
+
+    def test_the_details_card_wears_its_consoles_stripe(self):
+        """Issue 1535: one stripe colour per console, the accent where there is none."""
+        css = theme.stylesheet(1.0)
+        self.assertIn(theme.stripe_rules(), css)
+        self.assertIn(".big-picture .bp-details-stripe.bp-shelf-fc { background-color: #7A2E2E; }", css)
+        self.assertEqual(len(theme.stripe_rules().splitlines()), len(theme.SHELF_COLORS))
+        stripe = css[css.index(".big-picture .bp-details-stripe {"):]
+        self.assertIn(f"min-height: {theme.px('details_stripe', 1.0)}px;", stripe[:stripe.index("}")])
+        self.assertIn(f"background-color: {theme.ACCENT};", stripe[:stripe.index("}")])
+        backdrop = css[css.index(".big-picture .bp-details-backdrop {"):]
+        self.assertIn(f"opacity: {theme.DETAILS_BACKDROP_OPACITY};", backdrop[:backdrop.index("}")])
 
     def test_the_shelf_colors_stay(self):
         palette = theme.palette_for(defaults("light"), "light")
@@ -316,8 +337,6 @@ class IconProportionTest(unittest.TestCase):
          ".big-picture .bp-play .bp-button-content > image"),
         ("pill_icon", theme.SIZES["row_subtitle"] + 2, theme.ICON_RATIO_BUTTON,
          ".big-picture .bp-pill-button .bp-button-content > image"),
-        ("search_icon", theme.SIZES["page_subtitle"], theme.ICON_RATIO_BUTTON,
-         ".big-picture .bp-search .bp-button-content > image"),
         ("row_icon", theme.SIZES["row_title"], theme.ICON_RATIO_ROW,
          ".big-picture .bp-row-content > image"),
         ("row_trailing_icon", theme.SIZES["row_title"], theme.ICON_RATIO_TRAILING,
@@ -333,7 +352,6 @@ class IconProportionTest(unittest.TestCase):
         ("button_gap", ".big-picture .bp-button-content"),
         ("play_gap", ".big-picture .bp-play .bp-button-content"),
         ("pill_gap", ".big-picture .bp-pill-button .bp-button-content"),
-        ("search_gap", ".big-picture .bp-search .bp-button-content"),
         ("row_gap", ".big-picture .bp-row-content"),
         ("banner_gap", ".big-picture .bp-banner-content"),
     )
@@ -362,7 +380,7 @@ class IconProportionTest(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertEqual(theme.SIZES[token], theme.icon_for(base, ratio))
         # At 1080p, the sizes the plan published.
-        expected = {"button_icon": 27, "play_icon": 29, "pill_icon": 22, "search_icon": 25,
+        expected = {"button_icon": 27, "play_icon": 29, "pill_icon": 22,
                     "row_icon": 32, "row_trailing_icon": 29, "banner_icon": 27,
                     "round_icon": 28, "segment_icon": 28, "button_gap": 12, "row_gap": 16}
         self.assertEqual({k: theme.px(k, 1.0) for k in expected}, expected)
@@ -398,13 +416,85 @@ class IconProportionTest(unittest.TestCase):
                       self.rule(css, ".big-picture .bp-tile.bp-wide image.bp-badge"))
         self.assertIn("-gtk-icon-size: 192px;", self.rule(css, ".big-picture .bp-cover-placeholder"))
 
-    def test_every_pause_tile_icon_is_one_size(self):
-        # The wide tiles (Continue, Restart, Save, Load) and the square ones
-        # alike: the pause menu's own token, not the wide badge's.
-        css = theme.stylesheet(1.0)
-        rule = self.rule(css, ".bp-pause-window .bp-tile.bp-wide image.bp-badge")
-        self.assertIn(f"-gtk-icon-size: {theme.px('pause_icon', 1.0)}px;", rule)
-        self.assertIn(".bp-pause-window .bp-tile image,\n", css)
+    def test_the_pause_sheet_follows_the_scale(self):
+        # Issue 1536: a third of a 1080p screen, sized by the scale, never fixed px.
+        for scale in (0.667, 1.0, 1.5):
+            css = theme.stylesheet(scale)
+            rule = self.rule(css, ".bp-pause-window .bp-pause-sheet")
+            self.assertIn(f"min-width: {theme.px('pause_sheet_w', scale)}px;", rule)
+            title = self.rule(css, ".bp-pause-window .bp-pause-title")
+            self.assertIn(f"font-size: {theme.px('pause_title', scale)}px;", title)
+        self.assertNotIn(".bp-pause-window .bp-tile", theme.stylesheet(1.0))
+
+
+def rule(css, selector):
+    """The declarations of the rule whose selector list ends with ``selector``."""
+    start = css.index(selector + " {")
+    return css[start:css.index("}", start)]
+
+
+class FocusLiftTest(unittest.TestCase):
+    """Issue 1534, Human QA: no focus border, and pictures lift."""
+
+    def setUp(self):
+        self.css = theme.stylesheet(1.0)
+
+    def test_nothing_draws_a_plate_around_an_item(self):
+        self.assertNotIn("box-shadow: 0 0 0 ", self.css)
+        self.assertNotIn("focus_mat", self.css)
+
+    def test_a_console_card_takes_the_accent_at_its_own_size(self):
+        declarations = rule(self.css, ".big-picture .bp-content .bp-shelf-card.bp-shelf-all:focus")
+        self.assertIn(f"background-color: {theme.ACCENT};", declarations)
+        self.assertIn("box-shadow: none;", declarations)
+        self.assertNotIn("transform", declarations)
+        # Every focused console card, the themed console list's (issue 1012) included.
+        for selector in (".big-picture .bp-shelf-card:focus,", ".big-picture .bp-content .bp-shelf-card:focus,"):
+            self.assertIn(selector, self.css)
+
+    def test_the_focused_card_wins_over_a_themed_console_list(self):
+        css = theme.stylesheet(1.0, palette=theme.DEFAULT_PALETTE, console_list="#ABCDEF")
+        themed = ".big-picture .bp-content .bp-shelf-card.bp-shelf-all {"
+        focused = ".big-picture .bp-content .bp-shelf-card.bp-shelf-all:focus {"
+        self.assertIn(themed, css)
+        self.assertIn(focused, css)
+
+    def test_pictures_cast_a_shadow_whatever_the_motion(self):
+        shadow = theme.LIFT_SHADOW.format(y=theme.px("lift_y", 1.0), blur=theme.px("lift_blur", 1.0))
+        self.assertIn(f"box-shadow: {shadow};", rule(self.css, ".big-picture .bp-resume-tile:focus"))
+        self.assertIn(f"box-shadow: {shadow};", rule(self.css, ".big-picture gridview > child:focus-within .rom-cover"))
+        card = rule(self.css, ".big-picture gridview > child:focus-within .rom-card")
+        self.assertIn("background-color: transparent;", card)
+        self.assertIn("box-shadow: none;", card)
+
+    def test_a_cartridge_shadow_follows_its_outline(self):
+        declarations = rule(self.css, ".big-picture gridview > child:focus-within .rom-cover.rom-cartridge")
+        self.assertIn("box-shadow: none;", declarations)
+        self.assertIn("filter: drop-shadow(", declarations)
+
+    def test_the_scale_only_with_animations_on(self):
+        self.assertIn(f"transform: scale({theme.RESUME_LIFT});",
+                      rule(self.css, ".big-picture.animated .bp-resume-tile:focus"))
+        self.assertIn(f"transform: scale({theme.COVER_LIFT});",
+                      rule(self.css, ".big-picture.animated gridview > child:focus-within .rom-card"))
+        # Every scale in the sheet sits under .animated: with reduced motion
+        # (no .animated on the window) only the shadow is drawn.
+        lines = self.css.splitlines()
+        scaled = [i for i, line in enumerate(lines) if "transform: scale(" in line]
+        self.assertEqual(len(scaled), 2)
+        for index in scaled:
+            selector = next(lines[j] for j in range(index, -1, -1) if lines[j].endswith("{"))
+            self.assertTrue(selector.startswith(".big-picture.animated "), selector)
+
+    def test_the_lift_stays_inside_the_room(self):
+        # The resume tile is the largest lifted picture: its overflow and its
+        # shadow fit the scrollers' room, and the grid pads its rows by it.
+        self.assertLess(theme.COVER_LIFT, 1.1)
+        self.assertLess(theme.RESUME_LIFT, theme.COVER_LIFT)
+        room = theme.SIZES["focus_room"]
+        overflow = (theme.RESUME_LIFT - 1) / 2 * theme.SIZES["resume_h"]
+        self.assertGreaterEqual(room, overflow + theme.SIZES["lift_blur"] - theme.SIZES["lift_y"])
+        self.assertIn(f"padding: {theme.px('focus_room', 1.0)}px 0;", rule(self.css, ".big-picture gridview"))
 
 
 class GeneratedCssTest(unittest.TestCase):

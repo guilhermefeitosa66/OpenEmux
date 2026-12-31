@@ -4,7 +4,7 @@ Two columns, Android's (issue 957). On the left the BIOS card, then the
 entries under their headings -- Appearance (Theme, Language), Achievements,
 Artwork, one entry per console ("Snes9x · CRT Geom" under it), Share
 nearby, and General (ROM folder, Controllers, Check for updates, System,
-About); LB and RB walk the tabs. The way out is on the rail (issue 978). A opens an
+About); LB and RB walk the tabs. The way out is on the tab bar (issues 978, 1534). A opens an
 entry on the right, "Choose a setting on the left" until one is; B goes
 back to the list. On the right the rows of that entry, every one a
 full-width card the D-pad walks: A flips a switch in place, opens a
@@ -956,6 +956,9 @@ class CoresSection(Section):
 
     def _build_option_rows(self):
         clear_children(self.options_box)
+        graphics_box = getattr(self, "graphics_box", None)
+        if graphics_box is not None:
+            clear_children(graphics_box)
         self.forget("option:")
         store = self.config.core_options
         for console in self.consoles:
@@ -965,15 +968,21 @@ class CoresSection(Section):
                 continue
             chosen = store.get_for_console(console, core_filename)
             for option in options:
+                if option.graphics and graphics_box is not None:
+                    subtitle, box = self.t(core_options.description_key(option)), graphics_box
+                else:
+                    subtitle, box = console_title(console), self.options_box
                 row = Row(
-                    self.t(option.label_key), console_title(console), kind=ROW_CHOICE,
+                    self.t(option.label_key), subtitle, kind=ROW_CHOICE,
                     value=core_options.value_label(self._option_value(option, chosen), option, self.t),
                     on_activate=lambda console=console, core=core_filename, option=option: self._pick_option(
                         console, core, option
                     ),
                 )
-                self.add(f"option:{console}:{option.key}", row, self.options_box)
+                self.add(f"option:{console}:{option.key}", row, box)
         self.options_group.set_visible(self.options_box.get_first_child() is not None)
+        if graphics_box is not None:
+            self.graphics_group.set_visible(graphics_box.get_first_child() is not None)
 
     @staticmethod
     def _option_value(option, chosen):
@@ -1162,8 +1171,7 @@ class SystemSection(Section):
         self.add("bootstrap_retry", Row(t("settings.system.bootstrap.retry.title"),
                                         t("settings.system.bootstrap.retry.subtitle"), kind=ROW_ACTION,
                                         on_activate=lambda: win._trigger_bootstrap_retry()), setup)
-        # Cores lost after the first boot (issue #512). The Flatpak's cores
-        # belong to RetroArch's own, so the row is not offered there.
+        # Cores lost after the first boot (issue #512).
         running = bool(win._core_repair_running)
         verify = Row(
             t("settings.system.cores.verify.title"),
@@ -1171,7 +1179,6 @@ class SystemSection(Section):
             kind=ROW_ACTION, on_activate=lambda: win._start_core_repair(manual=True),
         )
         verify.set_sensitive(not running)
-        verify.set_visible(not is_running_in_flatpak())
         self.add("verify_cores", verify, setup)
         # Newer builds of the installed cores, only when asked (issue 1360).
         update = Row(
@@ -1180,7 +1187,6 @@ class SystemSection(Section):
             kind=ROW_ACTION, on_activate=lambda: win._start_core_update(),
         )
         update.set_sensitive(not running)
-        update.set_visible(not is_running_in_flatpak())
         self.add("update_cores", update, setup)
 
     def _set_auto_resume(self, active):
@@ -1660,6 +1666,10 @@ class ConsoleSection(VideoSection, CoresSection):
             self.add(f"bezel:{console}", Row(t("prefs.group.bezels"), kind=ROW_CHOICE,
                                              on_activate=lambda: self._pick_bezel(console)), cores_box)
             self._sync_bezel_row(console)
+        # The console's Graphics settings (issue 1530), above the rest.
+        self.graphics_group = self.group(t("graphics.title"), t("graphics.scope.console", console=console_title(console)))
+        self.graphics_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.graphics_group.append(self.graphics_box)
         self.options_group = self.group(t("prefs.group.core_options"), t("prefs.group.core_options.description"))
         self.options_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.options_group.append(self.options_box)
@@ -1933,7 +1943,7 @@ class SettingsPage(BigPage):
         self._stale = set(self.sections) | {"input"}
         self._focus_row = None
         self._build_entries()
-        self.shell.rail.retranslate(t)
+        self.shell.tab_bar.retranslate(t)
         if self.current is not None:
             self.show_section(self.current)
         return GLib.SOURCE_REMOVE

@@ -45,6 +45,17 @@ Comment: The PlayStation 2 icon (issues 1415 and 1515), OpenEmux's own drawing i
  style of OpenEmu's, which has none. Drawn by tools/draw_console_icons.py, the
  same art as the Android app's console_ps2.png.
 
+Files: src/openemux/ui/assets/icons/systems/nintendo_wii__wii_library.png
+ src/openemux/ui/assets/icons/systems/nintendo_wii__wii_library@2x.png
+ src/openemux/ui/assets/icons/systems/pokemon_mini__pokemini_library.png
+ src/openemux/ui/assets/icons/systems/pokemon_mini__pokemini_library@2x.png
+Copyright: 2024-2026 Guilherme Feitoza de Sousa Lima
+License: MIT
+Comment: The Nintendo Wii and Pokémon Mini icons (issue 1513), OpenEmux's own
+ drawings in the style of OpenEmu's, which has neither. Drawn by
+ tools/draw_console_icons.py, the same art as the Android app's console_wii.png
+ and console_pokemini.png.
+
 Files: src/openemux/ui/assets/icons/symbolic/*
 Copyright: GNOME adwaita-icon-theme contributors
 License: LGPL-3 or CC-BY-SA-3.0
@@ -58,22 +69,49 @@ Files: src/openemux/ui/assets/icons/symbolic/hicolor/index.theme
  src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-trophy-symbolic.svg
  src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-tip-symbolic.svg
  src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-statistics-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-bar-exit-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-bar-slow-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-bar-turbo-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-bar-save-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-bar-load-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-bar-layout-symbolic.svg
 Copyright: 2024-2026 Guilherme Feitoza de Sousa Lima
 License: MIT
 Comment: Share nearby's glyph (issue #611), the theme toggle's sun
- (issue #676), the achievements trophy (issue 1026) and the tip bar's
- bulb (issue 1299), OpenEmux's own drawings rather than Adwaita icons.
+ (issue #676), the achievements trophy (issue 1026), the tip bar's
+ bulb (issue 1299) and the in-game bar's glyphs of the quick controller
+ setup (issue 1578), OpenEmux's own drawings rather than Adwaita icons.
  The index.theme beside the icons (issue #626) is OpenEmux's too.
 
 Files: vendors/RetroArch-Linux-x86_64/*
 Copyright: 2010-2025 The RetroArch team and contributors
+ 2026 The OpenEmux project (the OpenEmux patches)
 License: GPL-3+
-Comment: The emulator OpenEmux drives, executed unmodified. These are the
- upstream AppImage's own contents, unwrapped: the binary and the libraries it
- bundles, byte for byte as libretro published them. Provenance and the pinned
- sha256 of both the download and the extracted tree are in
- vendors/manifest.json.
- Source: https://github.com/libretro/RetroArch
+Comment: The emulator OpenEmux drives, run as a separate program:
+ RetroArch 1.22.2 with OpenEmux patches (issue 1557). The tree is the
+ upstream AppImage's own contents, unwrapped: the libraries it bundles are
+ byte for byte as libretro published them, and usr/bin/retroarch is our
+ build of RetroArch 1.22.2 with a small frontend-only patch set (it prints
+ "1.22.2-openemux.3"). Provenance and the pinned sha256 of the downloads and
+ of the assembled tree are in vendors/manifest.json.
+ Corresponding source of the binary: the tag v1.22.2-openemux.3 of
+ https://github.com/guilhermefeitosa66/openemux-retroarch with its build
+ workflow (.github/workflows/openemux-linux.yml, pkg/openemux/); the changes
+ are listed in its CHANGES-openemux.md.
+ Upstream source: https://github.com/libretro/RetroArch
+
+Files: app/bin/retroarch
+Copyright: 2010-2025 The RetroArch team and contributors
+ 2026 Guilherme Feitoza de Sousa Lima
+License: GPL-3+
+Comment: In the Flatpak only: RetroArch 1.22.2 with OpenEmux patches, built
+ by flatpak-builder from the public fork's tag v1.22.2-openemux.3 (commit
+ b3c0555476e1dbcfe2d8fc2f20f9f481c5c6776a), with its changes listed in the
+ fork's CHANGES-openemux.md (issue 1558). The binary is installed as
+ /app/bin/retroarch and linked at the vendored path under /app (the .deb and
+ .rpm do not carry it). Its licence text ships as
+ share/licenses/io.github.guilhermefeitosa66.OpenEmux/RetroArch-COPYING.
+ Source: https://github.com/guilhermefeitosa66/openemux-retroarch
 
 License: MIT
  Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -138,5 +176,7 @@ License: GPL-3+
  FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
  .
  On Debian systems the full text of the GPL-3 is in
- /usr/share/common-licenses/GPL-3. RetroArch's own source is at
- https://github.com/libretro/RetroArch
+ /usr/share/common-licenses/GPL-3, and RetroArch's own copy is
+ /opt/openemux/vendors/RetroArch-COPYING. RetroArch's source is at
+ https://github.com/libretro/RetroArch; the build OpenEmux ships is at
+ https://github.com/guilhermefeitosa66/openemux-retroarch

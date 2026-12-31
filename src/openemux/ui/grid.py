@@ -60,6 +60,7 @@ from openemux.ui.card_layout import (  # noqa: F401  (re-exported)
     columns_and_slack,
     cover_size_for_console,
     cover_size_for_width,
+    FIT_WIDTH_STEP,
     fit_card_width,
     uniform_slot_size,
 )
@@ -71,6 +72,7 @@ from openemux.ui.rom_card import (  # noqa: F401  (re-exported)
     ART_UNRESOLVED,
     CardContext,
     RomEntry,
+    FitRomItem,
     RomItem,
     entry_matches,
     item_for_widget,
@@ -131,6 +133,10 @@ def cards_built():
 #: rebuilds its cards at a new size (issue 1000): a window drag allocates
 #: every frame, and the cards are rebuilt once, at the end of it.
 REFIT_DELAY_MS = 150
+
+#: How many rows of games Big Picture keeps on screen at least: its cards
+#: grow to fill the width, but never so tall that fewer show (issue 1527).
+BIG_PICTURE_ROWS = 2
 
 
 #: GTK's own default, for a display that does not say (issue 1040).
@@ -277,6 +283,20 @@ class RomGrid(Gtk.GridView):
         # to settle.
         self._growth = 0
         self._min_card_width = None
+        # ((viewport height, heading), widest card) from the last time the
+        # height was asked about (issue 1527); see _max_fit_card_width.
+        self._height_cap = None
+        # The relayout waiting to measure the cells, and how many were asked.
+        self._measure_source = None
+        self._measure_attempts = 0
+        # The (window height, view) this grid's cells were measured at.
+        self._measured_for = None
+        # (card size, the probe's height beyond that size).
+        self._card_extra_for = None
+        self._cap_source = None
+        # The page scroller's adjustment whose page size is followed.
+        self._watched_adjustment = None
+        self._page_height_handler = None
         self._pending_growth = 0
         self._refit_source = None
         self._refitted = False
@@ -604,10 +624,14 @@ class RomGrid(Gtk.GridView):
         if abs(vadj.get_value() - target) >= 1:
             vadj.set_value(target)
 
+    def _card_class(self):
+        """Big Picture's cards keep their pinned width (issue 1534)."""
+        return FitRomItem if self._fit_width else RomItem
+
     def _probe_card(self):
         """A card like the ones the factory builds, for measuring only."""
         if self._probe is None:
-            self._probe = RomItem(self._card_ctx)
+            self._probe = self._card_class()(self._card_ctx)
             self._probe.set_margin_top(self._card_margin)
             self._probe.set_margin_bottom(self._card_margin)
         return self._probe
@@ -670,6 +694,13 @@ class RomGrid(Gtk.GridView):
         if self._siblings_source is not None:
             GLib.source_remove(self._siblings_source)
             self._siblings_source = None
+        if self._measure_source is not None:
+            GLib.source_remove(self._measure_source)
+            self._measure_source = None
+        if self._cap_source is not None:
+            GLib.source_remove(self._cap_source)
+            self._cap_source = None
+        self._unwatch_page_height()
         self._refocus_entry = None
         self._stop_fill()
         self._torn_down = True
@@ -868,7 +899,7 @@ class RomGrid(Gtk.GridView):
     def _on_factory_setup(self, _factory, list_item):
         global _cards_built
         _cards_built += 1
-        card = RomItem(self._card_ctx)
+        card = self._card_class()(self._card_ctx)
         # GtkGridView has no row spacing of its own, so the vertical gap is
         # half of it on each card. The horizontal gap comes from the cell
         # being one gap wider than the card centred in it.
@@ -1369,8 +1400,203 @@ class RomGrid(Gtk.GridView):
     def _growth_for(self, available):
         """``(columns, growth)`` for ``available`` pixels of cells."""
         return fit_card_width(
-            max(0, available), self._min_card_allocation_width(), spacing=self._spacing
+            max(0, available), self._min_card_allocation_width(), spacing=self._spacing,
+            max_card_width=self._max_fit_card_width(),
         )
+
+    #: ``{(window height, view mode): (inset, row extra)}`` the Big Picture
+    #: grids share (issue 1527): what a grid adds around its rows, read off
+    #: each awake grid at the top of its page once and used by every grid in
+    #: the same view -- the sleeping groups of "All" and a page entered
+    #: scrolled included, so they agree on the size -- until the window's
+    #: height (and with it the mode's scale) changes. The extra is the most
+    #: any grid measured: a cover taller than the zoom's frame makes its row
+    #: taller, and every console's page must fit two of those.
+    _fit_cell_metrics = None
+
+    #: ``(viewport width, cell measures)`` the sleeping groups were last
+    #: sized for; either changing resizes them.
+    _fit_siblings_key = None
+
+    def _cell_metrics(self):
+        """``(top inset, row extra)``: what the grid adds around its rows.
+
+        The inset is how far below the grid's top the first row starts (its
+        margin and CSS padding); the extra, how much taller a row is than its
+        card's pinned size (the card's padding, margins and title, the
+        cell's own). Measured off the bound cards once per window height and
+        view (``_fit_cell_metrics``); until then a gap stands in for the
+        inset and the probe card for the extra.
+        """
+        root = self.get_root()
+        key = (root.get_height() if root is not None else 0, self.view_mode)
+        shared = RomGrid._fit_cell_metrics or {}
+        if self._measured_for != key:
+            measured = self._measure_cells()
+            if measured is not None:
+                self._measured_for = key
+                # Only the current window height is kept.
+                kept = {k: v for k, v in shared.items() if k[0] == key[0]}
+                if key in kept:
+                    measured = (min(kept[key][0], measured[0]), max(kept[key][1], measured[1]))
+                if kept.get(key) != measured or kept != shared:
+                    kept[key] = measured
+                    RomGrid._fit_cell_metrics = shared = kept
+                    # The page's other groups were sized on the guess.
+                    self._schedule_siblings()
+        if key not in shared:
+            self._schedule_measure()
+            return self._margin + self._spacing, self._card_extra()
+        inset, extra = shared[key]
+        return self._margin + inset, extra
+
+    def _card_extra(self):
+        """The probe card's height beyond its pinned size: the guess until cells are measured."""
+        if self._card_extra_for is None or self._card_extra_for[0] != self._card_size:
+            probe = self._probe_card()
+            extra = max(0, probe.measure(Gtk.Orientation.VERTICAL, -1)[1] - self._card_size[1])
+            self._card_extra_for = (self._card_size, extra)
+        return self._card_extra_for[1]
+
+    #: How many layouts a grid asks for while it waits to measure its cells.
+    MEASURE_ATTEMPTS = 5
+
+    def _schedule_measure(self):
+        """Lay the grid out again shortly, to measure the cells it binds meanwhile.
+
+        The cards are bound after the layout that wanted their measures, and
+        nothing lays the grid out again on its own; a few tries at most, so
+        a grid with nothing to measure does not loop.
+        """
+        if self._measure_source is not None or self._measure_attempts >= self.MEASURE_ATTEMPTS:
+            return
+        self._measure_attempts += 1
+        self._measure_source = GLib.timeout_add(REFIT_DELAY_MS, self._run_measure)
+
+    def _run_measure(self):
+        self._measure_source = None
+        if not self._torn_down:
+            self.queue_resize()
+        return GLib.SOURCE_REMOVE
+
+    def _measure_cells(self):
+        """``(inset, row extra)`` off the bound cards, or None when they cannot tell.
+
+        Only while the grid shows its top row, where the first row sits right
+        under the padding, and only off cards built at the current size: one
+        still at an old size reads the old height. The extra is a cell's
+        height less its card's pinned height, the most of them: a cell is as
+        tall as its row's tallest card, and a cover taller than the zoom's
+        frame makes its whole row taller.
+        """
+        vadjustment = self.get_vadjustment()
+        if vadjustment is not None and vadjustment.get_value() > 0:
+            return None
+        tops, extras = [], []
+        for card in self._bound.values():
+            wrapper = card.get_parent()
+            if (wrapper is None or wrapper.get_height() <= 0 or card.get_height() <= 0
+                    or card.card_size != self._card_size):
+                continue
+            ok, bounds = wrapper.compute_bounds(self)
+            if ok:
+                tops.append(bounds.get_y())
+                extras.append(wrapper.get_height() - self._card_size[1])
+        if not tops:
+            return None
+        return max(0, int(min(tops))), max(0, max(extras))
+
+    def _max_fit_card_width(self):
+        """The widest card that leaves ``BIG_PICTURE_ROWS`` rows on screen (issue 1527).
+
+        Grown to fill the width, a card on a wide page was so tall that one
+        row filled the screen. The visible height is the scroller's: a whole
+        number of rows of this height (CSS padding and the gaps included, and
+        in "All" the group's heading too) has to fit in it. None while the
+        page has no height yet, which leaves the width alone to decide.
+        """
+        scroller = self.get_ancestor(Gtk.ScrolledWindow)
+        self._watch_page_height(scroller)
+        height = scroller.get_height() if scroller is not None else 0
+        if height <= 0:
+            return None
+        heading = 0
+        parent = self.get_parent()
+        if isinstance(parent, GroupedScroll):
+            heading = parent.header_height(self)
+        inset, extra = self._cell_metrics()
+        key = (height, heading, inset, extra)
+        if self._height_cap is not None and self._height_cap[0] == key:
+            return self._height_cap[1]
+        min_width = self._min_card_allocation_width()
+        budget = (height - heading - inset) // BIG_PICTURE_ROWS - extra
+        step = FIT_WIDTH_STEP
+        base = self._base_artwork_width
+
+        def fits(steps):
+            artwork = base + steps * step
+            cover = self._cover_size_for(self._base_frame_path, artwork)
+            return card_size_for(cover, self.mixed_consoles, compact=self.compact)[1] <= budget
+
+        # The narrowest card considered is a quarter of the zoom's: a window
+        # too short even for that keeps it, and scrolls.
+        low = -((base - base // 4) // step)
+        high = max(0, (height * 4) // step)
+        if not fits(low):
+            best = low
+        else:
+            while low < high:
+                middle = (low + high + 1) // 2
+                if fits(middle):
+                    low = middle
+                else:
+                    high = middle - 1
+            best = low
+        cap = min_width + best * step
+        previous = self._height_cap
+        self._height_cap = (key, cap)
+        if previous is not None and previous[1] != cap:
+            # Asked for from a measure, not only a layout: lay out again so
+            # the cards take it, and the page's other groups theirs.
+            self._schedule_measure_relayout()
+        return cap
+
+    def _watch_page_height(self, scroller):
+        """Follow the page's height: the grid's own size does not change with it.
+
+        A taller or shorter page (the header's row reflowing, the window
+        resized) reaches the scroller's page size, never this grid's
+        allocation, so without this the cap would stay the one for the old
+        height.
+        """
+        adjustment = scroller.get_vadjustment() if scroller is not None else None
+        if adjustment is self._watched_adjustment:
+            return
+        self._unwatch_page_height()
+        if adjustment is not None:
+            self._watched_adjustment = adjustment
+            self._page_height_handler = adjustment.connect(
+                "notify::page-size", lambda *_a: self._schedule_measure_relayout()
+            )
+
+    def _unwatch_page_height(self):
+        if self._watched_adjustment is not None:
+            self._watched_adjustment.disconnect(self._page_height_handler)
+        self._watched_adjustment = None
+        self._page_height_handler = None
+
+    def _schedule_measure_relayout(self):
+        """A new height cap: this grid and its page's groups lay out again."""
+        if self._cap_source is None:
+            self._cap_source = GLib.idle_add(self._run_cap_relayout)
+
+    def _run_cap_relayout(self):
+        self._cap_source = None
+        if not self._torn_down:
+            self.queue_resize()
+            self._fit_while_awake()
+            self._schedule_siblings()
+        return GLib.SOURCE_REMOVE
 
     def _fit_columns(self, available):
         """Big Picture's ``(columns, slack)``, and the cards resized to match.
@@ -1384,8 +1610,12 @@ class RomGrid(Gtk.GridView):
         """
         columns, growth = self._growth_for(available)
         viewport = available + 2 * self._margin
-        if viewport != RomGrid._fit_viewport:
+        # The sleeping groups follow the width, and the cells' measures the
+        # height cap is worked out from (issue 1527).
+        siblings_key = (viewport, RomGrid._fit_cell_metrics)
+        if viewport != RomGrid._fit_viewport or siblings_key != RomGrid._fit_siblings_key:
             RomGrid._fit_viewport = viewport
+            RomGrid._fit_siblings_key = siblings_key
             self._schedule_siblings()
         if growth != self._growth:
             self._schedule_refit(growth)
@@ -1416,6 +1646,20 @@ class RomGrid(Gtk.GridView):
         if growth != self._growth:
             self._size_cards(growth)
 
+    def _fit_while_awake(self):
+        """Rebuild an awake grid's cards if its height cap moved their size (issue 1527).
+
+        Asked for directly, not through a relayout: a grid whose width did
+        not change is not necessarily allocated again, and the new cap
+        would wait for the next resize.
+        """
+        if not self._fit_width or not self._awake or not RomGrid._fit_viewport:
+            return
+        growth = self._growth_for(RomGrid._fit_viewport - 2 * self._margin)[1]
+        if growth != self._growth:
+            self._schedule_refit(growth)
+        self.queue_resize()
+
     def _schedule_siblings(self):
         """Resize the page's sleeping groups once the width stops changing.
 
@@ -1441,6 +1685,8 @@ class RomGrid(Gtk.GridView):
             for grid in parent.grids():
                 if grid is not self and isinstance(grid, RomGrid):
                     grid._fit_while_asleep()
+                    # An awake one takes its new height cap (issue 1527).
+                    grid._fit_while_awake()
             parent.queue_resize()
         return GLib.SOURCE_REMOVE
 

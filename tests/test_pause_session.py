@@ -90,3 +90,11 @@ class ThePauseSession(SessionCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SettingACoreOption(SessionCase):
+    """Issue 1530: a Graphics value changed from the pause menu."""
+
+    def test_it_sends_the_key_and_the_value(self):
+        self.assertTrue(self.session.set_core_option("dolphin_efb_scale", "3"))
+        self.assertEqual(self.sent, ["SET_CORE_OPTION dolphin_efb_scale 3"])

@@ -22,7 +22,7 @@ them.
 |---|---|
 | F11 | F11 |
 | The pad's Guide/Home/PS button | The same button |
-| The header-bar button (a screen icon, next to Search) | "Back to desktop", last on the rail |
+| The header-bar button (a screen icon, next to Search) | "Back to desktop", the screen icon at the tab bar's right end |
 | Main menu › Big Picture | |
 | `openemux --big-picture` | |
 | Settings › System › "Start in Big Picture" | |
@@ -38,7 +38,7 @@ the accelerator is gone; the shortcuts window still lists F11.
 The desktop layout is never torn down. The window holds both layouts in a
 stack; entering the mode moves the window's page stack (the grids, the
 grouped pages, the empty states, the search's "no match" page) under the
-games page's chips and gives it back on the way out, so leaving lands on exactly
+games page's console strip and gives it back on the way out, so leaving lands on exactly
 the desktop that was there, on the same page. Settings changed in either
 layout are the same config.
 
@@ -49,25 +49,28 @@ The pad means the same thing on every page:
 | Button | Everywhere | On the games |
 |---|---|---|
 | D-pad, left stick | Move the focus | Move between cards; Up/Down cross console groups on All |
-| A | Open / confirm / change | Show the game in the detail pane; hold for selection mode |
-| B | Back one level; on a tab's first page, back to the Library; never leaves the mode | Back to the Shelf (from the pane, back to the grid) |
-| X | The page's secondary action | Favorite |
-| Y | The page's other action (Order on the Shelf, Share in the pane) | The game's options |
-| LB / RB | The tabs, from a tab's first page; the games beside one on an expanded game | The console chips |
-| LT / RT | Shift on the text keyboard; range in selection mode | Range selection |
+| A | Open / confirm / change | Open the game's detail card; hold for selection mode |
+| B | Back one level; on a tab's first page, back to Home; never leaves the mode | Back to Home (to Collections from a collection's games; from the card, back to the grid) |
+| X | The page's secondary action (the star on a Home game) | Favorite |
+| Y | The page's other action (Details on a Home game, Order on a Home console card, the options on the card) | The game's options |
+| LB / RB | The tabs, from any page; the games beside one on the detail card, the sections of Settings and Statistics | The tabs |
+| LT / RT, pressed | The Library's console strip, before or after, from anywhere on the games page; Shift on the text keyboard | The console before or after, the focus kept on the games |
+| LT / RT, held | Range in selection mode | Range selection |
 | View (Select / Share / −) | Search: the on-screen keyboard | |
-| Menu (Start / Options / +) | Search (Done on the keyboard) | Multi-select |
+| Menu (Start / Options / +) | Search (Done on the keyboard) | The Sort chip, Filter beside it |
 | Guide / Home / PS | Leave Big Picture; during a game, the pause menu | |
 
-With a keyboard: arrows, Enter, Escape as B, Tab and Shift+Tab as the
-shoulders, Ctrl+D as X, Alt+Enter as Y, Ctrl+F as View, Menu as Menu, F11
-as Guide. Escape, like B, never leaves the mode. The hint bar, centered as
+Multi-select is holding A on a game (issue 1534 gave Menu to Sort and
+Filter). With a keyboard: arrows, Enter, Escape as B, Tab and Shift+Tab as
+the shoulders, Page Up and Page Down as the triggers' press, Ctrl+D as X,
+Alt+Enter as Y, Ctrl+F as View, Menu for multi-select (a key has no hold),
+F11 as Guide; Up from the games reaches Sort and Filter. Escape, like B, never leaves the mode. The hint bar, centered as
 on Android, always shows what the buttons do, with the letters of the pad
 in hand (Xbox, PlayStation, Nintendo or generic, or the keys when a
 keyboard is driving); the confirm key is drawn filled in the accent.
 
-The contexts the navigator tells apart (`ui/navigation.py`): the Shelf,
-the games page, the detail pane, the tab rail, a page of rows, the
+The contexts the navigator tells apart (`ui/navigation.py`): Home,
+the games page, the detail card, the tab bar, a page of rows, the
 on-screen keyboard, the grid and its multi-select, the file browser and the
 pause menu, plus the desktop's own dialog and popover contexts. Dialogs
 that remain dialogs (share nearby, the welcome tour, the import's "which
@@ -76,28 +79,49 @@ the theme.
 
 ## The pages
 
-- **The rail**: the app's logo, then Library, Recent, Import and Settings,
-  the tab on screen on an accent pill; last, "Back to desktop", drawn like a
-  tab but an action: A leaves the mode, LB and RB skip it (issue 978).
-- **Shelf** (the Library tab's first page): "Shelf", "N consoles · M
-  games", a "Search all consoles" field and "Import ROMs"; the task banners
-  (a running task with its progress, a newer release); then the cards three
-  to a row: All games, Favorites, the playlists, and one card per console
-  in the console's own color (`core/big_picture_shelf.py`, copied from
-  Android's `Console.kt`) with its art, short code, name and count.
-- **The games** of a scope, list-detail: on the left the back link, the
-  eyebrow, title and count, the console chips (LB/RB), the filter chips
-  with counts (`core/library_facets.py`), the view's name with the
-  Cartridges / Covers / List switch (Big Picture's own view, the desktop's
-  untouched), and the window's own page for the scope, borrowed; on the
-  right the detail pane.
-- **The detail pane** (`ui/bigpicture/details.py`): expand, favorite and
-  share; the art with "Search artwork…"; the title with its pencil; "Console
-  · Core · played"; Play (Continue with an automatic state); the save states;
-  Core, Shader (with a DEFAULT tag for the console's value), cartridge color,
-  playlists and "Save history" (the in-game save's copies; A on one asks,
-  then restores it). Expanded, it is a page and LB/RB walk the games.
-- **Recent**: the last 12 games played, with their last state's screenshot.
+- **The tab bar** (issue 1534, the first part of the redesign in issue
+  1528): across the top of every page, the app's logo, the shoulders' names
+  and five tabs (Home, Library, Collections, Import, Settings), the tab on
+  screen on an accent pill; at the right, Search and "Back to desktop" as
+  round buttons, actions rather than tabs, which LB and RB never land on
+  (issue 978). Up from a page's top row reaches the tab on screen; Down
+  comes back.
+- **Home** (the first page): the task banners; "Jump back in", the eight
+  games played last as wide tiles (the newest state's screenshot, else the
+  cover, with when and how long), A continuing the game as Play does, X its
+  star, Y its details, and "See all" for the recent list; then "Consoles",
+  tall cards for All games and every console with games, in the console's
+  own color (`core/big_picture_shelf.py`, copied from Android's
+  `Console.kt`), A opening the Library on it. An empty library shows the
+  empty state with "Import ROMs".
+- **Collections**: Favorites, the Trophy Case, Hidden and every playlist
+  as cards three to a row; A opens the collection's games over the tab with
+  a "‹ Collections" link back.
+- **The Library**: the games of All games or a console, across the whole
+  width: one header row (issue 1527) with the title and count, the Sort
+  and Filter chips (Sort offers the desktop's orders; Filter any number of
+  `core/library_facets.py` facets with their counts), the Cartridges /
+  Covers / List switch (Big Picture's own view, the desktop's untouched)
+  and the running task, a newer release and the cores offer as chips; then
+  the console strip, walked by LT and RT; then the window's own page for the
+  scope, borrowed, its cards never so tall that fewer than two rows show.
+  It opens on the console it last showed while the mode is on. A game's
+  details open as a card over it.
+- **The detail card** (`ui/bigpicture/details.py`, issue 1535): A on a
+  game opens a card over a still, dimmed image of the page it came from,
+  with a stripe of the console's colour along its top. On the left the art
+  with "Search artwork…"; on the right, scrolling on its own, the console's
+  icon and name, the title with its pencil, "Console · Core · played", one
+  row of Continue (Play without an automatic state), Restart (start fresh),
+  ★ (favorite) and ⋯ (the options sheet), the save states and starting
+  points, then Play together, Status, Core, Shader (with a DEFAULT tag for
+  the console's value), Graphics, cartridge color, playlists, "Save history"
+  (the in-game save's copies; A on one asks, then restores it), Steam and
+  Hide. B closes it on the same game in the grid, X is favorite, Y the
+  options, LB/RB the previous / next game inside the card. It is still a
+  page of the stack, so every chooser it opens works as on any page.
+- **Recent** ("See all" on Home): the last 12 games played, with their last
+  state's screenshot, and the Statistics row.
 - **Import**: Choose files, Choose a whole folder (both open the pad file
   browser: folders first, A enters or marks, X marks, Y imports, B goes up),
   Receive games, and every console's accepted formats.
@@ -107,14 +131,21 @@ the theme.
   desktop dialog calls; Big Picture asks before the irreversible actions.
 - **The launch splash**: the game's art and "Starting <core>" until the
   game's window takes the screen; a launch that fails says why there.
-- **The pause menu** (`ui/bigpicture/pause_menu.py`): the gesture is
-  watched by the pad reader during a game (`core/pause_trigger.py`; Guide by
-  default, or hold Start, Start + Select, L3 + R3, off); the game is paused
-  over the command channel and a full-screen window shows Continue, Restart,
-  Save and Load with the slot slider, See all, Fast forward, Slow motion,
-  Screenshot, Audio, RetroArch's menu and Quit (`core/pause_session.py`).
-  If the window cannot come to the front in two seconds, RetroArch's own
-  menu opens instead.
+- **The pause menu** (`ui/bigpicture/pause_menu.py`, issue 1536): the
+  gesture is watched by the pad reader during a game (`core/pause_trigger.py`;
+  Guide by default, or hold Start, Start + Select, L3 + R3, off); the game is
+  paused over the command channel and a full-screen window comes up over it.
+  Behind, the game's newest save-state screenshot, else its cover, blurred and
+  dimmed (none: the dark); at the top left, a note naming the gesture ("Guide
+  opened the menu · the game is paused"); on the right, a full-height side
+  sheet: the game's thumbnail, title, "Paused · <console>", the HARDCORE tag
+  and "Playing for 12 min · <core>", then one row per verb, in this order:
+  Continue, Save, Load, the slot slider, See all, Screenshot, Fast forward,
+  Slow motion, Audio, Starting point, Graphics, Restart, RetroArch's menu and
+  Quit (`core/pause_session.py`), scrolling on a short screen, and the pad's
+  hints at its foot (the main window's bar is behind the game, so the sheet
+  carries its own). B and Guide resume, LB/RB step the slot. If the window
+  cannot come to the front in two seconds, RetroArch's own menu opens instead.
 
 ## Scale and theme
 
@@ -126,13 +157,14 @@ when the window changes size or the setting moves.
 The palette is the Android app's dark one, always, whatever the desktop's
 theme (the style manager is forced dark while the mode is on and given back
 after). The controller focus is issue 951's: the focused item's background
-takes a deeper purple, nothing is drawn around it; art items (a card, a
-cartridge) sit on a plate of that tone.
+takes a deeper purple, nothing is drawn around it. A console card takes the
+accent instead, and a picture (a "Jump back in" tile, a cover, a cartridge)
+lifts: a drop shadow and, with animations on, a slight scale (issue 1534).
 
 ## What stayed out, and why
 
 - Skins, the skin editor and the touch controls: phone things.
-- The pause menu's Shader and Screens tiles: the command channel has no
+- The pause menu's Shader and Screens rows: the command channel has no
   verb to set a shader by path, and the desktop has no DS layout choice.
 - A live frame of the game behind the pause menu: grabbing one needs a
   screenshot round trip through RetroArch.

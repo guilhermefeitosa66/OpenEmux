@@ -366,7 +366,7 @@ class CanonicalOrderTests(unittest.TestCase):
     """
 
     EXPECTED = (
-        "FC", "FDS", "SFC", "N64", "GC", "GB", "VB", "GBC", "GBA", "NDS", "N3DS",
+        "FC", "FDS", "SFC", "N64", "GC", "WII", "GB", "VB", "GBC", "GBA", "POKEMINI", "NDS", "N3DS",
         "SG1000", "SMS", "MD", "MCD", "S32X", "SATURN", "DC", "GG",
         "PS", "PS2", "PSP",
         "ARCADE",

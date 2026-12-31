@@ -27,6 +27,7 @@ into the Android repository.
 
     tools/export_controller_art.py                      # every console
     tools/export_controller_art.py N64 PS               # only these
+    tools/export_controller_art.py WII_CLASSIC          # one Wii controller
     tools/export_controller_art.py --android DIR        # another checkout
     tools/export_controller_art.py --skins DIR          # a folder of <CONSOLE>.zip
 """
@@ -61,7 +62,49 @@ CONTROL_TYPES = ("button", "keypad", "dpad", "stick")
 
 FORMAT = 1
 
-ZIP_NAME_RE = re.compile(r"^([A-Z0-9]+)\.zip$")
+#: Keys a skin paints into its background that mean nothing on the desktop.
+#: The Wii's packages draw the Android app's Controller key, the menu key's
+#: twin a quarter of its height under it (issue 1519), which opens the
+#: in-game controller sheet the desktop does not have (issue 1513): it is
+#: covered with the background beside it. By package, not by the skin's
+#: console: the GameCube controller's package (``WII_GAMECUBE``) says it is
+#: the GameCube's, and carries the key too.
+TWIN_UNDER_MENU = {"WII"}
+
+
+def has_twin_key(package_name):
+    """Whether the package `package_name` (its zip's stem) draws the twin key:
+    the Wii's own and each Wii controller's, ``WII_REMOTE`` and the rest."""
+    return any(package_name == c or package_name.startswith(c + "_") for c in TWIN_UNDER_MENU)
+
+#: How much of the key's surroundings is covered too: its shadow and rim.
+TWIN_MARGIN = 14
+
+
+def cover_twin_key(background, layout):
+    """Cover the key a quarter of the menu key's height under it with the
+    background around it: each row blends the pixel left of the key into the
+    one right of it, so the skin's gradient and vignette carry on."""
+    menu = next((e for e in layout.get("elements", []) if e.get("id") == "menu"), None)
+    if menu is None:
+        return background
+    x0 = menu["x"] - TWIN_MARGIN
+    y0 = menu["y"] + menu["height"] * 5 // 4 - TWIN_MARGIN
+    width = menu["width"] + 2 * TWIN_MARGIN
+    height = menu["height"] + 2 * TWIN_MARGIN
+    covered = background.copy()
+    pixels = covered.load()
+    for y in range(y0, y0 + height):
+        left, right = pixels[x0 - 1, y], pixels[x0 + width, y]
+        for dx in range(width):
+            t = (dx + 1) / (width + 1)
+            pixels[x0 + dx, y] = tuple(round(a + (b - a) * t) for a, b in zip(left, right))
+    return covered
+
+#: A console's default skin, ``<CONSOLE>.zip``, or one of its controllers',
+#: ``<CONSOLE>_<CONTROLLER>.zip`` (the Wii's, issue 1576). The colour variants
+#: live in subfolders and are never read.
+ZIP_NAME_RE = re.compile(r"^([A-Z0-9]+(?:_[A-Z0-9]+)?)\.zip$")
 
 
 class ExportError(Exception):
@@ -166,6 +209,8 @@ def export_console(package, out_dir, scale=SCALE):
     if background is None:
         raise ExportError(f"{package.path.name}: no {SOURCE_LAYOUT}/{background_name} image")
     background = background.resize((width, height), Image.LANCZOS) if background.size != (width, height) else background
+    if has_twin_key(package.path.stem):
+        background = cover_twin_key(background, layout)
     crop = background.crop((0, top, width, height))
     crop_size = (round(width * scale), round(height * scale) - round(top * scale))
     crop = crop.resize(crop_size, Image.LANCZOS)
@@ -216,7 +261,7 @@ def export_console(package, out_dir, scale=SCALE):
 
 
 def skins_to_export(skins_dir, consoles=None):
-    """The default skin zips in `skins_dir`, `<CONSOLE>.zip`, sorted."""
+    """The skin zips in `skins_dir`, `<CONSOLE>.zip` and `<CONSOLE>_<CONTROLLER>.zip`, sorted."""
     found = {}
     for path in sorted(Path(skins_dir).glob("*.zip")):
         match = ZIP_NAME_RE.match(path.name)

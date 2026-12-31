@@ -178,6 +178,21 @@ class TheRows(InputSectionCase):
         self.assertEqual(self.current(), "257")
         self.pick(CORE_DEFAULT)
         self.assertIsNone(self.config.input_profiles.get_controller_type("SFC"))
+        self.assertEqual(row.subtitle_label.get_label(), self.said("input.controller_type.subtitle"))
+
+    def test_the_wii_offers_automatic_first(self):
+        # Issue 1513: no choice is the game's own controller, never the core's.
+        section = self.section
+        section.select_console("WII")
+        row = section.controller_type_row
+        self.assertTrue(row.get_visible())
+        self.assertEqual(self.value_of(row), self.said("input.controller_type.automatic"))
+        self.assertEqual(row.subtitle_label.get_label(), self.said("input.controller_type.subtitle.wii"))
+        row.emit("clicked")
+        self.assertEqual(self.options(), [CORE_DEFAULT, "769", "513", "1", "1025", "1537"])
+        self.pick("513")
+        self.assertEqual(self.config.input_profiles.get_controller_type("WII"), 513)
+        self.assertEqual(self.value_of(row), "WiiMote (sideways)")
 
     def test_the_stick_rows_write_the_profile_as_they_change(self):
         section = self.section
@@ -576,6 +591,32 @@ class TheDrawing(InputSectionCase):
         self.remap("save_state")
         self.assertEqual(section.drawing_caption.get_text(), focused)
         self.assertFalse(section.drawing_caption.has_css_class("accent"))
+
+    def test_the_wii_draws_the_controller_picked_and_arcade_has_one(self):
+        # Issue 1576, as on the desktop page.
+        section = self.section
+        section.select_console("ARCADE")
+        self.assertTrue(section.drawing_group.get_visible())
+        self.assertEqual(section._drawing_shown, "ARCADE")
+        section.select_console("WII")
+        nunchuk = section._drawing
+        self.assertEqual(section._drawing_shown, "WII")
+        section.controller_type_row.emit("clicked")
+        self.pick("513")
+        self.assertIsNot(section._drawing, nunchuk)
+        self.assertEqual(section._drawing_shown, "WII_SIDEWAYS")
+        section.controller_type_row.emit("clicked")
+        self.pick(CORE_DEFAULT)
+        self.assertEqual(section._drawing_shown, "WII")
+        self.assertIn("l_up", section._drawing.buttons)
+
+    def test_the_drawing_reads_no_profile_where_it_does_not_vary(self):
+        section = self.section
+        with mock.patch.object(self.config.input_profiles, "get_controller_type") as read:
+            for console in ("GB", "N64", "DC"):
+                section.select_console(console)
+                self.assertIsNotNone(section._drawing)
+        read.assert_not_called()
 
     def test_a_device_change_keeps_the_drawing_and_a_console_change_replaces_it(self):
         section = self.section

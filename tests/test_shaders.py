@@ -90,6 +90,73 @@ class ShaderConfigStoreTests(unittest.TestCase):
             self.assertIsNone(store.get_rom_shader(new))
 
 
+class TheLcdEraConsolesStartWithNoShaderTests(unittest.TestCase):
+    """GC, Wii, 3DS, Dreamcast, PSP and PS2 start with the raw picture (issue 1549)."""
+
+    NO_SHADER = ("GC", "WII", "N3DS", "DC", "PSP", "PS2")
+
+    def _store(self, tmp_dir):
+        return ShaderConfigStore(config_file=Path(tmp_dir) / "shaders.config")
+
+    def test_their_default_is_disabled(self):
+        for console in self.NO_SHADER:
+            with self.subTest(console=console):
+                self.assertEqual(resolve_default_shader_id(console), DISABLED_SHADER_ID)
+        # An alias reaches the same answer.
+        self.assertEqual(resolve_default_shader_id("3ds"), DISABLED_SHADER_ID)
+
+    def test_every_other_console_keeps_its_default(self):
+        for console in ("GB", "GBC", "GBA", "POKEMINI", "NDS"):
+            with self.subTest(console=console):
+                self.assertEqual(resolve_default_shader_id(console), "dot")
+        for console in ("FC", "SFC", "MD", "PS", "N64"):
+            with self.subTest(console=console):
+                self.assertEqual(resolve_default_shader_id(console), "geom-crt")
+
+    def test_a_fresh_config_answers_disabled_for_them(self):
+        with TemporaryDirectory() as tmp_dir:
+            store = self._store(tmp_dir)
+            for console in self.NO_SHADER:
+                with self.subTest(console=console):
+                    self.assertEqual(store.get_console_shader(console), DISABLED_SHADER_ID)
+                    self.assertEqual(
+                        store.get_effective_shader(f"/games/{console}/Game.iso", console),
+                        DISABLED_SHADER_ID,
+                    )
+
+    def test_a_shader_the_user_picked_is_kept(self):
+        with TemporaryDirectory() as tmp_dir:
+            store = self._store(tmp_dir)
+            store.set_console_shader("PS2", "zfast-crt")
+            rom = "/games/GC/Game.iso"
+            store.set_rom_shader(rom, "GC", "dot")
+            reloaded = self._store(tmp_dir)
+            self.assertEqual(reloaded.get_console_shader("PS2"), "zfast-crt")
+            self.assertEqual(reloaded.get_effective_shader(rom, "GC"), "dot")
+            self.assertEqual(reloaded.get_console_shader("GC"), DISABLED_SHADER_ID)
+
+    def test_the_old_default_written_in_the_file_is_kept(self):
+        # Nothing ever stored it (an override equal to the default was dropped),
+        # but a file edited by hand may carry it: it is a pick, and stays one.
+        with TemporaryDirectory() as tmp_dir:
+            store = self._store(tmp_dir)
+            store.config_file.write_text(
+                "console_overrides:\n  GC: geom-crt\n  N3DS: dot\n", encoding="utf-8"
+            )
+            self.assertEqual(store.get_console_shader("GC"), "geom-crt")
+            store.set_show_all_shaders(True)
+            reloaded = self._store(tmp_dir).load()["console_overrides"]
+            self.assertEqual(reloaded, {"GC": "geom-crt", "N3DS": "dot"})
+
+    def test_picking_disabled_for_them_stores_nothing(self):
+        with TemporaryDirectory() as tmp_dir:
+            store = self._store(tmp_dir)
+            store.set_console_shader("PSP", "disabled")
+            store.set_console_shader("SFC", "disabled")
+            overrides = self._store(tmp_dir).load()["console_overrides"]
+            self.assertEqual(overrides, {"SFC": DISABLED_SHADER_ID})
+
+
 class ShaderCatalogTests(unittest.TestCase):
     """Which preset a driver gets. The backend is not a preference (issue #366).
 

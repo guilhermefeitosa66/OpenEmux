@@ -127,9 +127,10 @@ class ReleaseRecipeTests(unittest.TestCase):
         self.assertIn('noextract=("$_appimage")', self.recipes["openemux-appimage"])
 
     def test_architectures(self):
-        # Built from source with the distribution's emulator: any. The release
-        # ships its Arch package and AppImage for x86_64 only.
-        self.assertRegex(self.recipes["openemux"], r"(?m)^arch=\('any'\)$")
+        # Built from source with our RetroArch on x86_64 and the
+        # distribution's on aarch64 (issue 1557). The release ships its Arch
+        # package and AppImage for x86_64 only.
+        self.assertRegex(self.recipes["openemux"], r"(?m)^arch=\('x86_64' 'aarch64'\)$")
         self.assertRegex(self.recipes["openemux-bin"], r"(?m)^arch=\('x86_64'\)$")
         self.assertRegex(self.recipes["openemux-appimage"], r"(?m)^arch=\('x86_64'\)$")
 
@@ -137,9 +138,17 @@ class ReleaseRecipeTests(unittest.TestCase):
         release_pkg = _read("packaging/arch/PKGBUILD")
         theirs = set(_names(_array(release_pkg, "depends")))
         self.assertTrue(theirs)
+        # The same tree on x86_64, so the same dependencies, and the
+        # distribution's RetroArch only where there is no tree (issue 1557).
         source = set(_names(_array(self.recipes["openemux"], "depends")))
-        self.assertEqual(source - {"retroarch"}, theirs)
-        self.assertIn("retroarch", source)
+        self.assertEqual(source, theirs)
+        # In arrays .SRCINFO carries, never an `if` on $CARCH: the file is
+        # written on x86_64 and AUR helpers read nothing else.
+        self.assertEqual(_names(_array(self.recipes["openemux"], "depends_aarch64")), ["retroarch"])
+        self.assertEqual(_names(_array(self.recipes["openemux"], "optdepends_x86_64")),
+                         ["retroarch: use the distribution RetroArch instead of the bundled one"])
+        self.assertNotIn("$CARCH\" = 'aarch64'", self.recipes["openemux"])
+        self.assertEqual(_names(_array(self.recipes["openemux"], "makedepends_x86_64")), ["7zip"])
         binary = set(_names(_array(self.recipes["openemux-bin"], "depends")))
         self.assertEqual(binary, theirs)
         self.assertEqual(
@@ -192,6 +201,33 @@ class ReleaseRecipeTests(unittest.TestCase):
         for name in ("openemux-bin", "openemux-appimage"):
             with self.subTest(package=name):
                 self.assertRegex(self.recipes[name], r"(?m)^options=\('!strip' '!debug'\)$")
+        self.assertRegex(self.recipes["openemux"],
+                         r"(?m)^options=\('!strip' '!debug' '!lto' '!buildflags'\)$")
+
+    def test_the_source_package_pins_the_manifests_retroarch(self):
+        # Issue 1557: the x86_64 downloads are the vendor manifest's two, with
+        # its hashes, named as the vendor script caches them -- so it uses
+        # them as they are and checks the tree it builds with them.
+        import importlib.util
+        import json
+
+        manifest = json.loads(_read("vendors/manifest.json"))["artifacts"]["linux-x86_64"]
+        binary = manifest["patched_binary"]
+        spec = importlib.util.spec_from_file_location(
+            "vendor_retroarch", Path(__file__).resolve().parents[1] / "scripts" / "vendor_retroarch.py")
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        archive = script.cache_path("linux-x86_64", manifest["url"]).name
+        ours = script.cache_path("linux-x86_64", binary["url"]).name
+        pkgbuild = self.recipes["openemux"]
+        self.assertEqual(_names(_array(pkgbuild, "source_x86_64")),
+                         [f"{archive}::{manifest['url']}", f"{ours}::{binary['url']}"])
+        self.assertEqual(_names(_array(pkgbuild, "sha256sums_x86_64")),
+                         [manifest["sha256"], binary["sha256"]])
+        self.assertIn(f"noextract=('{archive}')", pkgbuild)
+        self.assertIn(f'ln -sf "$srcdir/{archive}" vendors/.cache/', pkgbuild)
+        self.assertIn(f'ln -sf "$srcdir/{ours}" vendors/.cache/', pkgbuild)
+        self.assertIn("python scripts/vendor_retroarch.py linux-x86_64", pkgbuild)
 
     def test_licences_land_where_arch_keeps_them(self):
         for name in ("openemux", "openemux-appimage"):

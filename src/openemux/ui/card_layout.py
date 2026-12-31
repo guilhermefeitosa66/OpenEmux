@@ -86,9 +86,12 @@ CONSOLE_COVER_ASPECTS = {
     "FC": 0.73,
     "FDS": 0.98,
     "GB": 1.00,
+    "POKEMINI": 0.98,
     "GBA": 1.00,
     "GBC": 1.00,
     "GC": 0.71,
+    # Measured on the Android side (issue 1511): the keep case's insert.
+    "WII": 0.71,
     "GG": 0.71,
     "INTV": 0.72,
     "LYNX": 1.12,
@@ -190,7 +193,8 @@ def columns_and_slack(available, card_width, item_count, spacing=GRID_SPACING):
 FIT_WIDTH_STEP = 4
 
 
-def fit_card_width(available, min_card_width, spacing=GRID_SPACING, step=FIT_WIDTH_STEP):
+def fit_card_width(available, min_card_width, spacing=GRID_SPACING, step=FIT_WIDTH_STEP,
+                   max_card_width=None):
     """Big Picture's columns: as many large cards as fit, grown to fill the row.
 
     ``min_card_width`` is the card at Big Picture's own size, CSS padding
@@ -200,14 +204,26 @@ def fit_card_width(available, min_card_width, spacing=GRID_SPACING, step=FIT_WID
     steps of ``step`` pixels. Returns ``(columns, growth)``: the column count, and how many
     pixels wider than ``min_card_width`` every card is drawn.
 
+    ``max_card_width`` is the widest card the page's height has room for
+    (issue 1527: two rows of games on screen). The cards never grow past it,
+    and when even the floor is wider they are drawn narrower than the floor,
+    by whole steps -- the growth is negative then -- which leaves room for
+    more columns.
+
     The growth depends on the width only, never on how many games there are:
     a console with two games draws them at the size forty would get.
     """
-    cell = max(1, min_card_width + spacing)
+    step = max(1, int(step))
+    floor = min_card_width
+    if max_card_width is not None and max_card_width < min_card_width:
+        floor -= -(-(min_card_width - max_card_width) // step) * step
+    cell = max(1, floor + spacing)
     columns = max(1, available // cell)
     spare = available // columns - cell
-    step = max(1, int(step))
-    return columns, max(0, spare) // step * step
+    growth = max(0, spare) // step * step
+    if max_card_width is not None:
+        growth = min(growth, max(0, max_card_width - floor) // step * step)
+    return columns, floor - min_card_width + growth
 
 
 def cartridge_frame_svg(console, color=None):

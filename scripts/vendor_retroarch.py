@@ -37,6 +37,14 @@ the *download* -- an upstream archive that changed under a URL we already
 recorded. ``tree_sha256`` pins what unpacking it produced, which is what
 actually ships, and is the only one ``--verify`` can check once the archive
 itself is gone from the cache.
+
+An entry may also carry a ``patched_binary`` (issue 1557): RetroArch with
+OpenEmux patches, built from the public fork and published with its sha256.
+It is written over the upstream tree's own binary after unpacking, so the
+libraries and the rest of the tree stay libretro's bytes and only the
+executable is ours; ``tree_sha256`` then pins the result. Its hash is
+published beside it, so unlike libretro's downloads it is never trusted on
+first use: an entry without one is an error.
 """
 
 import argparse
@@ -447,6 +455,48 @@ def extract_app_from_dmg(archive, dest):
     return dest
 
 
+def apply_patched_binary(name, entry, dest):
+    """Write the entry's ``patched_binary`` over the unpacked tree's own binary.
+
+    The download is checked against the recorded size and sha256 before it
+    touches the tree; a cached copy is reused only when it still hashes right.
+    Returns the replaced path, or ``None`` for an entry without one.
+    """
+    patched = entry.get("patched_binary")
+    if not patched:
+        return None
+    expected = patched.get("sha256")
+    if not expected:
+        raise VendorError(
+            f"{name}.patched_binary has no sha256. It is published beside the\n"
+            f"  binary ({patched.get('url')}.sha256): record that one, never the\n"
+            f"  hash of whatever this run happens to download."
+        )
+    target = dest / patched["path"]
+    if not target.is_file():
+        raise VendorError(
+            f"{name}: the unpacked tree has no {patched['path']} to replace.\n"
+            f"  The archive layout changed; update patched_binary.path."
+        )
+    cached = cache_path(name, patched["url"])
+    if cached.exists() and sha256_file(cached) == expected:
+        print(f"    reusing cached {_rel(cached)}")
+    else:
+        download(patched["url"], cached, patched.get("size"))
+    actual = sha256_file(cached)
+    if actual != expected:
+        cached.unlink(missing_ok=True)
+        raise VendorError(
+            f"checksum mismatch for {name} (patched binary)\n"
+            f"  expected {expected}\n"
+            f"  actual   {actual}"
+        )
+    print(f"    patched binary verified; replacing {patched['path']}")
+    shutil.copyfile(cached, target)
+    target.chmod(0o755)
+    return target
+
+
 def extract(entry, archive, dest):
     """Put ``archive``'s payload at ``dest``, however this kind is packed."""
     if entry["kind"] == "archive-7z":
@@ -573,6 +623,7 @@ def fetch(name, entry, manifest, record=False, force=False):
         raise
 
     extract(entry, cached, dest)
+    apply_patched_binary(name, entry, dest)
 
     entrypoint = entry.get("entrypoint")
     if entrypoint:

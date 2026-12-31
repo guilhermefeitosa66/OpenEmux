@@ -232,7 +232,7 @@ class PageTests(_TrophyCase):
     def test_a_refresh_off_the_page_leaves_it_unbuilt(self):
         with mock.patch.object(self.win, "_notify_big_picture_library") as told:
             self.win.refresh_trophies()
-        # Big Picture's shelf hears of it, whatever changed it (a sign-out too).
+        # Big Picture's Collections tab hears of it, whatever changed it (a sign-out too).
         told.assert_called_once_with()
         self.assertIsNone(self.win.pages.grid_for(TROPHIES_ID))
         self.win.pages.forget(TROPHIES_ID)
@@ -288,22 +288,21 @@ class RetroAchievementsTests(_TrophyCase):
 @needs_display
 class BigPictureTests(BigPictureCase):
     def cards(self):
-        return {card.scope_id: card for card in self.shell.shelf.cards}
+        return {card.scope_id: card for card in self.shell.collections_page().cards}
 
-    def test_the_shelf_card_comes_with_the_first_trophy(self):
+    def test_the_collections_card_comes_with_the_first_trophy(self):
         self.assertNotIn(TROPHIES_ID, self.cards())
         with mock.patch.object(self.win.game_metadata, "_clock", return_value=EARLY):
             self.win.metadata.set_status([self.rom("SFC")], "mastered")
         self.pump()
-        self.shell.shelf.refresh()
+        self.shell.collections_page().refresh()
         self.assertIn(TROPHIES_ID, self.cards())
         self.assertEqual(self.shell.game_count(TROPHIES_ID), 1)
-        self.shell.open_library(TROPHIES_ID)
+        self.shell.open_collection(TROPHIES_ID)
         self.pump()
         self.assertEqual(self.win.current_console, TROPHIES_ID)
         page = self.visible_page()
         self.assertEqual(page.title_label.get_label(), self.said("sidebar.trophies"))
-        self.assertEqual(page.eyebrow_label.get_label(), self.said("big_picture.shelf.library").upper())
 
 
 if __name__ == "__main__":

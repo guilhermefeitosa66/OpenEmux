@@ -33,4 +33,7 @@
   <mime-type type="application/x-virtual-boy-rom">
     <glob pattern="*.vboy"/>
   </mime-type>
+  <mime-type type="application/x-wii-rom">
+    <glob pattern="*.wbfs"/>
+  </mime-type>
 </mime-info>

@@ -30,7 +30,6 @@ from openemux.core import (
     steamgriddb,
 )
 from openemux.core.embedded_credentials import has_embedded_dev_credentials
-from openemux.core.paths import is_running_in_flatpak
 from openemux.core.config import (
     BIG_PICTURE_TEXT_SIZE_STEP,
     MAX_BIG_PICTURE_TEXT_SIZE,
@@ -55,11 +54,12 @@ from openemux.core.input_profiles import (
     TURBO_PERIOD_RANGE,
     DEVICE_IDS,
     EXTRA_PORT_DEVICE_IDS,
+    controller_type_text_keys,
     controller_types_for,
     device_type_for,
     player_for_device,
 )
-from openemux.core.controller_layouts import layout_for
+from openemux.core.controller_layouts import drawing_folder, drawing_varies, layout_for
 from openemux.core.input_capture import InputCaptureSession
 from openemux.core.input_held import HeldKeys, key_token, lit_actions
 from openemux.core.input_tuning import INPUT_TUNING
@@ -175,6 +175,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._drawing_group = None
         self._drawing = None
         self._drawing_console = None
+        self._drawing_shown = None
         self._drawing_highlight = None
         self._controller_layouts = {}
         self._loaded_profile = None
@@ -198,6 +199,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._built = set()
         # Built with the System page (issue 1235).
         self.wallpaper_rows = None
+        # The Console Folders list, once the Library page is built.
+        self._console_folders = None
         self._background_source = 0
 
         self._key_controller = Gtk.EventControllerKey()
@@ -332,6 +335,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._commit_achievements_key(closing=True)
         if self.wallpaper_rows is not None:
             self.wallpaper_rows.close()
+        # Its subpage is never destroyed with the dialog (issue 1544).
+        if self._console_folders is not None:
+            self._console_folders.detach()
         self._stop_background_build()
         self._stop_gamepad_reader()
         self._stop_held_reader()
@@ -382,10 +388,22 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         )
         self._import_mode_row.connect("notify::selected", self._on_import_mode_changed)
         folder_group.add(self._import_mode_row)
+        # Where each console's games are, under the ROMs folder (issue 1147):
+        # a long list, so on a subpage of its own reached from a row that
+        # sums it up, like Video's Bezels and Shaders (issue 1544).
+        self._console_folders_row = None
+        self._console_folders = ConsoleFoldersGroup(
+            self, self.win.folder_actions, on_change=self._refresh_console_folders_row
+        )
+        self._console_folders_subpage = self._build_subpage(
+            self.t("prefs.group.console_folders"), [self._console_folders.group]
+        )
+        self._console_folders_row = self._subpage_row(
+            "prefs.group.console_folders", "folder-symbolic", self._console_folders_subpage
+        )
+        self._refresh_console_folders_row()
+        folder_group.add(self._console_folders_row)
         page.add(folder_group)
-        # Where each console's games are, under the ROMs folder (issue 1147).
-        self._console_folders = ConsoleFoldersGroup(self, self.win.folder_actions)
-        page.add(self._console_folders.group)
 
         # What a click on a game does (issue 1072): its details, where Play
         # is, or the game itself. Read at every click.
@@ -441,6 +459,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._provider_reorderer.autoscroll = self._library_autoscroll
         self._game_info_reorderer.autoscroll = self._library_autoscroll
         return page
+
+    def _refresh_console_folders_row(self):
+        # The group's first build runs before the row exists.
+        if self._console_folders_row is not None:
+            self._console_folders_row.set_subtitle(self._console_folders.summary())
 
     def _build_library_layout_rows(self, group):
         """View mode and sort order, into the Library page's Games group."""
@@ -1518,11 +1541,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             self._controller_type_ids = []
             return
         # None first: "whatever the core boots with", which is the default and
-        # the only honest option for a core we have not verified.
+        # the only honest option for a core we have not verified -- or, for
+        # the Wii, "Automatic", the controller each game plays with.
+        default_key, subtitle_key = controller_type_text_keys(console)
         self._controller_type_ids = [None] + [ident for ident, _label in types]
-        labels = [self.t("input.controller_type.core_default")] + [
+        labels = [self.t(default_key)] + [
             label for _ident, label in types
         ]
+        self._controller_type_row.set_subtitle(self.t(subtitle_key))
         self._controller_type_guard = True
         self._controller_type_row.set_model(Gtk.StringList.new(labels))
         current = self.config.input_profiles.get_controller_type(console)
@@ -1539,9 +1565,10 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         index = self._controller_type_row.get_selected()
         if index < 0 or index >= len(self._controller_type_ids):
             return
-        self.config.input_profiles.set_controller_type(
-            self._current_console(), self._controller_type_ids[index]
-        )
+        console = self._current_console()
+        self.config.input_profiles.set_controller_type(console, self._controller_type_ids[index])
+        # The Wii draws the controller just picked (issue 1576).
+        self._rebuild_drawing(console)
 
     def _sync_analog_dpad_row(self):
         mode = self.config.input_profiles.get_analog_dpad_mode(self._current_console())
@@ -1693,19 +1720,34 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._sync_held_reader()
 
     # -- the controller drawing (issue 815) ---------------------------------
+    def _drawing_controller_type(self, console_id):
+        """The controller type the console's drawing depends on: on the Wii, the
+        chosen controller (issue 1576); elsewhere None, without reading the profile."""
+        if not drawing_varies(console_id):
+            return None
+        return self.config.input_profiles.get_controller_type(console_id)
+
+    def _drawing_folder(self, console_id):
+        """Which drawing the console shows."""
+        return drawing_folder(console_id, self._drawing_controller_type(console_id))
+
     def _controller_layout(self, console_id):
         """The console's drawing, read once per dialog (None: it has none)."""
-        if console_id not in self._controller_layouts:
-            self._controller_layouts[console_id] = layout_for(console_id)
-        return self._controller_layouts[console_id]
+        controller_type = self._drawing_controller_type(console_id)
+        folder = drawing_folder(console_id, controller_type)
+        if folder not in self._controller_layouts:
+            self._controller_layouts[folder] = layout_for(console_id, controller_type=controller_type)
+        return self._controller_layouts[folder]
 
     def _rebuild_drawing(self, console_id):
         """Put the console's drawing on the page, or hide the group.
 
-        Only a console change builds a new drawing; a device change keeps it
-        and refreshes what each target says and whether it can be used.
+        Only a console change, or on the Wii another controller, builds a new
+        drawing; a device change keeps it and refreshes what each target says
+        and whether it can be used.
         """
-        if self._drawing is None or self._drawing_console != console_id:
+        folder = self._drawing_folder(console_id)
+        if self._drawing is None or self._drawing_console != console_id or self._drawing_shown != folder:
             if self._drawing is not None:
                 self._drawing_card.remove(self._drawing)
                 # Unparent its targets now: by the time it is finalized its
@@ -1714,6 +1756,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 self._drawing = None
             self._drawing_highlight = None
             self._drawing_console = console_id
+            self._drawing_shown = folder
             layout = self._controller_layout(console_id)
             self._drawing_group.set_visible(layout is not None)
             if layout is None:
@@ -2680,15 +2723,32 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         which options it has, and a stale group would offer settings the new
         core never heard of.
         """
-        for row in self._core_options_rows:
+        for row in self._core_options_rows + getattr(self, "_graphics_rows", []):
             self._core_options_group.remove(row)
         self._core_options_rows = []
+        #: One "Graphics" row per console that has them (issue 1530).
+        self._graphics_rows = []
 
         store = self.config.core_options
         any_rows = False
         for console_id in SYSTEM_IDS:
             core_filename = self._resolved_core_for(console_id)
-            options = core_options.options_for_core(core_filename, console_id)
+            if core_options.graphics_options(core_filename, console_id):
+                # The console's Graphics settings (issue 1530): one row, the
+                # same dialog a game's opens.
+                row = Adw.ActionRow(
+                    title=self.t("graphics.title"),
+                    subtitle=f"{console_id} — {get_system_display_name(console_id)}",
+                    activatable=True,
+                )
+                row.add_prefix(console_icon(console_id))
+                row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+                row.connect("activated", lambda _r, c=console_id: self.open_console_graphics(c))
+                row.console_id = console_id
+                self._core_options_group.add(row)
+                self._graphics_rows.append(row)
+                any_rows = True
+            options = core_options.advanced_options(core_filename, console_id)
             if not options:
                 continue
             chosen = store.get_for_console(console_id, core_filename)
@@ -2710,6 +2770,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 self._core_options_rows.append(row)
                 any_rows = True
         self._core_options_group.set_visible(any_rows)
+
+    def open_console_graphics(self, console_id):
+        """The console's Graphics settings (issue 1530), over these preferences."""
+        from openemux.ui.graphics_dialog import GraphicsDialog
+
+        dialog = GraphicsDialog(self.win, console=console_id)
+        dialog.present(self)
+        return dialog
 
     def _on_core_option_changed(self, row, _param):
         console_id, core_filename, option = row._core_option
@@ -3038,7 +3106,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         setup_group.add(retry_row)
 
         # Cores lost after the first boot, e.g. by replacing the Windows app
-        # folder (issue #512). The Flatpak's cores belong to RetroArch's own.
+        # folder (issue #512).
         self._verify_cores_row = Adw.ActionRow(
             title=self.t("settings.system.cores.verify.title")
         )
@@ -3050,7 +3118,6 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._verify_cores_row.connect(
             "activated", lambda _r: self.win._start_core_repair(manual=True)
         )
-        self._verify_cores_row.set_visible(not is_running_in_flatpak())
         setup_group.add(self._verify_cores_row)
 
         # Newer builds of the installed cores, only when asked (issue 1360).
@@ -3063,7 +3130,6 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._update_cores_row.add_suffix(self._update_cores_chevron)
         self._update_cores_row.add_suffix(self._update_cores_spinner)
         self._update_cores_row.connect("activated", lambda _r: self.win._start_core_update())
-        self._update_cores_row.set_visible(not is_running_in_flatpak())
         setup_group.add(self._update_cores_row)
         self.set_core_job_running(self.win._core_repair_running)
         page.add(setup_group)

@@ -21,7 +21,8 @@ pkgdesc="Linux-native emulator frontend for RetroArch, inspired by OpenEmu (preb
 # libretro's, and libretro publishes no ARM build.
 arch=('x86_64')
 url="https://openemux.libre-apps.org/"
-license=('MIT')
+# The app is MIT; the RetroArch it carries on x86_64 is GPL-3.0-or-later.
+license=('MIT' 'GPL-3.0-or-later')
 
 # The release package's own runtime dependencies (packaging/arch/PKGBUILD).
 depends=(
@@ -51,8 +52,9 @@ source=("$_pkgname-$pkgver-$_srcrel-x86_64.pkg.tar.zst::https://github.com/guilh
 noextract=("$_pkgname-$pkgver-$_srcrel-x86_64.pkg.tar.zst")
 sha256sums=('SKIP')
 
-# The bundled RetroArch must stay the bytes libretro published (the vendor
-# manifest's tree_sha256 states them), so nothing is stripped.
+# The bundled RetroArch tree must stay the bytes the vendor manifest's
+# tree_sha256 states (libretro's libraries, our patched binary), so nothing is
+# stripped.
 options=('!strip' '!debug')
 
 package() {

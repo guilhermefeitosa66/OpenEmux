@@ -19,7 +19,7 @@ from openemux.core.archives import (
     is_archive,
     loads_archives_natively,
 )
-from openemux.core import library_layout, rom_patches
+from openemux.core import disc_header, library_layout, rom_patches
 from openemux.core.arcade import ARCADE, is_arcade, is_bios_set, is_known_set
 from openemux.core.dir_walk import walk_files
 from openemux.core.disc_sheets import is_sheet, same_file_key, sheet_references, stays_in_folder
@@ -33,7 +33,12 @@ logger = logging.getLogger(__name__)
 _PREFERRED_BY_EXTENSION = {
     ".bin": ["MD", "PS", "PS2", "A2600", "SMS", "PCE"],
     ".rom": ["A2600", "CV", "INTV", "O2"],
-    ".iso": ["PS", "PS2", "PSP", "GC", "SATURN", "MCD", "PCECD"],
+    ".iso": ["PS", "PS2", "PSP", "GC", "WII", "SATURN", "MCD", "PCECD"],
+    # Dolphin's own formats, GameCube first (issue 1513); the disc header
+    # decides on import when it can (core/disc_header.py).
+    ".rvz": ["GC", "WII"],
+    ".wia": ["GC", "WII"],
+    ".ciso": ["GC", "WII"],
     ".chd": ["PS", "PS2", "SATURN", "MCD", "PCECD"],
     ".cue": ["PS", "PS2", "SATURN", "MCD", "PCECD"],
     ".pbp": ["PS", "PSP"],
@@ -82,12 +87,29 @@ def detect_console(path):
         return _detect_console_from_archive(path)
 
     candidates = list(EXTENSION_TO_SYSTEMS.get(suffix, []))
+    header_console = _disc_header_console(path, candidates)
+    if header_console:
+        return [header_console]
     # Only Arcade takes a .7z, and only as a set it knows: any other 7z (a
     # console game packed by its owner) stays unknown, as it was before
     # Arcade existed (issue 1142).
     if candidates == [ARCADE] and not (is_known_set(path) or is_bios_set(path)):
         return []
     return candidates
+
+
+def _disc_header_console(path, candidates):
+    """The GameCube or the Wii, when a disc both could take says which.
+
+    Only for a file whose extension several consoles share, the GameCube or
+    the Wii among them (issue 1513): its first bytes are read
+    (``disc_header``), and the console they name wins when it is one of the
+    candidates. ``None`` otherwise, and the extension order decides.
+    """
+    if len(candidates) < 2 or not {"GC", "WII"} & set(candidates):
+        return None
+    console = disc_header.read_console(path)
+    return console if console in candidates else None
 
 
 def _detect_console_from_archive(path):
@@ -437,6 +459,13 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
         # would otherwise carry every set in the same import along.
         if candidates == [ARCADE]:
             return ARCADE
+        if candidates is None:
+            # A disc whose header names the GameCube or the Wii goes there
+            # whatever was answered for its extension (issue 1513): the
+            # answer was asked for the discs the header could not tell.
+            header_console = _disc_header_console(path, EXTENSION_TO_SYSTEMS.get(suffix, []))
+            if header_console:
+                return header_console
         console = overrides.get(suffix)
         if console:
             return console

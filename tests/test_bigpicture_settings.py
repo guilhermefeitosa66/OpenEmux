@@ -197,19 +197,19 @@ class ThePage(SettingsCase):
         self.press("back")
         self.assertIs(self.focus_widget(), page.entries["theme"])
         self.assertIs(self.visible_page(), page)
-        # On the list, B goes to the Library tab, never out of the mode.
+        # On the list, B goes Home, never out of the mode.
         self.press("back")
-        self.assertIs(self.visible_page(), self.shell.shelf)
+        self.assertIs(self.visible_page(), self.shell.home)
         self.assertTrue(self.win.big_picture)
-        # The way out is on the rail now (issue 978), not in the list.
+        # The way out is on the tab bar (issues 978, 1534), not in the list.
         self.assertFalse(hasattr(page, "desktop_row"))
         self.assertIs(list(_children(page.entry_column))[-1], page.entries["about"])
 
     def test_the_shoulders_walk_the_tabs_from_the_list(self):
         page = self.open_settings()
-        self.assertTrue(self.shell.step_console(1))
+        self.assertTrue(self.shell.step_console(1))  # wraps to Home
         self.pump()
-        self.assertEqual(self.shell.tab, "library")
+        self.assertEqual(self.shell.tab, "home")
         self.shell.open_settings()
         self.pump()
         self.assertTrue(self.shell.step_console(-1))
@@ -912,7 +912,8 @@ class TheConsoleSection(SettingsCase):
         self.assertEqual(row.subtitle_label.get_label(), self.said("settings.cores.none"))
 
     def test_the_ds_screen_layout_is_a_choice_shared_with_the_desktop(self):
-        # Issue 1306: the same stored value on both surfaces.
+        # Issue 1306: the same stored value on both surfaces; six layouts
+        # since issue 1574.
         self.config.set_console_core_override("NDS", "desmume_libretro.so")
         self.config.core_options.set_for_console(
             "NDS", "desmume_libretro.so", "desmume_screens_layout", "left/right")
@@ -923,7 +924,8 @@ class TheConsoleSection(SettingsCase):
         self.assertEqual(row.value_label.get_label(), self.said("core_options.ds_layout.side_by_side"))
         row.emit("clicked")
         self.pump()
-        self.assertEqual(self.chooser_ids(), ["top/bottom", "left/right", "top only", "bottom only"])
+        self.assertEqual(self.chooser_ids(), [
+            "top/bottom", "left/right", "top only", "bottom only", "hybrid/top", "hybrid/bottom"])
         self.assertEqual(self.shell._chooser.current, "left/right")
         self.pick("bottom only")
         self.assertEqual(
@@ -1010,11 +1012,19 @@ class TheConsoleSection(SettingsCase):
         self.assertEqual(
             self.config.core_options.get_for_console("PS", "mednafen_psx_hw_libretro.so")[key], ids[1]
         )
-        self.assertEqual(cores.rows[option_keys[0]].value_label.get_label(), settings_module.core_options.value_label(ids[1]))
+        # The first is Resolution, a Graphics setting (issue 1530), in its own group.
+        option = settings_module.core_options.option_for_key("mednafen_psx_hw_libretro.so", key, "PS")
+        said = lambda value: settings_module.core_options.value_label(value, option, self.win.t)  # noqa: E731
+        self.assertTrue(option.graphics)
+        self.assertIs(cores.rows[option_keys[0]].get_parent(), cores.graphics_box)
+        self.assertEqual(cores.rows[option_keys[0]].subtitle_label.get_label(),
+                         self.win.t(settings_module.core_options.description_key(option)))
+        self.assertTrue(cores.graphics_group.get_visible())
+        self.assertEqual(cores.rows[option_keys[0]].value_label.get_label(), said(ids[1]))
         # A stored value the core no longer knows falls back to the first.
         self.config.core_options.set_for_console("PS", "mednafen_psx_hw_libretro.so", key, "bogus")
         cores._build_option_rows()
-        self.assertEqual(cores.rows[option_keys[0]].value_label.get_label(), settings_module.core_options.value_label(ids[0]))
+        self.assertEqual(cores.rows[option_keys[0]].value_label.get_label(), said(ids[0]))
 
         # Picking PCSX: stored, the BIOS warning asked for, and no options left.
         row.emit("clicked")
@@ -1350,10 +1360,10 @@ class TheSystemSection(SettingsCase):
             system.rows["update_cores"].subtitle_label.get_label(), self.said("settings.system.cores.verify.running")
         )
         self.win._core_repair_running = False
-        with mock.patch.object(settings_module, "is_running_in_flatpak", return_value=True):
-            system.build()
-        self.assertFalse(system.rows["verify_cores"].get_visible())
-        self.assertFalse(system.rows["update_cores"].get_visible())
+        system.build()
+        # On every package, the Flatpak included (issue 1558).
+        self.assertTrue(system.rows["verify_cores"].get_visible())
+        self.assertTrue(system.rows["update_cores"].get_visible())
 
 
 @needs_display

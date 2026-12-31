@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Draw the console icons OpenEmu has no art for: Dreamcast, Arcade, 3DS, PS2.
+"""Draw the console icons OpenEmu has no art for: Dreamcast, Arcade, 3DS, PS2,
+Wii, Pokémon Mini.
 
 OpenEmu has no Dreamcast icon (its ``dc_library.png`` is a copy of the arcade
 one), and its arcade icon exists only at 16 px. Both are drawn here in its
@@ -14,8 +15,9 @@ the same icon for each console: the 32 px ``@2x`` file here is the Android
 ``console_*.png`` pixel for pixel, and the 16 px file is the same art reduced
 to 16 px and outlined at that size (the Dreamcast's swirl placed again pixel by
 pixel, so it does not blur away). The Nintendo 3DS (issue 1392) is
-``gen-console-n3ds.py``'s, the same way, and the PlayStation 2 (issue 1415)
-``gen-console-ps2.py``'s.
+``gen-console-n3ds.py``'s, the same way, the PlayStation 2 (issue 1415)
+``gen-console-ps2.py``'s, and the Wii and the Pokémon Mini (issue 1513)
+``gen-console-wii.py``'s and ``gen-console-pokemini.py``'s.
 
 Only the consoles ``CONSOLE_ICON_FILES`` (``src/openemux/ui/console_icons.py``)
 names are written, so the tool never adds a file the UI cannot ask for; the
@@ -343,12 +345,87 @@ PS2_MARK_16 = (
 PS2_MARK_16_AT = (11, 10)
 
 
+def shape(draw_shape):
+    """A supersampled mask drawn by ``draw_shape(ImageDraw)``."""
+    m = Image.new("L", (SIZE * S, SIZE * S), 0)
+    draw_shape(ImageDraw.Draw(m))
+    return m
+
+
+def wii_art():
+    """The Wii standing on its stand, from the front and a little to the left,
+    32 px, before its outline (issue 1513, ``gen-console-wii.py``)."""
+    seam, slot = (160, 164, 172, 255), (52, 56, 64, 255)
+    img = canvas()
+    d = ImageDraw.Draw(img)
+    # The oval stand, under everything.
+    vgradient(img, (7, 24.6, 25, 30), (196, 200, 207), (134, 139, 148),
+              shape(lambda m: m.ellipse(box(7, 24.6, 25, 30), fill=255)))
+    # The narrow left side, then the white front face over it.
+    vgradient(img, (9.6, 2.4, 14, 27.4), (206, 209, 215), (168, 172, 180),
+              shape(lambda m: m.rounded_rectangle(box(9.6, 2.4, 14, 27.4), radius=1.6 * S, fill=255)))
+    vgradient(img, (12.4, 2, 22.4, 27), (250, 251, 252), (214, 217, 222),
+              shape(lambda m: m.rounded_rectangle(box(12.4, 2, 22.4, 27), radius=1.6 * S, fill=255)))
+    d.rectangle(box(12.4, 3.4, 12.9, 25.6), fill=seam)
+    # The disc slot down the front, its blue glow beside it.
+    d.rounded_rectangle(box(16.6, 4.2, 17.4, 21.6), radius=S // 3, fill=slot)
+    d.rectangle(box(17.4, 4.6, 18.0, 21.2), fill=(96, 196, 240, 255))
+    d.rectangle(box(18.0, 5.2, 18.4, 20.6), fill=(168, 222, 246, 255))
+    # Power and reset at the top, eject under the slot, the SD flap below.
+    d.rounded_rectangle(box(19.6, 3.6, 21.0, 4.6), radius=S // 3, fill=seam)
+    d.rounded_rectangle(box(19.6, 5.4, 21.0, 6.2), radius=S // 3, fill=seam)
+    d.rounded_rectangle(box(16.4, 22.4, 17.6, 23.4), radius=S // 3, fill=seam)
+    d.rounded_rectangle(box(13.6, 24.0, 21.4, 25.8), radius=S // 2, fill=(226, 229, 233, 255), outline=seam, width=S // 4)
+    return shrink(img)
+
+
+def wii_art_16():
+    """The Wii at 16 px, before its outline: the 32 px art reduced."""
+    return shrink(wii_art(), SIZE // 2)
+
+
+def pokemini_art():
+    """The Pokémon Mini in its blue shell, from the front, 32 px, before its
+    outline (issue 1513, ``gen-console-pokemini.py``)."""
+    button_face, button_light = (38, 48, 72, 255), (120, 136, 170, 255)
+    dpad, dpad_light = (34, 42, 62, 255), (84, 98, 128, 255)
+    img = canvas()
+    d = ImageDraw.Draw(img)
+    # The Power key on the top edge, behind the shell.
+    d.rounded_rectangle(box(21.0, 4.2, 25.6, 6.4), radius=S // 2, fill=(40, 54, 86, 255))
+    vgradient(img, (1.5, 5.2, 30.5, 28.0), (112, 158, 226), (46, 88, 160),
+              shape(lambda m: m.rounded_rectangle(box(1.5, 5.2, 30.5, 28.0), radius=9 * S, fill=255)))
+    vgradient(img, (1.5, 5.2, 30.5, 28.0), (176, 204, 244), (70, 112, 182),
+              shape(lambda m: m.rounded_rectangle(box(1.5, 5.2, 30.5, 28.0), radius=9 * S, outline=255, width=S // 2)))
+    # The bezel and the 96 x 64 screen in it.
+    d.rounded_rectangle(box(8.0, 7.6, 24.0, 17.2), radius=S, fill=(30, 36, 52, 255))
+    vgradient(img, (10.0, 9.2, 22.0, 15.6), (176, 188, 164), (138, 150, 128),
+              shape(lambda m: m.rectangle(box(10.0, 9.2, 22.0, 15.6), fill=255)))
+    # The D-pad, a lit top edge on each arm.
+    d.rectangle(box(6.0, 18.0, 8.4, 25.2), fill=dpad)
+    d.rectangle(box(3.6, 20.4, 10.8, 22.8), fill=dpad)
+    d.rectangle(box(6.0, 18.0, 8.4, 18.5), fill=dpad_light)
+    d.rectangle(box(3.6, 20.4, 10.8, 20.9), fill=dpad_light)
+    # B and A on the diagonal, the smaller C above A.
+    for x, y, r in ((20.8, 23.4, 1.9), (25.0, 20.8, 1.9), (27.4, 17.0, 1.3)):
+        d.ellipse(box(x - r, y - r, x + r, y + r), fill=button_face)
+        d.chord(box(x - r * 0.7, y - r * 0.8, x + r * 0.7, y + r * 0.2), 200, 340, fill=button_light)
+    return shrink(img)
+
+
+def pokemini_art_16():
+    """The Pokémon Mini at 16 px, before its outline: the 32 px art reduced."""
+    return shrink(pokemini_art(), SIZE // 2)
+
+
 #: console id -> (icon file slug, its art at 32 px and at 16 px, unoutlined).
 ICONS = {
     "DC": ("dreamcast__dreamcast_library", dreamcast_art, dreamcast_art_16),
     "ARCADE": ("arcade__arcade_library", arcade_art, arcade_art_16),
     "N3DS": ("nintendo_3ds__n3ds_library", n3ds_art, n3ds_art_16),
     "PS2": ("playstation_2__ps2_library", ps2_art, ps2_art_16),
+    "WII": ("nintendo_wii__wii_library", wii_art, wii_art_16),
+    "POKEMINI": ("pokemon_mini__pokemini_library", pokemini_art, pokemini_art_16),
 }
 
 

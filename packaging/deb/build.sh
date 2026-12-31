@@ -193,6 +193,13 @@ case "$MCP_PING" in *'"result"'*) ;; *) echo "FAIL: openemux-mcp did not answer 
 RETROARCH_DIR="/opt/openemux/vendors/RetroArch-Linux-${VENDOR_ARCH}"
 if [ "$VENDOR_ARCH" = "x86_64" ]; then
   test -x "$RETROARCH_DIR/usr/bin/retroarch"
+  # RetroArch 1.22.2 with OpenEmux patches, not libretro's own binary: the
+  # in-game bar reserves its strip only on ours (issue 1557). Read, not run,
+  # for the reason below.
+  grep -aq -- '-openemux\.' "$RETROARCH_DIR/usr/bin/retroarch" || {
+    echo "FAIL: the vendored RetroArch is not RetroArch with OpenEmux patches" >&2
+    exit 1
+  }
   # The tree is only portable because the binary finds its own 56 libraries
   # through RUNPATH=$ORIGIN/../lib, and that is what has to survive being
   # copied into a package and installed somewhere else (issue #328). Checked

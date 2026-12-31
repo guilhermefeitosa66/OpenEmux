@@ -376,6 +376,13 @@ Then found that a second controller was never announced, and fixed it, and wrote
 of the checklist for adding a console, [`docs/ADDING_A_CONSOLE.md`](docs/ADDING_A_CONSOLE.md)
 ([#1433](https://github.com/guilhermefeitosa66/OpenEmux/pull/1433)).
 
+### Rafael Cerrejon ([@rcerrejon](https://github.com/rcerrejon))
+
+Reported in issue 1567 that settings saved inside RetroArch (core options, rewind, other
+preferences) were lost the next time a game started. That became the per-game layer of changes
+made in RetroArch, kept and applied last on every launch, with the "Changed in RetroArch" badge
+and "Discard changes" in game details, on the desktop and on Android.
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,

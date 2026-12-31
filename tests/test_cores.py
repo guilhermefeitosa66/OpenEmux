@@ -364,6 +364,15 @@ class WhereCoresAreLookedForTests(unittest.TestCase):
             dirs = [str(d) for d in core_search_dirs("/checkout")]
         self.assertIn("/bundle/cores", dirs)
 
+    def test_the_flatpak_searches_only_its_own_retroarchs_folder(self):
+        # The host's cores and the Flathub RetroArch's are built against other
+        # libraries than the runtime's (issue 1558).
+        own = Path("/sandbox/config/retroarch")
+        with mock.patch.object(cores_module, "flatpak_retroarch_dir", return_value=own), \
+                mock.patch.object(cores_module, "system_core_dirs", return_value=["/usr/lib/libretro"]):
+            dirs = core_search_dirs("/app")
+        self.assertEqual(dirs, [own / "cores", Path("/usr/lib/libretro")])
+
     def test_without_a_checkout_only_the_installed_locations_are_searched(self):
         dirs = [str(d) for d in core_search_dirs()]
         self.assertFalse(any("retroarch-assets" in d for d in dirs))

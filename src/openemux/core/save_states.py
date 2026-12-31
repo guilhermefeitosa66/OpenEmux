@@ -129,18 +129,23 @@ def has_auto_state(states_dir, rom_path):
     The file ``savestate_auto_save`` writes on exit, in the console directory
     or a per-core subdirectory, like the numbered slots.
     """
+    return auto_state_path(states_dir, rom_path) is not None
+
+
+def auto_state_path(states_dir, rom_path):
+    """The ``.state.auto`` of ``rom_path``, or ``None`` (see :func:`has_auto_state`)."""
     directory = Path(states_dir)
     if not directory.is_dir():
-        return False
+        return None
     name = f"{rom_state_stem(rom_path)}.state.auto"
     for scan_dir in _scan_dirs(directory):
         candidate = scan_dir / name
         try:
             if candidate.is_file():
-                return True
+                return candidate
         except OSError:
             continue
-    return False
+    return None
 
 
 def stems_with_states(states_dir):

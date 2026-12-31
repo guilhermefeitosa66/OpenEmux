@@ -606,6 +606,186 @@
    "surface": "android",
    "theme": "dark"
   },
+  "android/graphics-choices.light.webp": {
+   "component": "GraphicsChoices",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/GraphicsRows.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-choices.webp": {
+   "component": "GraphicsChoices",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/GraphicsRows.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.achievements.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "achievements",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.achievements.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "achievements",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.failed.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "failed",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.failed.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "failed",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.restart.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "restart",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.restart.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "restart",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.result-none.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "result-none",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.result-none.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "result-none",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.result.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "result",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.result.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "result",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.testing.light.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "testing",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-page.testing.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "testing",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-page.webp": {
+   "component": "GraphicsPage",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/GraphicsPage.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-rows.console.light.webp": {
+   "component": "GraphicsRows",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/GraphicsRows.kt",
+   "state": "console",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-rows.console.webp": {
+   "component": "GraphicsRows",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/GraphicsRows.kt",
+   "state": "console",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/graphics-rows.game.light.webp": {
+   "component": "GraphicsRows",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/GraphicsRows.kt",
+   "state": "game",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/graphics-rows.game.webp": {
+   "component": "GraphicsRows",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/GraphicsRows.kt",
+   "state": "game",
+   "surface": "android",
+   "theme": "dark"
+  },
   "android/hint-bar.light.webp": {
    "component": "HintBar",
    "generator": "compose",
@@ -1110,6 +1290,42 @@
    "generator": "capture",
    "reason": "the Recent screen reads the play history from the app (emulator capture)",
    "surface": "android"
+  },
+  "android/retroarch-changes.light.webp": {
+   "component": "RetroArchChanges",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/DetailScreen.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/retroarch-changes.pad.light.webp": {
+   "component": "RetroArchChanges",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/DetailScreen.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/retroarch-changes.pad.webp": {
+   "component": "RetroArchChanges",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/DetailScreen.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/retroarch-changes.webp": {
+   "component": "RetroArchChanges",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/DetailScreen.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
   },
   "android/round-icon-button.light.webp": {
    "component": "RoundIconButton",
@@ -1895,10 +2111,31 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/collections-empty.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/collections-empty",
+   "state": "empty",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/collections.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/collections",
+   "state": "Trophy Case focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/confirm-dialog.webp": {
    "generator": "gallery",
    "scene": "big-picture/confirm-dialog",
    "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/details-card-states.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/details-card-states",
+   "state": "a save state focused",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -1920,6 +2157,13 @@
    "generator": "gallery",
    "scene": "big-picture/details-play-together",
    "state": "Play together focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/details-retroarch-changes.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/details-retroarch-changes",
+   "state": "Discard changes focus",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -1965,10 +2209,10 @@
    "surface": "big-picture",
    "theme": "dark"
   },
-  "big-picture/games-chips.webp": {
+  "big-picture/games-collection.webp": {
    "generator": "gallery",
-   "scene": "big-picture/games-chips",
-   "state": "chip focus",
+   "scene": "big-picture/games-collection",
+   "state": "from Collections",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -1979,6 +2223,20 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/games-filter.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-filter",
+   "state": "two facets on",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/games-header.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-header",
+   "state": "Sort focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/games-list.webp": {
    "generator": "gallery",
    "scene": "big-picture/games-list",
@@ -1986,10 +2244,101 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/games-notices.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-notices",
+   "state": "task and cores chips",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/games-selection.webp": {
    "generator": "gallery",
    "scene": "big-picture/games-selection",
    "state": "selection",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/graphics.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/graphics",
+   "state": "a game's Graphics list",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-3ds.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-3ds",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-banner.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-banner",
+   "state": "task",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-cores-banner.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-cores-banner",
+   "state": "update",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-empty.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-empty",
+   "state": "empty library",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-nothing-played.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-nothing-played",
+   "state": "card focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-pokemini.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-pokemini",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-ps2.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-ps2",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home-wii.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home-wii",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/home.gruvbox-light.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "gruvbox-light"
+  },
+  "big-picture/home.nord.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "nord"
+  },
+  "big-picture/home.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/home",
+   "state": "focus",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -2042,10 +2391,17 @@
    "surface": "big-picture",
    "theme": "dark"
   },
-  "big-picture/rail-desktop.webp": {
+  "big-picture/pause-hardcore.webp": {
    "generator": "gallery",
-   "scene": "big-picture/rail-desktop",
-   "state": "focus",
+   "scene": "big-picture/pause-hardcore",
+   "state": "hardcore",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/pause.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/pause",
+   "state": "Continue focus",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -2091,62 +2447,6 @@
    "surface": "big-picture",
    "theme": "dark"
   },
-  "big-picture/shelf-3ds.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf-3ds",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
-  "big-picture/shelf-banner.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf-banner",
-   "state": "task",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
-  "big-picture/shelf-cores-banner.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf-cores-banner",
-   "state": "update",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
-  "big-picture/shelf-ps2.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf-ps2",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
-  "big-picture/shelf-trophies.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf-trophies",
-   "state": "Trophy Case focus",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
-  "big-picture/shelf.gruvbox-light.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "gruvbox-light"
-  },
-  "big-picture/shelf.nord.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "nord"
-  },
-  "big-picture/shelf.webp": {
-   "generator": "gallery",
-   "scene": "big-picture/shelf",
-   "state": "focus",
-   "surface": "big-picture",
-   "theme": "dark"
-  },
   "big-picture/splash-error.webp": {
    "generator": "gallery",
    "scene": "big-picture/splash-error",
@@ -2172,6 +2472,20 @@
    "generator": "gallery",
    "scene": "big-picture/statistics",
    "state": "row focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/tabs-desktop.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/tabs-desktop",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/tabs-gamepad.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/tabs-gamepad",
+   "state": "gamepad, tab focus",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -2273,6 +2587,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/cartridge-grid-pokemini.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-pokemini",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cartridge-grid-pokemini.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-pokemini",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/cartridge-grid-ps2.light.webp": {
    "generator": "gallery",
    "scene": "desktop/cartridge-grid-ps2",
@@ -2283,6 +2611,20 @@
   "desktop/cartridge-grid-ps2.webp": {
    "generator": "gallery",
    "scene": "desktop/cartridge-grid-ps2",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/cartridge-grid-wii.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-wii",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cartridge-grid-wii.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-wii",
    "state": "default",
    "surface": "desktop",
    "theme": "dark"
@@ -2413,6 +2755,34 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/details-retroarch-changes.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-retroarch-changes",
+   "state": "changed in RetroArch",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-retroarch-changes.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-retroarch-changes",
+   "state": "changed in RetroArch",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/details-retroarch-discard.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-retroarch-discard",
+   "state": "discard question",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-retroarch-discard.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-retroarch-discard",
+   "state": "discard question",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/details-summary-cartridge.light.webp": {
    "generator": "gallery",
    "scene": "desktop/details-summary-cartridge",
@@ -2480,6 +2850,48 @@
    "generator": "gallery",
    "scene": "desktop/first-boot",
    "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/graphics-console.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/graphics-console",
+   "state": "a console's settings",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/graphics-console.webp": {
+   "generator": "gallery",
+   "scene": "desktop/graphics-console",
+   "state": "a console's settings",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/graphics-ds.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/graphics-ds",
+   "state": "the DS screen layout",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/graphics-ds.webp": {
+   "generator": "gallery",
+   "scene": "desktop/graphics-ds",
+   "state": "the DS screen layout",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/graphics-game.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/graphics-game",
+   "state": "a game's own value, a test result",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/graphics-game.webp": {
+   "generator": "gallery",
+   "scene": "desktop/graphics-game",
+   "state": "a game's own value, a test result",
    "surface": "desktop",
    "theme": "dark"
   },
@@ -2630,6 +3042,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/prefs-bios-pokemini.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-bios-pokemini",
+   "state": "optional",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-bios-pokemini.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-bios-pokemini",
+   "state": "optional",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/prefs-bios-ps2.light.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-bios-ps2",
@@ -2641,6 +3067,20 @@
    "generator": "gallery",
    "scene": "desktop/prefs-bios-ps2",
    "state": "missing",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/prefs-console-folders.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-console-folders",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-console-folders.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-console-folders",
+   "state": "default",
    "surface": "desktop",
    "theme": "dark"
   },
@@ -2672,6 +3112,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/prefs-input-pokemini.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-pokemini",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-input-pokemini.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-pokemini",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/prefs-input-ps2.light.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-input-ps2",
@@ -2682,6 +3136,20 @@
   "desktop/prefs-input-ps2.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-input-ps2",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/prefs-input-wii.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-wii",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-input-wii.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-wii",
    "state": "default",
    "surface": "desktop",
    "theme": "dark"
@@ -2728,6 +3196,27 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/quick-controller-narrow.webp": {
+   "generator": "gallery",
+   "scene": "desktop/quick-controller-narrow",
+   "state": "capturing, narrow",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/quick-controller.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/quick-controller",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/quick-controller.webp": {
+   "generator": "gallery",
+   "scene": "desktop/quick-controller",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/search-no-match.light.webp": {
    "generator": "gallery",
    "scene": "desktop/search-no-match",
@@ -2739,6 +3228,13 @@
    "generator": "gallery",
    "scene": "desktop/search-no-match",
    "state": "empty",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/selection-narrow.webp": {
+   "generator": "gallery",
+   "scene": "desktop/selection-narrow",
+   "state": "selection, narrow",
    "surface": "desktop",
    "theme": "dark"
   },
@@ -2851,6 +3347,34 @@
    "generator": "gallery",
    "scene": "desktop/steam-artwork",
    "state": "loading",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/table-achievements.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/table-achievements",
+   "state": "achievements",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/table-achievements.webp": {
+   "generator": "gallery",
+   "scene": "desktop/table-achievements",
+   "state": "achievements",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/table-dividers.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/table-dividers",
+   "state": "selection",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/table-dividers.webp": {
+   "generator": "gallery",
+   "scene": "desktop/table-dividers",
+   "state": "selection",
    "surface": "desktop",
    "theme": "dark"
   },

@@ -182,6 +182,12 @@ if [ "$ARCH" = "x86_64" ]; then
     echo "ERROR: the vendored RetroArch is not in the bundle." >&2
     exit 1
   }
+  # RetroArch 1.22.2 with OpenEmux patches, not libretro's own binary: the
+  # in-game bar reserves its strip only on ours (issue 1557).
+  grep -aq -- '-openemux\.' "$VENDORED_RETROARCH" || {
+    echo "ERROR: the vendored RetroArch is not RetroArch with OpenEmux patches." >&2
+    exit 1
+  }
   # Collected first, then matched: `readelf | grep -q` SIGPIPEs readelf, and
   # under `set -o pipefail` that fails the pipeline on a bundle that is fine.
   VENDORED_DYNAMIC="$(readelf -d "$VENDORED_RETROARCH")"

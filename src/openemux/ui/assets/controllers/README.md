@@ -15,3 +15,13 @@ screen and scales it to half size. Re-run it when the Android skins change:
     tools/export_controller_art.py --android DIR    # another checkout
 
 The output is deterministic, so a re-run with unchanged skins leaves no diff.
+
+Every console in `SYSTEMS` has a folder; `tests/test_controller_layouts.py`
+fails for one added without it (issue 1576).
+
+The Wii has one more folder per controller the input page's "Controller" can
+pick, each from the Android app's package for it (issue 1519): `WII_REMOTE`
+(upright), `WII_SIDEWAYS`, `WII_CLASSIC` and `WII_GAMECUBE`. `WII` itself is
+the Wii Remote with its Nunchuk, which "Automatic" also shows.
+`openemux.core.controller_layouts.drawing_folder` picks the folder, and the
+binds of each follow what dolphin reads on that controller.

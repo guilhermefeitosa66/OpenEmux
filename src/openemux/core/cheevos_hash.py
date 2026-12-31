@@ -47,6 +47,7 @@ RA_CONSOLE_IDS = {
     "GC": 16,
     "NDS": 18,
     "O2": 23,
+    "POKEMINI": 24,
     "A2600": 25,
     "ARCADE": 27,
     "VB": 28,
@@ -136,7 +137,7 @@ def _n64(data):
 
 #: Consoles whose hash is the MD5 of the whole file.
 PLAIN_SYSTEMS = frozenset(
-    {"MD", "GB", "GBA", "GBC", "S32X", "SMS", "NGP", "GG", "O2", "A2600", "VB", "SG1000", "CV", "INTV", "VECTREX", "WS"}
+    {"MD", "GB", "GBA", "GBC", "S32X", "SMS", "NGP", "GG", "O2", "A2600", "VB", "SG1000", "CV", "INTV", "VECTREX", "WS", "POKEMINI"}
 )
 
 #: Disc consoles we can identify, and how.

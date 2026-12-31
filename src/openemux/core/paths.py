@@ -66,6 +66,8 @@ STORE_FILENAMES = {
     "online_checks": "online_checks.json",
     "cartridge_colors": "cartridge_colors.config",
     "core_options": "core_options.config",
+    # What the user changed inside RetroArch, per game (issue 1567).
+    "retroarch_user": "retroarch_user.config",
     "achievements": "cheevos.config",
     # The Steam shortcuts OpenEmux made (issue 1164), and the SteamGridDB
     # API key, owner-only, kept apart from everything else.
@@ -455,12 +457,28 @@ def is_running_in_flatpak():
     return bool(os.environ.get("FLATPAK_ID")) or os.path.exists("/.flatpak-info")
 
 
+def flatpak_retroarch_dir():
+    """RetroArch's own data folder inside the OpenEmux Flatpak, or ``None`` elsewhere.
+
+    The Flatpak bundles RetroArch and runs it in the same sandbox (issue
+    1558), where it keeps its config, cores and system folder under
+    ``$XDG_CONFIG_HOME/retroarch``: the sandbox's own
+    ``~/.var/app/<app id>/config/retroarch``, which is RetroArch's default
+    there. Not ``Path.home() / ".config"``: inside a Flatpak that is a
+    different folder from ``XDG_CONFIG_HOME``.
+    """
+    if not is_running_in_flatpak():
+        return None
+    config_home = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(config_home) / "retroarch"
+
+
 def get_real_home():
     """The user's real home directory.
 
     Inside a Flatpak sandbox ``$HOME`` points at the per-app private dir
     (``~/.var/app/<id>``), while the user's real home — where the ROM library
-    and the RetroArch Flatpak's data live — is the passwd entry, reachable
+    and ``~/.openemux`` live — is the passwd entry, reachable
     because the manifest grants ``--filesystem=home``. Outside Flatpak this
     equals ``Path.home()``.
     """

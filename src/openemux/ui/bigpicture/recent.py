@@ -1,4 +1,4 @@
-"""The Recent tab: the games played last, Android's way (issue 957).
+"""The recent list: every game played, Home's "See all" (issues 957, 1534).
 
 One row per game, the newest first, with the screenshot of its last save
 state (or its cover) and "Console · played 2 h ago". The games are the
@@ -79,7 +79,7 @@ class RecentPage(BigPage):
 
     def __init__(self, shell):
         t = shell.win.t
-        super().__init__(shell, t("big_picture.tab.recent"), crumbs=[], tag="bp-recent")
+        super().__init__(shell, t("big_picture.recent.title"), crumbs=[], tag="bp-recent")
         self.rows = []
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         column.append(page_heading(t("big_picture.recent.title")))
@@ -146,12 +146,13 @@ class RecentPage(BigPage):
             return self.statistics_row.grab_focus()
         if self.rows:
             return self.rows[0].grab_focus()
-        return self.shell.rail.focus_current()
+        return self.shell.focus_tabs()
 
     def hints(self, g, t):
         on_statistics = self.win.get_focus() is self.statistics_row
         return [
             (g["confirm"], t("big_picture.hints.open" if on_statistics else "big_picture.hints.details")),
+            (g["back"], t("big_picture.hints.home")),
             (g["consoles"], t("big_picture.hints.tabs")),
         ]
 

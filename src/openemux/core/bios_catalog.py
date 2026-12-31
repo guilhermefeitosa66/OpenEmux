@@ -182,6 +182,14 @@ CONSOLE_BIOS_REQUIREMENTS = {
             {"file": "bios.sms", "cores": ["gearsystem_libretro.so"]},
         ],
     },
+    # PokeMini boots with a free BIOS of its own and reads the real one,
+    # bios.min, from the top of the system folder when it is there (issue 1513).
+    "POKEMINI": {
+        "required": [],
+        "optional": [
+            {"file": "bios.min", "cores": ["pokemini_libretro.so"]},
+        ],
+    },
     "GC": {
         "required": [],
         "optional": [

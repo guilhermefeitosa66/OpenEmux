@@ -25,7 +25,10 @@ Version:        %{version}
 Release:        1%{?dist}
 Summary:        Linux-native emulator frontend for RetroArch
 
-License:        MIT
+# MIT is the app; the RetroArch bundled on x86_64 is GPL-3.0-or-later, a
+# separate program beside it (RetroArch 1.22.2 with OpenEmux patches, whose
+# source is named in packaging/common/copyright).
+License:        MIT AND GPL-3.0-or-later
 URL:            https://openemux.libre-apps.org/
 # ExclusiveArch, not BuildArch: the vendored RetroArch is an x86_64 binary, so
 # this package can only be *built* somewhere that produces x86_64 --
@@ -109,8 +112,8 @@ Recommends:     python3-segno
 %description
 OpenEmux is a GTK4/Adwaita frontend that manages a ROM library and launches
 games through RetroArch, inspired by OpenEmu. On x86_64 it bundles a portable
-RetroArch; on aarch64 it uses the RetroArch the distribution provides. Either
-way it downloads libretro cores on first launch.
+RetroArch 1.22.2 with OpenEmux patches; on aarch64 it uses the RetroArch the
+distribution provides. Either way it downloads libretro cores on first launch.
 
 %prep
 %autosetup
@@ -193,6 +196,14 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Wed Dec 30 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.32.0-1
+- Ships OpenEmux's own RetroArch build (1.22.2 with OpenEmux patches)
+- The in-game control bar no longer covers the game; DS/3DS fit above it
+- Settings changed inside RetroArch are kept per game, with Discard changes
+- Nintendo Wii and Pokemon Mini on the desktop
+- Big Picture redesigned; graphics settings per game for the 3D consoles
+- Quick controller setup for the console on screen
+
 * Mon Dec 28 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.31.0-1
 - New PlayStation 2 console icon
 - Big Picture's Recent page lists the last played first

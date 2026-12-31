@@ -525,13 +525,21 @@ class Banner(Gtk.Button):
 
     A on it opens what it is about (``on_activate``); the line under it is
     the progress, hidden while the task does not know its total.
+
+    ``compact`` makes it a chip (issue 1527), for the games page's header
+    row: chip-tall, no chevron, the text cut short with the whole of it as
+    the tooltip, and the progress a thin line along the bottom.
     """
 
-    def __init__(self, icon_name="emblem-synchronizing-symbolic", on_activate=None):
+    #: How many characters a compact banner's text shows before it is cut.
+    COMPACT_CHARS = 32
+
+    def __init__(self, icon_name="emblem-synchronizing-symbolic", on_activate=None, compact=False):
         super().__init__()
         self.add_css_class("bp-banner")
+        self.compact = compact
         self.on_activate = on_activate
-        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0 if compact else 6)
         column.set_valign(Gtk.Align.CENTER)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         row.add_css_class("bp-banner-content")
@@ -543,12 +551,17 @@ class Banner(Gtk.Button):
         row.append(self.title_label)
         self.detail_label = Gtk.Label(xalign=0.0)
         self.detail_label.add_css_class("bp-banner-detail")
-        self.detail_label.set_hexpand(True)
+        self.detail_label.set_hexpand(not compact)
         self.detail_label.set_ellipsize(Pango.EllipsizeMode.END)
         row.append(self.detail_label)
-        chevron = Gtk.Label(label="›")
-        chevron.add_css_class("bp-row-chevron")
-        row.append(chevron)
+        if compact:
+            self.add_css_class("bp-banner-chip")
+            self.set_valign(Gtk.Align.CENTER)
+            self.title_label.set_max_width_chars(self.COMPACT_CHARS)
+        else:
+            chevron = Gtk.Label(label="›")
+            chevron.add_css_class("bp-row-chevron")
+            row.append(chevron)
         column.append(row)
         self.progress = Gtk.ProgressBar()
         self.progress.set_visible(False)
@@ -556,9 +569,12 @@ class Banner(Gtk.Button):
         self.set_child(column)
         self.connect("clicked", lambda _b: self.on_activate() if self.on_activate else None)
 
-    def show(self, title, detail=None, fraction=None):
+    def show(self, title, detail=None, fraction=None, tooltip=None):
         self.title_label.set_label(title or "")
         self.detail_label.set_label(f"· {detail}" if detail else "")
+        if self.compact:
+            whole = " ".join(part for part in (title, self.detail_label.get_label()) if part)
+            self.set_tooltip_text(tooltip or whole or None)
         if fraction is None:
             self.progress.set_visible(False)
         else:
@@ -662,17 +678,21 @@ def button(label, on_click=None, suggested=False, destructive=False):
     return widget
 
 
-def bp_scroller(child, horizontal=False):
+def bp_scroller(child, horizontal=False, lift=False):
     """Every Big Picture scroller: ``child`` in one, edge-safe and barless.
 
-    Issue 999. The ``bp-scroller`` class gives the content a gutter of the
-    focus mat inside the clip (``theme.stylesheet``), so the focused item at
-    either end of the row, or at the bottom of a list, is drawn whole; the
+    Issue 999. The ``bp-scroller`` class gives the content a gutter of
+    ``focus_room`` inside the clip (``theme.stylesheet``), so
+    the focused item is drawn whole at either end of a row and at the bottom
+    of a list. ``lift`` marks a row of pictures that lift on focus (issue
+    1534): it gets the room above and below too (``bp-lift-row``). The
     stylesheet also hides every scrollbar in the mode, so the policy here only
     says which way the content may scroll.
     """
     widget = Gtk.ScrolledWindow()
     widget.add_css_class("bp-scroller")
+    if lift:
+        widget.add_css_class("bp-lift-row")
     if horizontal:
         widget.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
         widget.set_propagate_natural_height(True)
@@ -709,7 +729,7 @@ def reveal_whole(widget, room):
     """Scroll ``widget``'s scroller so ``room`` px around it show too (issue 999).
 
     A scroller following the focus brings the item's own edge to its edge,
-    while the focus mat is drawn ``room`` px outside it: in the middle of a
+    while a lifted item and its shadow reach ``room`` px outside it: in the middle of a
     long shelf or grid that cut the mat straight. Returns whether it moved.
     """
     scroller = widget.get_ancestor(Gtk.ScrolledWindow)
