@@ -267,6 +267,15 @@ class StoreImageTests(unittest.TestCase):
         self.assertEqual(self.store.get("neon-2").name, "Neon")
         self.assertEqual(self.store.get("neon").name, "Neon")  # the ready-made one
 
+    def test_a_user_theme_called_openemux_is_moved_aside_too(self):
+        # Issue 1597 reserved the id: a theme someone had made under it is kept.
+        folder = self.store.root / "openemux"
+        folder.mkdir(parents=True)
+        (folder / "theme.yaml").write_text("version: 1\nname: My OpenEmux\nbase: light\n")
+        self.assertEqual(self.store.move_reserved_ids(), {"openemux": "openemux-2"})
+        self.assertEqual(self.store.get("openemux-2").name, "My OpenEmux")
+        self.assertEqual(self.store.get("openemux").name, "OpenEmux")  # the ready-made one
+
     def test_a_reserved_folder_that_cannot_move_is_left_and_logged(self):
         (self.store.root / "kitty").mkdir(parents=True)
         with mock.patch.object(Path, "rename", side_effect=OSError("busy")), \

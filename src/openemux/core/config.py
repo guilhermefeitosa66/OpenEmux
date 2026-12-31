@@ -65,7 +65,8 @@ from openemux.core.library_match import WaitingGames
 from openemux.core.systems import LEGACY_ID_MAP, SYSTEM_IDS, resolve_system_id
 from openemux.core.custom_themes import ThemeStore
 from openemux.core.theme import (
-    DEFAULT_THEME, SLOTS, THEME_DARK, THEME_LIGHT, THEME_SYSTEM, normalize_slot, normalize_theme,
+    DEFAULT_THEME, NEW_INSTALL_THEMES, SLOTS, THEME_DARK, THEME_LIGHT, THEME_SYSTEM, normalize_slot,
+    normalize_theme,
 )
 from openemux.core.pause_trigger import normalize_mode as normalize_pause_trigger
 from openemux.core.update_checker import (
@@ -732,6 +733,10 @@ class ConfigManager:
         # config took that same migration path and came out with ScreenScraper
         # off, the enum's old default (issue #455).
         config["covers"]["sync"]["providers"] = copy.deepcopy(DEFAULT_ARTWORK_PROVIDERS)
+        # The same for the theme (issue 1597): a new install starts on
+        # OpenEmux, while an existing config lacking a key keeps meaning
+        # System and plain Light and Dark, as it did when it was written.
+        config["ui"].update(NEW_INSTALL_THEMES)
         config = self._migrate_runtime_config(config)
         self.save_config(config)
         return config
