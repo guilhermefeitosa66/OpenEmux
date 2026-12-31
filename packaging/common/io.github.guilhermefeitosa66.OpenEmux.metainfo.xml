@@ -121,6 +121,15 @@
   </keywords>
 
   <releases>
+    <release version="1.32.2" date="2026-12-31">
+      <description>
+        <p>A small fix release.</p>
+        <ul>
+          <li>OpenEmux checks for a new version at every start again; core checks stay weekly</li>
+          <li>The DS and 3DS screen layout button works with more emulators, Citra and melonDS DS included</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.32.0" date="2026-12-30">
       <description>
         <p>OpenEmux ships its own RetroArch build, and the in-game bar no longer covers the game.</p>
