@@ -29,10 +29,12 @@ NOW = 1797854400.0
 DAY = 24 * 60 * 60
 
 
-def http_error(code=429, retry_after=None):
+def http_error(code=429, retry_after=None, **more):
     headers = email.message.Message()
     if retry_after is not None:
         headers["Retry-After"] = retry_after
+    for name, value in more.items():
+        headers[name.replace("_", "-")] = value
     return urllib.error.HTTPError("https://x.invalid", code, "Too Many Requests", headers, io.BytesIO(b""))
 
 
@@ -178,6 +180,33 @@ class RetryAfter(ScheduleCase):
         self.schedule.record(OPTIONAL_CORES, error=http_error(retry_after="3600"))
         self.schedule.record(OPTIONAL_CORES, error=OSError("offline"))
         self.assertEqual(self.schedule.blocked_until(OPTIONAL_CORES), NOW + 3600)
+
+    def test_githubs_primary_rate_limit_waits_until_its_reset(self):
+        # Issue 1585: a spent primary limit is a 403 with X-RateLimit-Reset and no Retry-After.
+        reset = str(int(NOW) + 1800)
+        spent = {"X_RateLimit_Remaining": "0", "X_RateLimit_Reset": reset}
+        self.assertEqual(retry_after_seconds(http_error(403, **spent), self.clock), 1800)
+        self.assertEqual(retry_after_seconds(http_error(403, retry_after="120", **spent), self.clock), 120)
+        past = {"X_RateLimit_Remaining": "0", "X_RateLimit_Reset": str(int(NOW) - 60)}
+        self.assertEqual(retry_after_seconds(http_error(403, **past), self.clock), 0)
+        for headers in (
+            {"X_RateLimit_Remaining": "12", "X_RateLimit_Reset": reset},
+            {"X_RateLimit_Reset": reset},
+            {"X_RateLimit_Remaining": "0"},
+            {"X_RateLimit_Remaining": "0", "X_RateLimit_Reset": "soon"},
+        ):
+            with self.subTest(headers=headers):
+                self.assertIsNone(retry_after_seconds(http_error(403, **headers), self.clock))
+        with self.assertLogs("openemux.core.check_schedule", level="INFO"):
+            self.schedule.record(APP_UPDATE, error=http_error(403, **spent))
+        self.assertFalse(self.schedule.due(APP_UPDATE))
+        self.clock.now += 1800
+        self.assertTrue(self.schedule.due(APP_UPDATE))
+
+    def test_an_http_error_without_headers_is_no_wait(self):
+        error = http_error(429)
+        error.headers = None
+        self.assertIsNone(retry_after_seconds(error, self.clock))
 
     def test_githubs_secondary_rate_limit_is_a_403_with_a_wait(self):
         self.assertEqual(retry_after_seconds(http_error(code=403, retry_after="60"), clock=self.clock), 60)

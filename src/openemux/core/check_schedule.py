@@ -95,17 +95,33 @@ def retry_after_seconds(error, clock=time.time):
 
     Follows the exception's cause chain, since the HTTP error usually arrives
     wrapped (``ManifestError("download failed: ...") from exc``). The header is
-    either a number of seconds or an HTTP date.
+    either a number of seconds or an HTTP date. GitHub's primary rate limit
+    sends no ``Retry-After``: once it is spent (``X-RateLimit-Remaining: 0``)
+    the wait runs until its ``X-RateLimit-Reset`` (issue 1585).
     """
     seen = set()
     while error is not None and id(error) not in seen:
         seen.add(id(error))
         if getattr(error, "code", None) in RETRY_AFTER_STATUSES:
             headers = getattr(error, "headers", None)
-            value = headers.get("Retry-After") if headers is not None else None
-            return _parse_retry_after(value, clock)
+            if headers is None:
+                return None
+            wait = _parse_retry_after(headers.get("Retry-After"), clock)
+            if wait is None:
+                wait = _rate_limit_reset(headers, clock)
+            return wait
         error = error.__cause__ or error.__context__
     return None
+
+
+def _rate_limit_reset(headers, clock):
+    """Seconds until a spent rate limit resets, or None while it is not spent."""
+    if str(headers.get("X-RateLimit-Remaining", "")).strip() != "0":
+        return None
+    reset = str(headers.get("X-RateLimit-Reset", "")).strip()
+    if not (reset.isascii() and reset.isdigit()):
+        return None
+    return max(0, int(reset) - int(clock()))
 
 
 def _parse_retry_after(value, clock):
