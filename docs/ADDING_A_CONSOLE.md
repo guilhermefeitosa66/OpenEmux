@@ -10,6 +10,7 @@ A new console needs an issue first (see [`PRODUCT.md`](PRODUCT.md), "Contributio
 
 ## 0. Decide, in the issue, before any code
 
+- [ ] **Not a current console**: its generation is no longer sold and supported by its maker (see "Current consoles" in the non-goals of [`PRODUCT.md`](PRODUCT.md)).
 - [ ] **ID**: short and uppercase, like `PS2` or `N3DS`. Android uses the same one as a Kotlin enum name, so it cannot start with a digit.
 - [ ] **Display name**, the common one ("PlayStation 2"), and the folder names people use for it ("PS2", "PlayStation 2", "Sony PlayStation 2").
 - [ ] **Core**: one libretro core from the RetroArch Buildbot, unless there is a reason for two. Check that it exists for Linux, Windows, macOS and Android arm64, and note its licence. It runs inside RetroArch as a separate program: no code from it is copied here.
