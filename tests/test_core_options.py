@@ -865,6 +865,95 @@ class OwningAKeyTests(unittest.TestCase):
             self.assertEqual(launch.changes(), {"other": "b"})
 
 
+class EveryDsCoreScreenLayoutTests(unittest.TestCase):
+    """Issue 1587: every DS and 3DS core has the layout switch, or has none on purpose."""
+
+    NOODS = "noods_libretro.so"
+
+    #: The DS and 3DS cores of the buildbot (every desktop platform's index)
+    #: and of the .info files that claim "nds" or "3ds", 2026-12-30. The
+    #: console's picker lists any of them that is installed.
+    BUILDBOT = {
+        "NDS": ("desmume", "desmume2015", "melonds", "melondsds", "noods"),
+        "N3DS": ("azahar", "citra", "citra2018", "panda3ds", "azahar_splitscreen", "citra_canary", "trident"),
+    }
+
+    def _known_cores(self):
+        from openemux.core.extra_cores import EXTRA_CORES
+        from openemux.core.systems import get_system
+
+        for console in ("NDS", "N3DS"):
+            cores = {core_options.core_stem(core) for core in get_system(console)["runtime_core_candidates"]}
+            cores.update(
+                core_options.core_stem(core) for core, extra in EXTRA_CORES.items() if console in extra["consoles"]
+            )
+            cores.update(self.BUILDBOT[console])
+            for core in sorted(cores):
+                yield console, core
+
+    def test_every_ds_and_3ds_core_has_a_layout_or_none_on_purpose(self):
+        known = list(self._known_cores())
+        self.assertIn(("NDS", "pokedaisy_ds"), known)
+        for console, core in known:
+            with self.subTest(console=console, core=core):
+                filename = f"{core}_libretro.so"
+                option = core_options.screen_layout_option(filename, console)
+                if core_options.has_no_screen_layout(filename):
+                    self.assertIsNone(option, "a core with a layout is listed as having none")
+                    continue
+                self.assertIsNotNone(option, "neither a layout nor a NO_SCREEN_LAYOUT entry")
+                # The bar steps through the six by position.
+                self.assertEqual(len(option.values), len(core_options.SCREEN_LAYOUTS))
+                self.assertEqual(
+                    [option.value_label_keys[value] for value in option.values],
+                    [f"core_options.ds_layout.{name}" for name in core_options.SCREEN_LAYOUTS],
+                )
+
+    def test_every_core_without_a_layout_says_why(self):
+        for core, reason in core_options.NO_SCREEN_LAYOUT.items():
+            with self.subTest(core=core):
+                self.assertTrue(reason)
+                self.assertNotIn(core, core_options.CORE_OPTIONS)
+        self.assertFalse(core_options.has_no_screen_layout(self.NOODS))
+        self.assertTrue(core_options.has_no_screen_layout("panda3ds_libretro.dll"))
+
+    def test_noods_offers_the_six_layouts_with_both_of_its_keys(self):
+        option = core_options.screen_layout_option(self.NOODS, "NDS")
+        self.assertEqual(option.key, "noods_screenArrangement")
+        self.assertEqual(option.default, "top_bottom")
+        self.assertEqual(option.setting, "screen_layout")
+        expected = {
+            "top_bottom": ("Vertical", "Even"),
+            "side_by_side": ("Horizontal", "Even"),
+            "top_only": ("Single Screen", "Even"),
+            "bottom_only": ("Single Screen", "Enlarge Bottom"),
+            "large_top": ("Horizontal", "Enlarge Top"),
+            "large_bottom": ("Horizontal", "Enlarge Bottom"),
+        }
+        for name, (arrangement, sizing) in expected.items():
+            with self.subTest(layout=name):
+                written = {"noods_screenArrangement": arrangement, "noods_screenSizing": sizing}
+                self.assertEqual(core_options.layout_writes(option, name), written)
+                self.assertEqual(core_options.collapse(option, written), name)
+        self.assertEqual(core_options.option_keys(option), {"noods_screenArrangement", "noods_screenSizing"})
+
+    def test_noods_own_layouts_collapse_to_none(self):
+        option = core_options.screen_layout_option(self.NOODS, "NDS")
+        # Its default, and a sizing with no arrangement of ours, set in RetroArch's menu.
+        self.assertIsNone(core_options.collapse(option, {"noods_screenArrangement": "Automatic"}))
+        self.assertIsNone(core_options.collapse(
+            option, {"noods_screenArrangement": "Vertical", "noods_screenSizing": "Enlarge Top"}))
+
+    def test_a_noods_layout_expands_to_both_keys(self):
+        self.assertEqual(
+            core_options.expand(self.NOODS, {"noods_screenArrangement": "bottom_only"}, "NDS"),
+            {"noods_screenArrangement": "Single Screen", "noods_screenSizing": "Enlarge Bottom"},
+        )
+        self.assertEqual(core_options.options_folder(self.NOODS), "NooDS")
+        # One option: its whole key, which RetroArch writes into the file too.
+        self.assertEqual(core_options.option_prefix(self.NOODS), "noods_screenArrangement")
+
+
 class KeepingTheScreenLayoutTests(unittest.TestCase):
     """Issue 1574: the layout a DS or 3DS game ended on is the game's own."""
 
