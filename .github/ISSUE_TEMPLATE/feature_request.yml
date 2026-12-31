@@ -45,7 +45,7 @@ body:
     id: scope
     attributes:
       label: Which consoles or systems does this touch?
-      description: Leave blank if it applies everywhere.
+      description: Leave blank if it applies everywhere. Current consoles (PlayStation 4/5, Switch, Xbox) are declined, see the [non-goals](https://github.com/guilhermefeitosa66/OpenEmux/blob/develop/docs/PRODUCT.md#non-goals).
       placeholder: "PS1 and Saturn, or: all of them"
     validations:
       required: false
