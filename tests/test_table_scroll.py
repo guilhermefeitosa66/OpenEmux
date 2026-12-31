@@ -133,6 +133,70 @@ class TheWindowKeepsItsWidthTests(WindowCase):
         self.assertGreater(rows.get_value(), 0)
         self.assertEqual(page.header_scroll.get_hadjustment().get_value(), rows.get_value())
 
+    def test_a_narrower_window_at_the_end_keeps_header_and_rows_together(self):
+        self.table(TABLE_FIELDS)
+        page = self.win.pages.page_for("SFC")
+        rows = self.narrow(page, 700)
+        header = page.header_scroll.get_hadjustment()
+        rows.set_value(rows.get_upper() - rows.get_page_size())
+        end = rows.get_value()
+        self.narrow(page, 600)
+        self.pump_until(lambda: rows.get_upper() - rows.get_page_size() > end)
+        self.pump_until(lambda: header.get_value() == rows.get_value())
+        self.assertEqual(header.get_value(), rows.get_value())
+        self.assertGreaterEqual(rows.get_value(), end)
+
+    def test_a_header_clamped_by_its_own_range_does_not_pull_the_rows_back(self):
+        self.table(TABLE_FIELDS)
+        page = self.win.pages.page_for("SFC")
+        rows = self.narrow(page)
+        header = page.header_scroll.get_hadjustment()
+        rows.set_value(rows.get_upper() - rows.get_page_size())
+        end = rows.get_value()
+        # The header's range shrinks under the rows' value, as it does for a
+        # layout pass before its spacer has grown.
+        header.configure(
+            header.get_value(),
+            header.get_lower(),
+            header.get_upper() - 40,
+            header.get_step_increment(),
+            header.get_page_increment(),
+            header.get_page_size(),
+        )
+        self.assertLess(header.get_value(), end)
+        self.assertEqual(rows.get_value(), end)
+
+    def test_shown_in_a_narrow_window_the_header_ranges_match(self):
+        self.win._apply_view_mode(VIEW_MODE_CARTRIDGE)
+        self.win._reload_current_page()
+        self.show_with_cards("SFC")
+        page = self.win.pages.page_for("SFC")
+        self.win.set_default_size(600, 600)
+        self.pump_until(lambda: 0 < self.win.get_width() <= 600)
+        self.table(TABLE_FIELDS)
+        rows = page.scroll.get_hadjustment()
+        header = page.header_scroll.get_hadjustment()
+
+        def ranges():
+            return (header.get_upper() - header.get_page_size(), rows.get_upper() - rows.get_page_size())
+
+        self.pump_until(lambda: ranges()[1] > 0 and ranges()[0] == ranges()[1])
+        self.assertEqual(*ranges())
+
+    def test_moving_the_focus_between_rows_keeps_the_sideways_scroll(self):
+        grid = self.table(TABLE_FIELDS)
+        page = self.win.pages.page_for("SFC")
+        rows = self.narrow(page)
+        entries = grid.entries()
+        grid.card_for(entries[0]).grab_focus()
+        self.pump()
+        rows.set_value(rows.get_upper() - rows.get_page_size())
+        end = rows.get_value()
+        self.pump()
+        grid.card_for(entries[1]).grab_focus()
+        self.pump()
+        self.assertEqual(rows.get_value(), end)
+
     def test_the_header_follows_only_in_the_table(self):
         self.win._apply_view_mode(VIEW_MODE_CARTRIDGE)
         self.win._reload_current_page()

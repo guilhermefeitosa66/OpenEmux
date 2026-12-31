@@ -99,8 +99,15 @@ def _follow_sideways(header_row, spacer, header, rows):
         leading[0] = False
 
     def header_moved(_adjustment):
-        if not leading[0]:
-            rows.set_value(header.get_value())
+        if leading[0]:
+            return
+        value = header.get_value()
+        # A header whose range has not caught up with the rows' yet is
+        # clamped at its end: that is not the user moving it, and must not
+        # pull the rows back. Its ``changed`` lines it up again.
+        if value < rows.get_value() and value >= header.get_upper() - header.get_page_size():
+            return
+        rows.set_value(value)
 
     def rows_resized(_adjustment):
         overflow = rows.get_upper() - rows.get_page_size()
@@ -118,6 +125,9 @@ def _follow_sideways(header_row, spacer, header, rows):
     rows.connect("value-changed", rows_moved)
     rows.connect("changed", rows_resized)
     header.connect("value-changed", header_moved)
+    # The header's range settles a layout pass after the rows' -- or first
+    # gets a page size when a hidden header is shown: size and line it up then.
+    header.connect("changed", lambda _adjustment: rows_resized(rows))
 
 
 def _teardown(grid):
