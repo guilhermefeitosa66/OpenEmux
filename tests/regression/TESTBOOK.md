@@ -14829,21 +14829,6 @@ NAT, so discovery itself is checked only on hardware.
   with TCP 53319 and UDP 53318. Step 2: the two devices list each other and a game goes across.
 - **Check:** human only (screenshots of both screens after each step).
 
-### RT-563 — The manual explains Share Nearby in every language and the README links to it
-- **Area:** Share nearby — cross-device
-- **Mode:** AUTO-PROBE
-- **Preconditions:** None.
-- **Steps:**
-  1. Open the manual (https://openemux.libre-apps.org/manual/; its source is in the site
-     repository, `guilhermefeitosa66/site-openemux-libre-apps-org`), find "Share Nearby" in the
-     contents and follow "When devices do not see each other".
-  2. Open the README and follow its Share Nearby links.
-- **Expected:** The chapter is in the contents of the manual in every language, with sections on
-  sending, receiving, what goes with a game, the verification code, conflicts, Connect by Address,
-  troubleshooting (with TCP 53319 and UDP 53318) and the device name. The README links to
-  `manual/#share` and `manual/#share-trouble`.
-- **Check:** `python3 -c "import pathlib; readme = pathlib.Path('README.md').read_text(encoding='utf-8'); assert 'https://openemux.libre-apps.org/manual/#share)' in readme and 'https://openemux.libre-apps.org/manual/#share-trouble' in readme; print('RT-563 OK')"`. The manual's half (the chapter in every language, `id="share-trouble"`, both ports) is held by `tests/test_site.py` in the site repository.
-
 ### RT-2607 — A computer with Docker or VM networks receives games from the phone
 - **Area:** Share nearby — cross-device
 - **Mode:** MANUAL
@@ -19987,6 +19972,23 @@ under `/sdcard/Android/data/$PKG/files/`. The scan rules are unit-tested in `Lib
 
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
+
+### RT-563 — The manual explains Share Nearby in every language and the README links to it
+- **Retired:** 2026-12-31 (issue 1589).
+- **Reason:** The website no longer has a user manual (removed as out of date; its addresses redirect to the home page), and the README no longer links to it: it names the Share Nearby ports itself. The troubleshooting hint is kept in the README.
+- **Area:** Share nearby — cross-device
+- **Mode:** AUTO-PROBE
+- **Preconditions:** None.
+- **Steps:**
+  1. Open the manual (https://openemux.libre-apps.org/manual/; its source is in the site
+     repository, `guilhermefeitosa66/site-openemux-libre-apps-org`), find "Share Nearby" in the
+     contents and follow "When devices do not see each other".
+  2. Open the README and follow its Share Nearby links.
+- **Expected:** The chapter is in the contents of the manual in every language, with sections on
+  sending, receiving, what goes with a game, the verification code, conflicts, Connect by Address,
+  troubleshooting (with TCP 53319 and UDP 53318) and the device name. The README links to
+  `manual/#share` and `manual/#share-trouble`.
+- **Check:** `python3 -c "import pathlib; readme = pathlib.Path('README.md').read_text(encoding='utf-8'); assert 'https://openemux.libre-apps.org/manual/#share)' in readme and 'https://openemux.libre-apps.org/manual/#share-trouble' in readme; print('RT-563 OK')"`. The manual's half (the chapter in every language, `id="share-trouble"`, both ports) is held by `tests/test_site.py` in the site repository.
 
 ### RT-1181 — Big Picture opens on the Shelf: the rail, the console cards in their colors
 - **Retired:** 2026-12-28 (issue 1534).
