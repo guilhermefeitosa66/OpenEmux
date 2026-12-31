@@ -196,6 +196,10 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Thu Dec 31 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.32.2-1
+- The new-version check runs at every start again; core checks stay weekly
+- The DS/3DS screen layout button works with every DS and 3DS emulator that supports it
+
 * Wed Dec 30 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.32.0-1
 - Ships OpenEmux's own RetroArch build (1.22.2 with OpenEmux patches)
 - The in-game control bar no longer covers the game; DS/3DS fit above it
