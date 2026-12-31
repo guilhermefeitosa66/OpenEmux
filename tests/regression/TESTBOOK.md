@@ -25211,6 +25211,90 @@ import replaced. Save states are not part of it. The runner has no Android devic
   the two screenshots side by side for a human look.
 - **Restore:** pick the theme that was in use before step 1.
 
+### RT-3105 — OpenEmux: the project's own ready-made theme, first in the list
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": open the "Theme" list.
+  2. Pick "OpenEmux"; close Settings; open a console with games;
+     `make devbox-shot OUT=$SCRATCH/RT-3105.png WIN=1`.
+  3. Back in "Settings" ▸ "System" ▸ "Interface", open the menu of the "OpenEmux" card.
+  4. Open "Big Picture" ▸ "Settings" ▸ "Appearance" ▸ "Theme".
+- **Expected:** 1: "OpenEmux" is the first entry after "System", "Light" and "Dark", before
+  "Pastel". 2: a dark theme: near-black violet window (`#08060f`), a slightly lighter sidebar and
+  header bar (`#0e0a1c`), cards in `#151029`, off-white text, a yellow accent (`#ffd21e`),
+  violet accent buttons (`#7340d6`) with white text, violet icons, rounder corners (18) than
+  the plain themes; no background picture behind the games. 3: only "Duplicate" and "Export…"
+  (read-only, no Edit, Rename or Delete). 4: "OpenEmux" is also the first ready-made theme in
+  Big Picture's list.
+- **Check:** suite files `tests/test_ready_themes.py` (the values exactly, no picture, the
+  contrast check), `tests/test_theme_picker.py`, `tests/test_theme_picker_share.py`,
+  `tests/test_bigpicture_settings.py` (the order); lookbook image
+  `docs/design/img/desktop/window-overview.openemux.webp`; the screenshot for a human look.
+- **Restore:** pick the theme that was in use before step 2.
+
+### RT-3106 — A new desktop install starts on OpenEmux, and the toggle comes back to it
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** a devbox wiped to a new install (`./devbox/devbox.sh exec devbox-seed --wipe`),
+  then `make devbox-app ACTION=restart`.
+- **Steps:**
+  1. `make devbox-shot OUT=$SCRATCH/RT-3106-start.png WIN=1`; open "Settings" ▸ "System" ▸
+     "Interface".
+  2. Close Settings; click the header's light/dark button
+     (`make devbox-shot OUT=$SCRATCH/RT-3106-light.png WIN=1`), then click it again
+     (`RT-3106-back.png`).
+  3. Wipe again (`./devbox/devbox.sh exec devbox-seed --wipe`) and start with the first boot:
+     `./devbox/devbox.sh exec devbox-app start --first-boot`; `make devbox-shot OUT=$SCRATCH/RT-3106-boot.png`.
+- **Expected:** 1: the window is in the OpenEmux theme (near-black violet, yellow accent); the
+  "Theme" row says "OpenEmux". 2: the first click gives plain Light, the second goes back to
+  OpenEmux (not plain Dark). 3: the first-boot window opens in the OpenEmux theme too.
+- **Check:** `grep -E '^  theme(_light|_dark)?:' $DEVBOX_HOME/.openemux/config.yaml` shows `theme: openemux`,
+  `theme_dark: openemux`, `theme_light: light` after step 1; suite file `tests/test_theme.py`
+  (`test_a_new_install_starts_on_openemux`, `test_the_toggle_goes_from_openemux_to_light_and_back`),
+  `tests/test_window.py` (`TheThemeButtonTests`).
+- **Restore:** none (the devbox is throwaway).
+
+### RT-3107 — Updating keeps the theme an existing desktop install shows
+- **Area:** Custom themes
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a `config.yaml` written by an older version: `ui.theme: system` (or a theme
+  picked by hand), `ui.theme_dark: dark`; a user theme of the person's saved under the id
+  `openemux` (a folder `themes/openemux/`), for the second half.
+- **Steps:**
+  1. Start this version on that config.
+  2. Open "Settings" ▸ "System" ▸ "Interface".
+- **Expected:** 1: the look is the one the config held before (System follows the desktop with
+  plain Light and Dark, or the picked theme); nothing is switched to OpenEmux. 2: the person's
+  own theme that was called `openemux` is listed under "Mine" with its name, now as
+  `openemux-2`, and stays chosen if it was; the ready-made "OpenEmux" is listed besides it.
+- **Check:** suite files `tests/test_theme.py` (`test_an_existing_config_keeps_what_it_holds`,
+  `test_an_existing_config_lacking_the_keys_reads_as_system`), `tests/test_theme_images_store.py`
+  (`test_a_user_theme_called_openemux_is_moved_aside_too`), `tests/test_app_bootstrap.py`
+  (`test_a_user_theme_called_openemux_is_kept_under_a_free_id`).
+- **Restore:** none.
+
+### RT-3108 — OpenEmux on Android: first among the ready-made themes, a new install's theme
+- **Area:** Android — Themes
+- **Mode:** MANUAL
+- **Preconditions:** an APK with issue 1597. For step 1, a new install (uninstall the app first);
+  for step 3, the previous release installed and used without ever picking a theme.
+- **Steps:**
+  1. Install the APK and open the app.
+  2. "Settings" ▸ "Theme": look at the list of ready-made themes; open the "OpenEmux" one's menu.
+  3. On the other phone (or after reinstalling the previous release), install the APK over it
+     and open the app.
+- **Expected:** 1: the app opens in the OpenEmux theme (near-black violet, yellow accent, violet
+  icons), the first boot included. 2: "OpenEmux" is selected and first among the ready-made
+  themes; it is read-only (Duplicate, no Edit or Delete). 3: the app keeps the look it had
+  (System); a theme the person had picked stays picked.
+- **Check:** `adb shell run-as com.openemux.mobile cat shared_prefs/openemux.xml` shows `theme`
+  `openemux` after 1 and `system` after 3; unit tests `ReadyThemesTest`, `ThemeSlotsTest`
+  (the new-install decision) in `openemux-android`.
+- **Restore:** pick the theme that was in use before.
+
 ### RT-1481 — Nord Light: the same mountains in daylight, dark text on Snow Storm
 - **Area:** Custom themes
 - **Mode:** AUTO-UI
@@ -35194,3 +35278,44 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   Game Boy Advance: no such button.
 - **Check:** `make devbox-shot` of each. Suite: `tests/test_quick_controls.py`
   (`test_the_screen_layout_switch_shows_where_the_console_lists_it`).
+
+## Desktop — Table view in a narrow window (issue 1596)
+
+### RT-3105 — Many Table columns never widen the window or cut the header bar
+- **Area:** Library — Table view
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app (X11, then again with `WAYLAND=1`), English, on the demo
+  library; View mode "Table"; under "Columns" every column ticked.
+- **Steps:**
+  1. Open "Super Nintendo" with the window 1000 px wide (`make devbox-res RES=1000x720`).
+  2. Open "All".
+  3. Switch the View mode to "Cartridge Grid" and narrow the window step by step down to 520 px,
+     noting the width where the header bar's last button starts being cut; switch back to
+     "Table" and do the same.
+- **Expected:** 1 and 2: the header bar shows every button, from the controller button to the
+  settings button, and the window title is centred over the content; the Table's last columns are
+  out of view, not squeezed. 3: the header bar is cut at the same width in "Table" as in
+  "Cartridge Grid" (below about 540 px both are cut by the window's known Gap D-19), never earlier.
+- **Check:** `make devbox-shot` after each step; suite file `tests/test_table_scroll.py`
+  (`test_every_column_on_does_not_widen_the_page`,
+  `test_the_content_pane_is_as_narrow_as_in_cartridge_mode`).
+- **Restore:** "Columns" back to the defaults; View mode back to "Cartridge Grid".
+
+### RT-3106 — A Table wider than the window scrolls sideways, header and rows together
+- **Area:** Library — Table view
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-3105, the window 1000 px wide, on "Super Nintendo".
+- **Steps:**
+  1. Move the pointer over the rows and to the bottom of the page; drag the horizontal scrollbar
+     to its end (or scroll sideways with a touchpad or Shift and the wheel).
+  2. Scroll back to the start; press Tab until a column header out of view takes the focus.
+  3. Do steps 1 and 2 on "All".
+  4. Untick every column but "Region" and widen the window to 1400 px.
+- **Expected:** 1: a horizontal scrollbar at the bottom of the rows; at its end the last column
+  ("Base ROM version") shows whole, and every column header stays over its column, dividers
+  included, while scrolling and at the end. 2: the rows scroll with the header to the focused
+  column header. 3: the same on the grouped page, the console headings scrolling with the rows.
+  4: no horizontal scrollbar, and the Table looks as it did before issue 1596.
+- **Check:** `make devbox-shot` after each step; suite file `tests/test_table_scroll.py`;
+  gallery scene `desktop/table-narrow`.
+- **Restore:** as RT-3105.

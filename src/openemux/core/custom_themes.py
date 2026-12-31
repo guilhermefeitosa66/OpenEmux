@@ -768,6 +768,8 @@ class ThemeStore:
         Before issue 1012 shipped the ready-made themes, a theme named "Neon"
         was stored as ``neon``; that id is reserved now and the folder would
         be hidden. Returns ``{old id: new id}`` for whoever stored the old one.
+        A moved theme named like the ready-made one gets "(2)" (issue 1597):
+        two "OpenEmux" in one list could not be told apart.
         """
         moved = {}
         for theme_id in READY_MADE:
@@ -781,7 +783,18 @@ class ThemeStore:
                 logger.warning("Could not move theme %s aside: %s", theme_id, exc)
                 continue
             moved[theme_id] = new_id
+            self._unclash_name(new_id, theme_id)
         return moved
+
+    def _unclash_name(self, theme_id, ready_id):
+        theme, ready = self.get(theme_id), self.get(ready_id)
+        if theme is None or ready is None or theme.name.casefold() != ready.name.casefold():
+            return
+        try:
+            self.rename(theme_id, self.unique_name(theme.name))
+        except OSError as exc:
+            # Still listed and usable, under its old name.
+            logger.warning("Could not rename theme %s: %s", theme_id, exc)
 
     def purge_leftovers(self):
         """Staging and import folders a crash left behind."""

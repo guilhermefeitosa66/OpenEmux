@@ -1090,8 +1090,10 @@ class TheSystemSection(SettingsCase):
 
         rows["theme"].emit("clicked")
         self.pump()
-        # The ready-made themes follow the built-ins (issue 1012).
-        self.assertEqual(self.chooser_ids(), ["system", "light", "dark", "pastel", "dracula",
+        # The ready-made themes follow the built-ins (issue 1012), OpenEmux
+        # first and current on a new install (issue 1597).
+        self.assertEqual(self.shell._chooser.current, "openemux")
+        self.assertEqual(self.chooser_ids(), ["system", "light", "dark", "openemux", "pastel", "dracula",
                                               "kitty", "neon", "tokyo-night", "rose-pine",
                                               "rose-pine-dawn", "nord", "nord-light",
                                               "gruvbox", "gruvbox-light",
@@ -1104,7 +1106,7 @@ class TheSystemSection(SettingsCase):
         ) as sync_button, mock.patch.object(self.shell, "adopt_color_scheme") as adopt:
             self.pick("dark")
         apply_theme.assert_called_once_with("dark", store=self.config.themes,
-                                            slots=("light", "dark"))
+                                            slots=("light", "openemux"))
         sync_button.assert_called_once()
         adopt.assert_called_once()
         self.assertEqual(self.config.get_ui_settings()["theme"], "dark")

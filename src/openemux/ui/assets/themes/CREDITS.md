@@ -14,6 +14,7 @@ derived from another project, wallpaper site or desktop (Caelestia included):
 
 | Theme | Picture | Author | License |
 |---|---|---|---|
+| OpenEmux | none: the project's own look is its colors alone | OpenEmux contributors | MIT (the app's) |
 | Pastel | clouds, a sun and pastel waves | OpenEmux contributors | MIT (the app's) |
 | Dracula | a crescent moon, bats and pine hills at night | OpenEmux contributors | MIT (the app's) |
 | Kitty | a cat sitting by a ball of yarn, hearts and paw prints | OpenEmux contributors | MIT (the app's) |
@@ -47,4 +48,6 @@ Everforest (https://github.com/sainnhe/everforest, MIT) are credited in
 (issue 983); Kitty's colors are the app's own. Solarized's and Solarized Light's colors are Ethan
 Schoonover's Solarized palette (https://ethanschoonover.com/solarized, MIT),
 credited in `THIRD_PARTY_NOTICES.md`; their `theme.yaml` exists only here until
-the Android app has a copy.
+the Android app has a copy. OpenEmux's colors (issue 1597) are the project's
+own, the palette of its website and icon, MIT like the app; both apps ship the
+same `theme.yaml`, with no picture.

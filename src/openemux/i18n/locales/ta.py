@@ -590,6 +590,7 @@ TRANSLATIONS = {
     "theme.custom.import_failed": "இந்தக் கோப்பு OpenEmux பயன்படுத்தக்கூடிய தீம் அல்ல.",
     "theme.cards.heading": "தீம்கள்",
     "theme.cards.mine": "உங்கள் தீம்கள்",
+    "theme.ready.openemux": "OpenEmux",
     "theme.ready.pastel": "பேஸ்டல்",
     "theme.ready.dracula": "Dracula",
     "theme.ready.kitty": "பூனைக்குட்டி",

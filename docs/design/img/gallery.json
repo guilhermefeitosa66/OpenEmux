@@ -3378,6 +3378,13 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/table-narrow.webp": {
+   "generator": "gallery",
+   "scene": "desktop/table-narrow",
+   "state": "scrolled sideways",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/table-view.light.webp": {
    "generator": "gallery",
    "scene": "desktop/table-view",
@@ -3594,6 +3601,13 @@
    "state": "default",
    "surface": "desktop",
    "theme": "nord"
+  },
+  "desktop/window-overview.openemux.webp": {
+   "generator": "gallery",
+   "scene": "desktop/window-overview",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "openemux"
   },
   "desktop/window-overview.webp": {
    "generator": "gallery",

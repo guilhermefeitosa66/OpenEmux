@@ -133,7 +133,11 @@ class DrawingTests(unittest.TestCase):
             self.assertIsNone(theme_scene.measured(path))
 
     def test_every_ready_made_scene_comes_apart(self):
+        # OpenEmux (issue 1597) is colors alone, with no picture to draw.
         for theme in ready_themes.all_themes():
+            if theme.id == "openemux":
+                self.assertFalse((theme.folder / "library.svg").exists())
+                continue
             scene = theme_scene.measured(theme.folder / "library.svg")
             self.assertIsNotNone(scene, theme.id)
             self.assertTrue(all(layer.bounds for layer in scene.layers), theme.id)

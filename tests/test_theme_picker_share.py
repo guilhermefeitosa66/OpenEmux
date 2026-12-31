@@ -63,6 +63,10 @@ class ShareTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.config = ConfigManager(self.tmp / "config.yaml")
+        # An existing config: System, plain slots (a new install starts on
+        # OpenEmux, issue 1597, covered on its own).
+        self.config.set_theme("system")
+        self.config.set_theme_slot("dark", "dark")
         self.store = self.config.themes
         self.night = self.store.create("Night", "dark", {"card_bg": "#101010", "corner_radius": 20})
         self.prefs = _Prefs(self.config)
@@ -175,6 +179,10 @@ class ReadyMadeTests(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.config = ConfigManager(self.tmp / "config.yaml")
+        # An existing config: System, plain slots (a new install starts on
+        # OpenEmux, issue 1597, covered on its own).
+        self.config.set_theme("system")
+        self.config.set_theme_slot("dark", "dark")
         self.store = self.config.themes
         self.mine = self.store.create("Mine", "dark")
         self.prefs = _Prefs(self.config)
@@ -187,13 +195,13 @@ class ReadyMadeTests(unittest.TestCase):
         self.picker.combo.set_selected(self.picker.ids.index(theme_id))
 
     def test_listed_after_the_built_ins_and_before_the_users(self):
-        self.assertEqual(self.picker.ids[:18], ["system", "light", "dark", "pastel", "dracula",
+        self.assertEqual(self.picker.ids[:19], ["system", "light", "dark", "openemux", "pastel", "dracula",
                                                 "kitty", "neon", "tokyo-night", "rose-pine",
                                                 "rose-pine-dawn", "nord", "nord-light",
                                                 "gruvbox", "gruvbox-light",
                                                 "solarized", "solarized-light",
                                                 "everforest", "everforest-light"])
-        self.assertEqual(self.picker.ids[18], self.mine.id)
+        self.assertEqual(self.picker.ids[19], self.mine.id)
         self.assertEqual(picker_module.theme_label(self.prefs.t, self.store, "neon"),
                          "theme.ready.neon")
 
@@ -252,7 +260,7 @@ class ReadyMadeTests(unittest.TestCase):
 
     def test_a_card_per_theme_and_a_click_applies_it(self):
         self.assertEqual(list(self.picker.card_buttons),
-                         ["system", "light", "dark", "pastel", "dracula", "kitty", "neon",
+                         ["system", "light", "dark", "openemux", "pastel", "dracula", "kitty", "neon",
                           "tokyo-night", "rose-pine", "rose-pine-dawn", "nord",
                           "nord-light", "gruvbox", "gruvbox-light", "solarized", "solarized-light",
                           "everforest", "everforest-light", self.mine.id])

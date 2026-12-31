@@ -66,6 +66,7 @@ class GroupedScroll(Gtk.Widget, Gtk.Scrollable):
         self._hadjustment = None
         self._vadjustment = None
         self._vadjustment_handler = None
+        self._hadjustment_handler = None
         #: ``(header, grid)`` per group, in page order.
         self._sections = []
         #: Each child's ``(top, height)`` in the content, from the last layout.
@@ -85,7 +86,15 @@ class GroupedScroll(Gtk.Widget, Gtk.Scrollable):
 
     @hadjustment.setter
     def hadjustment(self, adjustment):
+        if self._hadjustment is not None and self._hadjustment_handler is not None:
+            self._hadjustment.disconnect(self._hadjustment_handler)
         self._hadjustment = adjustment
+        self._hadjustment_handler = None
+        if adjustment is not None:
+            # A Table wider than the window scrolls sideways (issue 1596).
+            self._hadjustment_handler = adjustment.connect(
+                "value-changed", self._on_page_scrolled
+            )
         self.queue_allocate()
 
     @GObject.Property(type=Gtk.Adjustment)
@@ -169,35 +178,53 @@ class GroupedScroll(Gtk.Widget, Gtk.Scrollable):
             top += height
         return layout, top
 
+    def _content_width(self, width):
+        """The page's width: the viewport's, or its widest child's minimum.
+
+        A Table with more columns than the window holds is wider than the
+        viewport (issue 1596): the page is laid out at the Table's width and
+        scrolled sideways, never squeezed below it.
+        """
+        widest = 0
+        for child in self._children():
+            if child.get_visible():
+                widest = max(widest, child.measure(Gtk.Orientation.HORIZONTAL, -1)[0])
+        return max(width, widest)
+
     def do_size_allocate(self, width, height, baseline):
-        layout, total = self._lay_out(width)
+        content_width = self._content_width(width)
+        layout, total = self._lay_out(content_width)
         self._layout = layout
-        if self._hadjustment is not None:
-            self._hadjustment.configure(0, 0, width, width * 0.1, width * 0.9, width)
+        left = 0
+        hadj = self._hadjustment
+        if hadj is not None:
+            left = max(0, min(hadj.get_value(), content_width - width))
         vadj = self._vadjustment
         self._allocating = True
         try:
+            if hadj is not None:
+                hadj.configure(left, 0, content_width, width * 0.1, width * 0.9, width)
             if vadj is None:
                 # Not in a scroller (yet): laid out from the top, unscrolled.
-                self._allocate_children(width, height, 0)
+                self._allocate_children(content_width, height, 0, left)
                 return
             scroll = max(0, min(vadj.get_value(), total - height))
             vadj.configure(scroll, 0, max(total, height), height * 0.1, height * 0.9, height)
-            self._allocate_children(width, height, scroll)
+            self._allocate_children(content_width, height, scroll, left)
             # A card that took focus during the pass may have had the page
             # revealed to it: lay the children out again at that scroll, so
             # they never stay where the adjustment no longer is.
             if vadj.get_value() != scroll:
-                self._allocate_children(width, height, vadj.get_value())
+                self._allocate_children(content_width, height, vadj.get_value(), left)
         finally:
             self._allocating = False
 
-    def _allocate_children(self, width, height, scroll):
-        """Allocate every child at ``scroll``."""
+    def _allocate_children(self, width, height, scroll, left):
+        """Allocate every child at ``scroll``, ``left`` pixels scrolled sideways."""
         for header, grid in self._sections:
             if header in self._layout:
                 top, child_height = self._layout[header]
-                header.size_allocate(_rect(0, top - scroll, width, child_height), -1)
+                header.size_allocate(_rect(-left, top - scroll, width, child_height), -1)
             if grid not in self._layout:
                 continue
             top, child_height = self._layout[grid]
@@ -231,7 +258,7 @@ class GroupedScroll(Gtk.Widget, Gtk.Scrollable):
             )
             grid.size_allocate(
                 _rect(
-                    0,
+                    -left,
                     y - margin_top,
                     width,
                     slice_height + margin_top + margin_bottom,

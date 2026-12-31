@@ -60,6 +60,10 @@ class _PickerCase(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.config = ConfigManager(self.tmp / "config.yaml")
+        # An existing config: System, plain slots (a new install starts on
+        # OpenEmux, issue 1597, covered on its own).
+        self.config.set_theme("system")
+        self.config.set_theme_slot("dark", "dark")
         self.store = self.config.themes
         self.night = self.store.create("Night", "dark", {"card_bg": "#101010"})
         self.paper = self.store.create("Paper", "light")
@@ -88,14 +92,22 @@ class _PickerCase(unittest.TestCase):
 class ListTests(_PickerCase):
     def test_built_ins_first_then_the_users_themes_by_name(self):
         picker = self.picker()
-        ready = ["pastel", "dracula", "kitty", "neon", "tokyo-night", "rose-pine",
+        ready = ["openemux", "pastel", "dracula", "kitty", "neon", "tokyo-night", "rose-pine",
                  "rose-pine-dawn", "nord", "nord-light", "gruvbox", "gruvbox-light",
                  "solarized", "solarized-light",
                  "everforest", "everforest-light"]
         self.assertEqual(picker.ids, ["system", "light", "dark", *ready, "night", "paper"])
         model = picker.combo.get_model()
-        self.assertEqual(model.get_string(18), "Night")
+        self.assertEqual(model.get_string(19), "Night")
         self.assertEqual(picker.selected_id(), "system")
+
+    def test_a_new_install_has_openemux_selected(self):
+        self.config.set_theme("openemux")
+        picker = self.picker()
+        self.assertEqual(picker.selected_id(), "openemux")
+        self.assertEqual(picker.combo.get_model().get_string(3), "theme.ready.openemux")
+        # Read-only like every ready-made theme: no Edit.
+        self.assertFalse(picker.edit_button.get_visible())
 
     def test_the_stored_theme_is_selected(self):
         self.config.set_theme("paper")
@@ -159,6 +171,7 @@ class HelperTests(_PickerCase):
         self.assertEqual(
             theme_choices(t, self.store),
             [("system", "theme.system"), ("light", "theme.light"), ("dark", "theme.dark"),
+             ("openemux", "theme.ready.openemux"),
              ("pastel", "theme.ready.pastel"), ("dracula", "theme.ready.dracula"),
              ("kitty", "theme.ready.kitty"), ("neon", "theme.ready.neon"),
              ("tokyo-night", "theme.ready.tokyo-night"), ("rose-pine", "theme.ready.rose-pine"),

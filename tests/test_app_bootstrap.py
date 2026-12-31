@@ -139,12 +139,27 @@ class ActivatingTheApplicationTests(_ApplicationCase):
         folder = self.config.themes.root / "neon"
         folder.mkdir(parents=True)
         (folder / "theme.yaml").write_text("version: 1\nname: Neon\nbase: dark\n")
+        self.config.set_theme("system")
         self.config.set_theme_slot("dark", "neon")
         with mock.patch("openemux.ui.theming.apply_theme"):
             self.app.do_activate()
         ui = self.config.get_ui_settings()
         self.assertEqual((ui["theme"], ui["theme_dark"], ui["theme_light"]),
                          ("system", "neon-2", "light"))
+
+    def test_a_user_theme_called_openemux_is_kept_under_a_free_id(self):
+        # Issue 1597 reserved "openemux": the person's own theme moves aside,
+        # and the choice and the slot that named it follow it.
+        folder = self.config.themes.root / "openemux"
+        folder.mkdir(parents=True)
+        (folder / "theme.yaml").write_text("version: 1\nname: Mine\nbase: dark\n")
+        self.config.set_theme("openemux")
+        self.config.set_theme_slot("dark", "openemux")
+        with mock.patch("openemux.ui.theming.apply_theme"):
+            self.app.do_activate()
+        ui = self.config.get_ui_settings()
+        self.assertEqual((ui["theme"], ui["theme_dark"]), ("openemux-2", "openemux-2"))
+        self.assertEqual(self.config.themes.get("openemux-2").name, "Mine")
 
     def test_the_bundled_icons_are_registered_before_any_window_exists(self):
         with mock.patch("openemux.ui.icons.register_bundled_icons") as register:

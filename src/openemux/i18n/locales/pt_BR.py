@@ -590,6 +590,7 @@ TRANSLATIONS = {
     "theme.custom.import_failed": "Este arquivo não é um tema que o OpenEmux consiga usar.",
     "theme.cards.heading": "Temas",
     "theme.cards.mine": "Seus temas",
+    "theme.ready.openemux": "OpenEmux",
     "theme.ready.pastel": "Pastel",
     "theme.ready.dracula": "Dracula",
     "theme.ready.kitty": "Kitty",
