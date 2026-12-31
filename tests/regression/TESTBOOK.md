@@ -34980,7 +34980,7 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   Citra bar had no button in 1.32.0). Step 6: the same on melonDS DS, whose "Top screen large"
   is its "Large Screen" layout. Step 7: the Game Boy Advance bar has no "Screen layout" button.
   The candidate cores (DeSmuME, melonDS, Azahar), Citra and melonDS DS have the button; the
-  buildbot's other DS and 3DS cores are issue 1587.
+  buildbot's other DS and 3DS cores are RT-3104.
 - **Check:** human only; the game's log has `[Core Options] Screen layout N of 6.` per click.
   Suite files `tests/test_overlay_bar.py` (`ScreenLayoutBarTests`),
   `tests/test_retroarch_launcher.py` (`test_the_ds_and_3ds_get_the_layout_bar_on_our_build_only`)
@@ -35049,6 +35049,36 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
 - **Expected:** Every click touches the button under the pointer. In "Top screen large" the touch
   screen is the small one.
 - **Check:** human only.
+
+### RT-3104 — The other DS and 3DS cores switch the layout too, or keep the plain bar on purpose
+- **Area:** In-game bar
+- **Mode:** MANUAL
+- **Preconditions:** As RT-3089 (the packages' own RetroArch), a Nintendo DS game and a Nintendo
+  3DS game, no layout chosen for either; NooDS (`noods_libretro.so`), DeSmuME 2015
+  (`desmume2015_libretro.so`), Citra 2018 (`citra2018_libretro.so`) and Panda3DS
+  (`panda3ds_libretro.so`) installed, cores the console's picker lists by their `.info`.
+- **Steps:**
+  1. In the DS game's details, set its core to NooDS, launch it and click "Screen layout" six
+     times, looking at the game after each click; then press F7 once.
+  2. Quit on "Bottom screen only", open the game's "Graphics", then set "Screen layout" to "Side
+     by side" there and launch it again.
+  3. Repeat step 1 with the DS game on DeSmuME 2015 and the 3DS game on Citra 2018.
+  4. Set the 3DS game's core to Panda3DS, open its "Graphics", and launch it.
+  5. With the optional PokeDaisy (Nintendo DS) core installed, launch the DS game on it.
+- **Expected:** Steps 1 and 3: the bar has "Screen layout"; without a restart the game goes
+  through "Side by side", "Top screen only", "Bottom screen only", "Top screen large", "Bottom
+  screen large" and back to "Top and bottom", and F7 is the next layout. On NooDS "Top screen
+  large" is one screen enlarged, the other small beside it. Step 2: "Screen layout" shows "Bottom
+  screen only" as the game's own value, and the game opens side by side. Step 4: no "Screen
+  layout" in "Graphics", and a plain bar with no "Screen layout" button, no error. Step 5: the
+  plain bar; PokeDaisy's own menu changes the layout as before (issue 1587: these cores cannot
+  change the layout from outside, `NO_SCREEN_LAYOUT`).
+- **Check:** human only; the game's log has `[Core Options] Screen layout N of 6.` per click.
+  Suite file `tests/test_core_options.py` (`EveryDsCoreScreenLayoutTests`: every DS and 3DS core
+  of the candidates, the optional cores and the buildbot has the six layouts or is in
+  `NO_SCREEN_LAYOUT`).
+- **Restore:** "Screen layout" back to "Top and bottom" in the game's "Graphics"; each game's core
+  back to "Automatic".
 
 ### RT-3094 — Another RetroArch keeps the plain bar
 - **Area:** In-game bar

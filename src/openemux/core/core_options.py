@@ -185,6 +185,18 @@ _MELONDS_SCALES = [f"{n}x native ({256 * n}x{192 * n})" for n in range(1, 9)]
 _KRONOS_SCALES = ["original", "2X", "4X", "8X"]
 _ANISOTROPY_NAMES = {"2x": "2x", "4x": "4x", "8x": "8x", "16x": "16x"}
 
+#: NooDS's layouts, by our names (issue 1587): its arrangement and sizing.
+_NOODS_LAYOUTS = {
+    # The core's own default pair, so the default OpenEmux never writes is
+    # what the core runs: vertical, unless the user rotated the screens.
+    "top_bottom": ("Automatic", "Even"),
+    "side_by_side": ("Horizontal", "Even"),
+    "top_only": ("Single Screen", "Even"),
+    "bottom_only": ("Single Screen", "Enlarge Bottom"),
+    "large_top": ("Horizontal", "Enlarge Top"),
+    "large_bottom": ("Horizontal", "Enlarge Bottom"),
+}
+
 
 #: Citra's layouts, by our names (issue 1574): Citra has the layout and the
 #: screen swap Azahar has, under its own spellings.
@@ -439,6 +451,30 @@ CORE_OPTIONS = {
             },
         ),
     ],
+    # NooDS (issue 1587): an arrangement and a sizing, re-read while the game
+    # runs. Its single screen is the top one unless the bottom is enlarged,
+    # and its horizontal arrangement with one screen enlarged is the other
+    # cores' large layout. Stored under our names, as Azahar's is, and every
+    # value writes both keys: stepping on from "Enlarge Bottom" must not keep
+    # it. "Top and bottom" is its own default, "Automatic" (vertical unless
+    # the screens are rotated): a default is never written, so it must be
+    # the core's, or Graphics would say one layout while the game shows
+    # another (issue 1587 review). Read from libretro-noods' src/libretro/libretro.cpp (the
+    # buildbot's recipe) and the buildbot's noods_libretro.so of 2026-12-30.
+    "noods": [
+        CoreOption(
+            "noods_screenArrangement",
+            "core_options.ds_layout",
+            list(_NOODS_LAYOUTS),
+            "top_bottom",
+            value_label_keys=_layout_labels(*_NOODS_LAYOUTS),
+            writes={
+                value: {"noods_screenArrangement": arrangement, "noods_screenSizing": sizing}
+                for value, (arrangement, sizing) in _NOODS_LAYOUTS.items()
+            },
+            setting="screen_layout",
+        ),
+    ],
     # Nintendo 3DS (issue 1392): the DS's six choices. Azahar has one option
     # for the layout and another for which screen a single or large one is,
     # so the "only" and "large" choices write both; its "large_screen" puts
@@ -487,6 +523,23 @@ CORE_OPTIONS = {
             value_label_keys=_layout_labels(*_CITRA_LAYOUTS),
             writes={
                 value: {"citra_layout_option": layout, "citra_swap_screen": swap}
+                for value, (layout, swap) in _CITRA_LAYOUTS.items()
+            },
+            setting="screen_layout",
+        ),
+    ],
+    # Citra 2018 (issue 1587): Citra's layouts and swap, under its own
+    # prefix, re-read while the game runs. Read from the buildbot's
+    # citra2018_libretro.so of 2026-12-30.
+    "citra2018": [
+        CoreOption(
+            "citra2018_layout_option",
+            "core_options.ds_layout",
+            list(_CITRA_LAYOUTS),
+            "default",
+            value_label_keys=_layout_labels(*_CITRA_LAYOUTS),
+            writes={
+                value: {"citra2018_layout_option": layout, "citra2018_swap_screen": swap}
                 for value, (layout, swap) in _CITRA_LAYOUTS.items()
             },
             setting="screen_layout",
@@ -576,6 +629,12 @@ CORE_OPTIONS = {
         ),
     ],
 }
+# DeSmuME 2015 (issue 1587) declares DeSmuME's layout option with the same
+# values and the same "show both screens" switch for the hybrids, re-read
+# while the game runs (libretro/desmume2015's libretro.cpp and its buildbot
+# core of 2026-12-30), so it has the same Screen layout. Its resolution
+# option is not DeSmuME's.
+CORE_OPTIONS["desmume2015"] = [CORE_OPTIONS["desmume"][0]]
 
 
 #: Options OpenEmux sets on every launch unless the user picked another value
@@ -601,6 +660,11 @@ POINTER_DEFAULTS = {
     # touches under the pointer and still follows the stick, which "touch"
     # would take from a player on a pad (issue 1574 review).
     "citra": {"N3DS": {"citra_mouse_touchscreen": ("enabled", "enabled")}},
+    # Issue 1587: DeSmuME 2015 has DeSmuME's two modes, and Citra 2018
+    # Citra's mouse touch under its own prefix. NooDS is left alone like
+    # melonDS DS: its "Auto" touches under the pointer and follows the stick.
+    "desmume2015": {"NDS": {"desmume_pointer_type": ("touch", "mouse")}},
+    "citra2018": {"N3DS": {"citra2018_mouse_touchscreen": ("enabled", "enabled")}},
 }
 
 
@@ -619,6 +683,12 @@ OPTIONS_FOLDERS = {
     # Issue 1574: melonDS DS shares melonDS's prefix, and Citra Azahar's keys.
     "melondsds": "melonDS DS",
     "citra": "Citra",
+    # Issue 1587: DeSmuME 2015 shares DeSmuME's keys; Citra 2018 has keys of
+    # its own, and NooDS too, but a folder lets the first game that changes
+    # the layout find where the file goes.
+    "desmume2015": "DeSmuME 2015",
+    "citra2018": "Citra2018",
+    "noods": "NooDS",
     # Every Wii and GameCube launch writes an options file (issue 1513), so
     # dolphin's own must always be found. The cores of the Graphics settings
     # (issue 1530) too, by the library name each reports
@@ -818,6 +888,33 @@ def screen_layout_option(core_filename, console):
         if option.setting == "screen_layout":
             return option
     return None
+
+
+#: The DS and 3DS cores that have no Screen layout, on purpose (issue 1587):
+#: their games keep the plain in-game bar, and Graphics has no "Screen
+#: layout". By core stem, each with the reason; every DS and 3DS core
+#: OpenEmux can list is either here or has a layout (``test_core_options``
+#: walks them), so a core never loses the button without someone deciding.
+NO_SCREEN_LAYOUT = {
+    # Its "pokedaisy_ds_layout" is only the layout the game opens in, read
+    # once at load, and the companion settings PokeDaisy saves win over it:
+    # the layout belongs to PokeDaisy's own menu (openemux-cores' pinned
+    # source, linux/libretro-ds/pd_ds_libretro.cpp).
+    "pokedaisy_ds": "PokeDaisy's own menu sets the layout",
+    # Declares no layout option at all (src/libretro_core.cpp, and the
+    # buildbot's panda3ds_libretro.so of 2026-12-30).
+    "panda3ds": "the core has no layout option",
+    # An .info and no build on any platform of the buildbot (2026-12-30):
+    # no options to read, so none are guessed.
+    "azahar_splitscreen": "no build to read the options from",
+    "citra_canary": "no build to read the options from",
+    "trident": "no build to read the options from",
+}
+
+
+def has_no_screen_layout(core_filename):
+    """Whether this core is one of ``NO_SCREEN_LAYOUT``'s."""
+    return core_stem(core_filename) in NO_SCREEN_LAYOUT
 
 
 def layout_writes(option, name):
