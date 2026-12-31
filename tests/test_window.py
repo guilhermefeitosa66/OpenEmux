@@ -523,6 +523,15 @@ class TheThemeButtonTests(WindowCase):
         ), mock.patch.object(window_module.theming, "apply_theme") as apply_theme:
             self.win._on_theme_toggle_clicked(None)
         apply_theme.assert_called_once()
+        # A new install's dark slot is OpenEmux (issue 1597): back to it.
+        self.assertEqual(self.config.get_ui_settings()["theme"], "openemux")
+
+    def test_an_existing_configs_plain_dark_slot_still_gives_dark(self):
+        self.config.set_theme_slot("dark", "dark")
+        with mock.patch.object(
+            window_module.theming, "is_dark", return_value=False
+        ), mock.patch.object(window_module.theming, "apply_theme"):
+            self.win._on_theme_toggle_clicked(None)
         self.assertEqual(self.config.get_ui_settings()["theme"], "dark")
 
     def test_clicking_it_goes_to_the_other_system_slot(self):

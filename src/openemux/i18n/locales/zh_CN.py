@@ -588,6 +588,7 @@ TRANSLATIONS = {
     "theme.custom.import_failed": "此文件不是 OpenEmux 可用的主题。",
     "theme.cards.heading": "主题",
     "theme.cards.mine": "我的主题",
+    "theme.ready.openemux": "OpenEmux",
     "theme.ready.pastel": "粉彩",
     "theme.ready.dracula": "Dracula",
     "theme.ready.kitty": "小猫",

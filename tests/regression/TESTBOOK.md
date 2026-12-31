@@ -25211,6 +25211,90 @@ import replaced. Save states are not part of it. The runner has no Android devic
   the two screenshots side by side for a human look.
 - **Restore:** pick the theme that was in use before step 1.
 
+### RT-3105 — OpenEmux: the project's own ready-made theme, first in the list
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": open the "Theme" list.
+  2. Pick "OpenEmux"; close Settings; open a console with games;
+     `make devbox-shot OUT=$SCRATCH/RT-3105.png WIN=1`.
+  3. Back in "Settings" ▸ "System" ▸ "Interface", open the menu of the "OpenEmux" card.
+  4. Open "Big Picture" ▸ "Settings" ▸ "Appearance" ▸ "Theme".
+- **Expected:** 1: "OpenEmux" is the first entry after "System", "Light" and "Dark", before
+  "Pastel". 2: a dark theme: near-black violet window (`#08060f`), a slightly lighter sidebar and
+  header bar (`#0e0a1c`), cards in `#151029`, off-white text, a yellow accent (`#ffd21e`),
+  violet accent buttons (`#7340d6`) with white text, violet icons, rounder corners (18) than
+  the plain themes; no background picture behind the games. 3: only "Duplicate" and "Export…"
+  (read-only, no Edit, Rename or Delete). 4: "OpenEmux" is also the first ready-made theme in
+  Big Picture's list.
+- **Check:** suite files `tests/test_ready_themes.py` (the values exactly, no picture, the
+  contrast check), `tests/test_theme_picker.py`, `tests/test_theme_picker_share.py`,
+  `tests/test_bigpicture_settings.py` (the order); lookbook image
+  `docs/design/img/desktop/window-overview.openemux.webp`; the screenshot for a human look.
+- **Restore:** pick the theme that was in use before step 2.
+
+### RT-3106 — A new desktop install starts on OpenEmux, and the toggle comes back to it
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** a devbox wiped to a new install (`./devbox/devbox.sh exec devbox-seed --wipe`),
+  then `make devbox-app ACTION=restart`.
+- **Steps:**
+  1. `make devbox-shot OUT=$SCRATCH/RT-3106-start.png WIN=1`; open "Settings" ▸ "System" ▸
+     "Interface".
+  2. Close Settings; click the header's light/dark button
+     (`make devbox-shot OUT=$SCRATCH/RT-3106-light.png WIN=1`), then click it again
+     (`RT-3106-back.png`).
+  3. Wipe again (`./devbox/devbox.sh exec devbox-seed --wipe`) and start with the first boot:
+     `./devbox/devbox.sh exec devbox-app start --first-boot`; `make devbox-shot OUT=$SCRATCH/RT-3106-boot.png`.
+- **Expected:** 1: the window is in the OpenEmux theme (near-black violet, yellow accent); the
+  "Theme" row says "OpenEmux". 2: the first click gives plain Light, the second goes back to
+  OpenEmux (not plain Dark). 3: the first-boot window opens in the OpenEmux theme too.
+- **Check:** `grep -A3 '^ui:' $DEVBOX_HOME/.openemux/config.yaml` shows `theme: openemux`,
+  `theme_dark: openemux`, `theme_light: light` after step 1; suite file `tests/test_theme.py`
+  (`test_a_new_install_starts_on_openemux`, `test_the_toggle_goes_from_openemux_to_light_and_back`),
+  `tests/test_window.py` (`TheThemeButtonTests`).
+- **Restore:** none (the devbox is throwaway).
+
+### RT-3107 — Updating keeps the theme an existing desktop install shows
+- **Area:** Custom themes
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a `config.yaml` written by an older version: `ui.theme: system` (or a theme
+  picked by hand), `ui.theme_dark: dark`; a user theme of the person's saved under the id
+  `openemux` (a folder `themes/openemux/`), for the second half.
+- **Steps:**
+  1. Start this version on that config.
+  2. Open "Settings" ▸ "System" ▸ "Interface".
+- **Expected:** 1: the look is the one the config held before (System follows the desktop with
+  plain Light and Dark, or the picked theme); nothing is switched to OpenEmux. 2: the person's
+  own theme that was called `openemux` is listed under "Mine" with its name, now as
+  `openemux-2`, and stays chosen if it was; the ready-made "OpenEmux" is listed besides it.
+- **Check:** suite files `tests/test_theme.py` (`test_an_existing_config_keeps_what_it_holds`,
+  `test_an_existing_config_lacking_the_keys_reads_as_system`), `tests/test_theme_images_store.py`
+  (`test_a_user_theme_called_openemux_is_moved_aside_too`), `tests/test_app_bootstrap.py`
+  (`test_a_user_theme_called_openemux_is_kept_under_a_free_id`).
+- **Restore:** none.
+
+### RT-3108 — OpenEmux on Android: first among the ready-made themes, a new install's theme
+- **Area:** Android — Themes
+- **Mode:** MANUAL
+- **Preconditions:** an APK with issue 1597. For step 1, a new install (uninstall the app first);
+  for step 3, the previous release installed and used without ever picking a theme.
+- **Steps:**
+  1. Install the APK and open the app.
+  2. "Settings" ▸ "Theme": look at the list of ready-made themes; open the "OpenEmux" one's menu.
+  3. On the other phone (or after reinstalling the previous release), install the APK over it
+     and open the app.
+- **Expected:** 1: the app opens in the OpenEmux theme (near-black violet, yellow accent, violet
+  icons), the first boot included. 2: "OpenEmux" is selected and first among the ready-made
+  themes; it is read-only (Duplicate, no Edit or Delete). 3: the app keeps the look it had
+  (System); a theme the person had picked stays picked.
+- **Check:** `adb shell run-as com.openemux.mobile cat shared_prefs/openemux.xml` shows `theme`
+  `openemux` after 1 and `system` after 3; unit tests `ReadyThemesTest`, `ThemeSlotsTest`
+  (the new-install decision) in `openemux-android`.
+- **Restore:** pick the theme that was in use before.
+
 ### RT-1481 — Nord Light: the same mountains in daylight, dark text on Snow Storm
 - **Area:** Custom themes
 - **Mode:** AUTO-UI
