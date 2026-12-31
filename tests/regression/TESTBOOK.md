@@ -25251,7 +25251,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Expected:** 1: the window is in the OpenEmux theme (near-black violet, yellow accent); the
   "Theme" row says "OpenEmux". 2: the first click gives plain Light, the second goes back to
   OpenEmux (not plain Dark). 3: the first-boot window opens in the OpenEmux theme too.
-- **Check:** `grep -A3 '^ui:' $DEVBOX_HOME/.openemux/config.yaml` shows `theme: openemux`,
+- **Check:** `grep -E '^  theme(_light|_dark)?:' $DEVBOX_HOME/.openemux/config.yaml` shows `theme: openemux`,
   `theme_dark: openemux`, `theme_light: light` after step 1; suite file `tests/test_theme.py`
   (`test_a_new_install_starts_on_openemux`, `test_the_toggle_goes_from_openemux_to_light_and_back`),
   `tests/test_window.py` (`TheThemeButtonTests`).
