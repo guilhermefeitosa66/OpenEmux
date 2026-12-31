@@ -196,6 +196,14 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Wed Dec 30 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.32.0-1
+- Ships OpenEmux's own RetroArch build (1.22.2 with OpenEmux patches)
+- The in-game control bar no longer covers the game; DS/3DS fit above it
+- Settings changed inside RetroArch are kept per game, with Discard changes
+- Nintendo Wii and Pokemon Mini on the desktop
+- Big Picture redesigned; graphics settings per game for the 3D consoles
+- Quick controller setup for the console on screen
+
 * Mon Dec 28 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.31.0-1
 - New PlayStation 2 console icon
 - Big Picture's Recent page lists the last played first
