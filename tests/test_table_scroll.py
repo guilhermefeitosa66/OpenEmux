@@ -21,10 +21,12 @@ if HAVE_DISPLAY:
     from gi.repository import Adw, Gtk
 
     from openemux.core.library_view import (
+        TABLE_BADGES_WIDTH,
         TABLE_FIELDS,
         VIEW_MODE_CARTRIDGE,
         VIEW_MODE_LIST,
     )
+    from openemux.ui.rom_card import TITLE_GROUP
     from openemux.ui.scopes import ALL_CONSOLES_ID
 
 
@@ -99,7 +101,20 @@ class TheWindowKeepsItsWidthTests(WindowCase):
         rows = page.scroll.get_hadjustment()
         self.pump_until(lambda: rows.get_page_size() > 0)
         self.assertEqual(rows.get_upper(), rows.get_page_size())
-        self.assertEqual(page.header.get_size_request()[0], -1)
+        self.assertEqual(page.header.get_last_child().get_size_request()[0], TABLE_BADGES_WIDTH)
+
+    def test_scrolled_sideways_title_is_as_wide_in_the_header_as_in_the_rows(self):
+        self.table(TABLE_FIELDS)
+        page = self.win.pages.page_for("SFC")
+        rows = self.narrow(page)
+        rows.set_value(rows.get_upper() - rows.get_page_size())
+        cells = self.win.pages._column_groups[TITLE_GROUP].get_widgets()
+        self.pump_until(lambda: len({c.get_width() for c in cells if c.get_mapped()}) == 1)
+        mapped = [c for c in cells if c.get_mapped()]
+        self.assertGreater(len(mapped), 1)  # the header's and the rows'
+        self.assertEqual(len({c.get_width() for c in mapped}), 1)
+        # The room the rows have past their last column goes after the header's.
+        self.assertGreater(page.header.get_last_child().get_size_request()[0], TABLE_BADGES_WIDTH)
 
     def test_the_header_moved_on_its_own_moves_the_rows(self):
         self.table(TABLE_FIELDS)
