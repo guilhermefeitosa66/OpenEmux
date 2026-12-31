@@ -186,6 +186,38 @@ _KRONOS_SCALES = ["original", "2X", "4X", "8X"]
 _ANISOTROPY_NAMES = {"2x": "2x", "4x": "4x", "8x": "8x", "16x": "16x"}
 
 
+#: Citra's layouts, by our names (issue 1574): Citra and Citra 2018 have the
+#: layout and the screen swap Azahar has, under their own spellings.
+_CITRA_LAYOUTS = {
+    "default": ("Default Top-Bottom Screen", "Top"),
+    "side_by_side": ("Side by Side", "Top"),
+    "top_only": ("Single Screen Only", "Top"),
+    "bottom_only": ("Single Screen Only", "Bottom"),
+    "large_top": ("Large Screen, Small Screen", "Top"),
+    "large_bottom": ("Large Screen, Small Screen", "Bottom"),
+}
+
+
+def _citra_layout(prefix):
+    """The 3DS Screen layout of a Citra core whose options start ``prefix``.
+
+    Stored under our names, as Azahar's is, since the core has four layouts
+    and two of them are each two of ours; every value writes the swap too.
+    """
+    return CoreOption(
+        f"{prefix}_layout_option",
+        "core_options.ds_layout",
+        list(_CITRA_LAYOUTS),
+        "default",
+        value_label_keys=_layout_labels(*_CITRA_LAYOUTS),
+        writes={
+            value: {f"{prefix}_layout_option": layout, f"{prefix}_swap_screen": swap}
+            for value, (layout, swap) in _CITRA_LAYOUTS.items()
+        },
+        setting="screen_layout",
+    )
+
+
 #: Keyed on the core's filename stem, the way ``cores.config`` keys its
 #: per-console choices. Only cores whose options were verified are here: a
 #: core absent from this table simply has no Advanced group.
@@ -462,6 +494,12 @@ CORE_OPTIONS = {
             value_label_keys={"none": "graphics.value.off"},
         ),
     ],
+    # Citra and Citra 2018, the other 3DS cores the buildbot serves, which
+    # the console's picker lists by their .info (issue 1574): the layout
+    # only, read from the buildbot's citra_libretro.so and
+    # citra2018_libretro.so of 2026-12-30.
+    "citra": [_citra_layout("citra")],
+    "citra2018": [_citra_layout("citra2018")],
     # The Wii Remote's pointer (issue 1513): the right stick, absolute (the
     # core's default), or the mouse. dolphin takes one or the other, never
     # both. Key and values read from the buildbot's dolphin_libretro.so
@@ -524,6 +562,10 @@ CORE_OPTIONS = {
         ),
     ],
 }
+# DeSmuME 2015 declares DeSmuME's layout option with the same values, the six
+# of ours among them (its buildbot core of 2026-12-30), so it has the same
+# Screen layout (issue 1574). Its resolution option is not DeSmuME's.
+CORE_OPTIONS["desmume2015"] = [CORE_OPTIONS["desmume"][0]]
 
 
 #: Options OpenEmux sets on every launch unless the user picked another value
@@ -544,6 +586,12 @@ POINTER_DEFAULTS = {
     "desmume": {"NDS": {"desmume_pointer_type": ("touch", "mouse")}},
     "melonds": {"NDS": {"melonds_touch_mode": ("Touch", "Mouse")}},
     "azahar": {"N3DS": {"citra_enable_mouse_touchscreen": ("enabled", "enabled")}},
+    # The same for the DS and 3DS cores the console's picker also lists
+    # (issue 1574): DeSmuME 2015 has DeSmuME's two modes, and Citra's mouse
+    # touch, on by default, is spelled without "enable".
+    "desmume2015": {"NDS": {"desmume_pointer_type": ("touch", "mouse")}},
+    "citra": {"N3DS": {"citra_mouse_touchscreen": ("enabled", "enabled")}},
+    "citra2018": {"N3DS": {"citra2018_mouse_touchscreen": ("enabled", "enabled")}},
 }
 
 
@@ -559,6 +607,11 @@ OPTIONS_FOLDERS = {
     "desmume": "DeSmuME",
     "melonds": "melonDS",
     "azahar": "Azahar",
+    # Issue 1574: DeSmuME 2015 shares DeSmuME's keys, and Citra shares
+    # Azahar's (Citra 2018 has keys of its own, and a folder all the same).
+    "desmume2015": "DeSmuME 2015",
+    "citra": "Citra",
+    "citra2018": "Citra2018",
     # Every Wii and GameCube launch writes an options file (issue 1513), so
     # dolphin's own must always be found. The cores of the Graphics settings
     # (issue 1530) too, by the library name each reports

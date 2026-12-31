@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 from openemux.core import core_options
 from openemux.core.core_options import CoreOptionsStore
+from openemux.core.systems import get_runtime_core_candidates
 
 BEETLE = "mednafen_psx_hw_libretro.so"
 PPSSPP = "ppsspp_libretro.so"
@@ -470,6 +471,82 @@ class NintendoDsScreenLayoutTests(unittest.TestCase):
         self.assertEqual(core_options.options_folder(DESMUME), "DeSmuME")
         self.assertEqual(core_options.options_folder(MELONDS), "melonDS")
         self.assertIsNone(core_options.options_folder("gambatte_libretro.so"))
+
+
+#: The other DS and 3DS cores the buildbot serves for Linux, which the
+#: console's core picker lists by their .info (issue 1574): each keeps the
+#: in-game bar's layout button. melonDS DS (a list of layouts it steps through
+#: itself) and NooDS (an arrangement and a sizing, no large screen) have no
+#: six-layout option and are left out.
+LISTED_BY_INFO = {"NDS": ("desmume2015_libretro.so",), "N3DS": ("citra_libretro.so", "citra2018_libretro.so")}
+LEFT_OUT = {"NDS": ("melondsds_libretro.so", "noods_libretro.so")}
+
+
+class EveryDualScreenCoreHasALayoutTests(unittest.TestCase):
+    """Issue 1574: the 3DS bar had no layout button on Citra, because only
+    Azahar declared the option. Every core a DS or 3DS game can run on has it."""
+
+    def test_every_candidate_core_has_the_six_layouts(self):
+        for console in ("NDS", "N3DS"):
+            cores = list(get_runtime_core_candidates(console)) + list(LISTED_BY_INFO[console])
+            self.assertTrue(cores)
+            for core in cores:
+                with self.subTest(console=console, core=core):
+                    option = core_options.screen_layout_option(core, console)
+                    self.assertIsNotNone(option, f"{core} on {console} has no Screen layout")
+                    self.assertEqual(len(option.values), len(core_options.SCREEN_LAYOUTS))
+                    said = [core_options.value_label(v, option, lambda key: key) for v in option.values]
+                    self.assertEqual(said, [f"core_options.ds_layout.{n}" for n in core_options.SCREEN_LAYOUTS])
+                    # Each layout writes the core's own keys, and is read back as itself.
+                    for name, value in zip(core_options.SCREEN_LAYOUTS, option.values):
+                        writes = core_options.layout_writes(option, name)
+                        self.assertTrue(set(writes) <= core_options.option_keys(option))
+                        self.assertEqual(core_options.collapse(option, writes), value)
+                    self.assertTrue(core_options.has_launch_defaults(core, console))
+                    self.assertIsNotNone(core_options.options_folder(core))
+
+    def test_the_cores_without_six_layouts_get_no_button(self):
+        for console, cores in LEFT_OUT.items():
+            for core in cores:
+                self.assertIsNone(core_options.screen_layout_option(core, console))
+
+    def test_citra_writes_its_own_layout_and_swap(self):
+        citra = core_options.screen_layout_option("citra_libretro.so", "N3DS")
+        self.assertEqual(citra.key, "citra_layout_option")
+        self.assertEqual(citra.default, "default")
+        self.assertEqual(core_options.layout_writes(citra, "large_bottom"), {
+            "citra_layout_option": "Large Screen, Small Screen", "citra_swap_screen": "Bottom"})
+        self.assertEqual(core_options.layout_writes(citra, "top_only"), {
+            "citra_layout_option": "Single Screen Only", "citra_swap_screen": "Top"})
+        self.assertEqual(
+            core_options.expand("citra_libretro.so", {"citra_layout_option": "side_by_side"}, "N3DS"),
+            {"citra_layout_option": "Side by Side", "citra_swap_screen": "Top"},
+        )
+        # Azahar's stored names mean the same layout on Citra: a console's
+        # choice survives switching between the two.
+        azahar = core_options.screen_layout_option("azahar_libretro.so", "N3DS")
+        self.assertEqual(citra.values, azahar.values)
+        self.assertEqual(core_options.options_folder("citra_libretro.so"), "Citra")
+        self.assertEqual(
+            core_options.launch_defaults("citra_libretro.so", "N3DS", {}), {"citra_mouse_touchscreen": "enabled"})
+        self.assertEqual(core_options.launch_defaults(
+            "citra_libretro.so", "N3DS", {"citra_mouse_touchscreen": "disabled"}), {})
+
+    def test_citra_2018_has_keys_of_its_own(self):
+        option = core_options.screen_layout_option("citra2018_libretro.so", "N3DS")
+        self.assertEqual(core_options.option_keys(option), {"citra2018_layout_option", "citra2018_swap_screen"})
+        self.assertEqual(core_options.layout_writes(option, "top_bottom"), {
+            "citra2018_layout_option": "Default Top-Bottom Screen", "citra2018_swap_screen": "Top"})
+        self.assertEqual(core_options.options_folder("citra2018_libretro.so"), "Citra2018")
+
+    def test_desmume_2015_has_desmumes_layout(self):
+        self.assertIs(
+            core_options.screen_layout_option("desmume2015_libretro.so", "NDS"),
+            core_options.screen_layout_option(DESMUME, "NDS"),
+        )
+        self.assertEqual(core_options.options_folder("desmume2015_libretro.so"), "DeSmuME 2015")
+        self.assertEqual(
+            core_options.launch_defaults("desmume2015_libretro.so", "NDS", {}), {"desmume_pointer_type": "touch"})
 
 
 class NintendoDsTouchscreenTests(unittest.TestCase):
