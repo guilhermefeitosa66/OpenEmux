@@ -3378,6 +3378,13 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/table-narrow.webp": {
+   "generator": "gallery",
+   "scene": "desktop/table-narrow",
+   "state": "scrolled sideways",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/table-view.light.webp": {
    "generator": "gallery",
    "scene": "desktop/table-view",

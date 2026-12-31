@@ -35194,3 +35194,44 @@ used, so these are `MANUAL`; the logic is covered by `./gradlew testDebugUnitTes
   Game Boy Advance: no such button.
 - **Check:** `make devbox-shot` of each. Suite: `tests/test_quick_controls.py`
   (`test_the_screen_layout_switch_shows_where_the_console_lists_it`).
+
+## Desktop — Table view in a narrow window (issue 1596)
+
+### RT-3105 — Many Table columns never widen the window or cut the header bar
+- **Area:** Library — Table view
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app (X11, then again with `WAYLAND=1`), English, on the demo
+  library; View mode "Table"; under "Columns" every column ticked.
+- **Steps:**
+  1. Open "Super Nintendo" with the window 1000 px wide (`make devbox-res RES=1000x720`).
+  2. Open "All".
+  3. Switch the View mode to "Cartridge Grid" and narrow the window step by step down to 520 px,
+     noting the width where the header bar's last button starts being cut; switch back to
+     "Table" and do the same.
+- **Expected:** 1 and 2: the header bar shows every button, from the controller button to the
+  settings button, and the window title is centred over the content; the Table's last columns are
+  out of view, not squeezed. 3: the header bar is cut at the same width in "Table" as in
+  "Cartridge Grid" (below about 540 px both are cut by the window's known Gap D-19), never earlier.
+- **Check:** `make devbox-shot` after each step; suite file `tests/test_table_scroll.py`
+  (`test_every_column_on_does_not_widen_the_page`,
+  `test_the_content_pane_is_as_narrow_as_in_cartridge_mode`).
+- **Restore:** "Columns" back to the defaults; View mode back to "Cartridge Grid".
+
+### RT-3106 — A Table wider than the window scrolls sideways, header and rows together
+- **Area:** Library — Table view
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-3105, the window 1000 px wide, on "Super Nintendo".
+- **Steps:**
+  1. Move the pointer over the rows and to the bottom of the page; drag the horizontal scrollbar
+     to its end (or scroll sideways with a touchpad or Shift and the wheel).
+  2. Scroll back to the start; press Tab until a column header out of view takes the focus.
+  3. Do steps 1 and 2 on "All".
+  4. Untick every column but "Region" and widen the window to 1400 px.
+- **Expected:** 1: a horizontal scrollbar at the bottom of the rows; at its end the last column
+  ("Base ROM version") shows whole, and every column header stays over its column, dividers
+  included, while scrolling and at the end. 2: the rows scroll with the header to the focused
+  column header. 3: the same on the grouped page, the console headings scrolling with the rows.
+  4: no horizontal scrollbar, and the Table looks as it did before issue 1596.
+- **Check:** `make devbox-shot` after each step; suite file `tests/test_table_scroll.py`;
+  gallery scene `desktop/table-narrow`.
+- **Restore:** as RT-3105.

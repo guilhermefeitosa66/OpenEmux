@@ -124,6 +124,15 @@ class TheWindowKeepsItsWidthTests(WindowCase):
         header.set_value(40)
         self.assertEqual(rows.get_value(), header.get_value())
 
+    def test_a_column_header_taking_the_focus_brings_the_rows_along(self):
+        self.table(TABLE_FIELDS)
+        page = self.win.pages.page_for("SFC")
+        rows = self.narrow(page)
+        page.columns.get_last_child().button.grab_focus()
+        self.pump_until(lambda: rows.get_value() > 0)
+        self.assertGreater(rows.get_value(), 0)
+        self.assertEqual(page.header_scroll.get_hadjustment().get_value(), rows.get_value())
+
     def test_the_header_follows_only_in_the_table(self):
         self.win._apply_view_mode(VIEW_MODE_CARTRIDGE)
         self.win._reload_current_page()
