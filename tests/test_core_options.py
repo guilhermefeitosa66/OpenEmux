@@ -918,7 +918,7 @@ class EveryDsCoreScreenLayoutTests(unittest.TestCase):
         self.assertEqual(option.default, "top_bottom")
         self.assertEqual(option.setting, "screen_layout")
         expected = {
-            "top_bottom": ("Vertical", "Even"),
+            "top_bottom": ("Automatic", "Even"),
             "side_by_side": ("Horizontal", "Even"),
             "top_only": ("Single Screen", "Even"),
             "bottom_only": ("Single Screen", "Enlarge Bottom"),
@@ -952,10 +952,18 @@ class EveryDsCoreScreenLayoutTests(unittest.TestCase):
 
     def test_noods_own_layouts_collapse_to_none(self):
         option = core_options.screen_layout_option(self.NOODS, "NDS")
-        # Its default, and a sizing with no arrangement of ours, set in RetroArch's menu.
-        self.assertIsNone(core_options.collapse(option, {"noods_screenArrangement": "Automatic"}))
+        # A pair of its own, set in RetroArch's menu, is none of ours.
+        self.assertIsNone(core_options.collapse(option, {"noods_screenArrangement": "Vertical"}))
         self.assertIsNone(core_options.collapse(
             option, {"noods_screenArrangement": "Vertical", "noods_screenSizing": "Enlarge Top"}))
+
+    def test_noods_own_defaults_are_top_and_bottom_and_never_written(self):
+        # The .opt RetroArch writes holds the core's defaults: read back as
+        # "Top and bottom", which sanitize then drops, as every core's default.
+        option = core_options.screen_layout_option(self.NOODS, "NDS")
+        defaults = {"noods_screenArrangement": "Automatic", "noods_screenSizing": "Even"}
+        self.assertEqual(core_options.collapse(option, defaults), "top_bottom")
+        self.assertEqual(core_options.sanitize(self.NOODS, {"noods_screenArrangement": "top_bottom"}, "NDS"), {})
 
     def test_a_noods_layout_expands_to_both_keys(self):
         self.assertEqual(

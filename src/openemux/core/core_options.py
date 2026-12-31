@@ -187,7 +187,9 @@ _ANISOTROPY_NAMES = {"2x": "2x", "4x": "4x", "8x": "8x", "16x": "16x"}
 
 #: NooDS's layouts, by our names (issue 1587): its arrangement and sizing.
 _NOODS_LAYOUTS = {
-    "top_bottom": ("Vertical", "Even"),
+    # The core's own default pair, so the default OpenEmux never writes is
+    # what the core runs: vertical, unless the user rotated the screens.
+    "top_bottom": ("Automatic", "Even"),
     "side_by_side": ("Horizontal", "Even"),
     "top_only": ("Single Screen", "Even"),
     "bottom_only": ("Single Screen", "Enlarge Bottom"),
@@ -454,8 +456,10 @@ CORE_OPTIONS = {
     # and its horizontal arrangement with one screen enlarged is the other
     # cores' large layout. Stored under our names, as Azahar's is, and every
     # value writes both keys: stepping on from "Enlarge Bottom" must not keep
-    # it. Its own default, "Automatic", is vertical unless the screens are
-    # rotated. Read from libretro-noods' src/libretro/libretro.cpp (the
+    # it. "Top and bottom" is its own default, "Automatic" (vertical unless
+    # the screens are rotated): a default is never written, so it must be
+    # the core's, or Graphics would say one layout while the game shows
+    # another (issue 1587 review). Read from libretro-noods' src/libretro/libretro.cpp (the
     # buildbot's recipe) and the buildbot's noods_libretro.so of 2026-12-30.
     "noods": [
         CoreOption(
