@@ -1,0 +1,146 @@
+"""The Table scrolls sideways instead of widening the window (issue 1596).
+
+The Table's header row used to sit outside the page's scroller, so the sum of
+its columns was the page's minimum width: with many columns on, the window's
+content became wider than the window, GTK clipped it -- the header bar's
+buttons on the right first -- and the last columns could not be reached. The
+header now scrolls sideways with the rows, and the rows' scroller shows a
+horizontal scrollbar when the columns do not fit.
+"""
+
+import unittest
+
+from tests.gtk_display import HAVE_DISPLAY, needs_display
+from tests.window_harness import WindowCase
+
+if HAVE_DISPLAY:
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw, Gtk
+
+    from openemux.core.library_view import (
+        TABLE_FIELDS,
+        VIEW_MODE_CARTRIDGE,
+        VIEW_MODE_LIST,
+    )
+    from openemux.ui.scopes import ALL_CONSOLES_ID
+
+
+def _min_width(widget):
+    return widget.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
+
+
+@needs_display
+class TheWindowKeepsItsWidthTests(WindowCase):
+    def table(self, columns, console="SFC"):
+        self.win.config_manager.set_table_columns(list(columns))
+        self.win._apply_view_mode(VIEW_MODE_LIST)
+        self.win._reload_current_page()
+        return self.show_with_cards(console)
+
+    def narrow(self, page, width=600):
+        """Shrink the window and wait for the rows to scroll sideways."""
+        self.win.set_default_size(width, 600)
+        self.pump_until(lambda: 0 < self.win.get_width() <= width)
+        rows = page.scroll.get_hadjustment()
+        self.pump_until(lambda: rows.get_upper() > rows.get_page_size() > 0)
+        return rows
+
+    def test_every_column_on_does_not_widen_the_page(self):
+        self.table(())
+        page = self.win.pages.page_for("SFC")
+        few = _min_width(page)
+        self.table(TABLE_FIELDS)
+        # The columns really are wider than the page is allowed to ask for.
+        self.assertGreater(_min_width(page.header), few)
+        self.assertEqual(_min_width(page), few)
+
+    def test_the_page_is_as_narrow_as_in_cartridge_mode(self):
+        self.win._apply_view_mode(VIEW_MODE_CARTRIDGE)
+        self.win._reload_current_page()
+        self.show_with_cards("SFC")
+        cartridge = _min_width(self.win.pages.page_for("SFC"))
+        self.table(TABLE_FIELDS)
+        self.assertLessEqual(_min_width(self.win.pages.page_for("SFC")), cartridge)
+
+    def test_the_content_pane_is_as_narrow_as_in_cartridge_mode(self):
+        # The header bar shares the content pane with the page: a page wider
+        # than the window widened the pane, and the bar's end buttons were cut.
+        self.win._apply_view_mode(VIEW_MODE_CARTRIDGE)
+        self.win._reload_current_page()
+        self.show_with_cards("SFC")
+        pane = self.win.window_title.get_ancestor(Adw.NavigationPage)
+        cartridge = _min_width(pane)
+        self.table(TABLE_FIELDS)
+        self.assertEqual(_min_width(pane), cartridge)
+
+    def test_a_narrow_window_scrolls_the_header_with_the_rows(self):
+        self.table(TABLE_FIELDS)
+        page = self.win.pages.page_for("SFC")
+        rows = self.narrow(page)
+        header = page.header_scroll.get_hadjustment()
+        rows.set_value(rows.get_upper() - rows.get_page_size())
+        self.assertGreater(rows.get_value(), 0)
+        self.assertEqual(header.get_value(), rows.get_value())
+        # The same range: at the rows' end the header is at its own end too.
+        self.pump()
+        self.assertEqual(
+            header.get_upper() - header.get_page_size(),
+            rows.get_upper() - rows.get_page_size(),
+        )
+
+    def test_a_window_wide_enough_has_no_sideways_scroll(self):
+        self.table(("region",))
+        page = self.win.pages.page_for("SFC")
+        self.win.set_default_size(1400, 800)
+        self.pump_until(lambda: self.win.get_width() >= 1400)
+        rows = page.scroll.get_hadjustment()
+        self.pump_until(lambda: rows.get_page_size() > 0)
+        self.assertEqual(rows.get_upper(), rows.get_page_size())
+        self.assertEqual(page.header.get_size_request()[0], -1)
+
+    def test_the_header_moved_on_its_own_moves_the_rows(self):
+        self.table(TABLE_FIELDS)
+        page = self.win.pages.page_for("SFC")
+        rows = self.narrow(page)
+        header = page.header_scroll.get_hadjustment()
+        header.set_value(40)
+        self.assertEqual(rows.get_value(), header.get_value())
+
+    def test_the_header_follows_only_in_the_table(self):
+        self.win._apply_view_mode(VIEW_MODE_CARTRIDGE)
+        self.win._reload_current_page()
+        self.show_with_cards("SFC")
+        page = self.win.pages.page_for("SFC")
+        self.assertFalse(page.header_scroll.get_visible())
+        self.table(TABLE_FIELDS)
+        self.assertTrue(page.header_scroll.get_visible())
+
+    def test_a_grouped_page_scrolls_sideways_too(self):
+        self.win.config_manager.set_table_columns(list(TABLE_FIELDS))
+        self.win._apply_view_mode(VIEW_MODE_LIST)
+        self.win.sidebar.select(ALL_CONSOLES_ID)
+        self.show()
+        page = self.win.pages.page_for(ALL_CONSOLES_ID)
+        rows = self.narrow(page)
+        rows.set_value(rows.get_upper() - rows.get_page_size())
+        body = page.scroll.get_child()
+        grid = body.grids()[0]
+
+        def left():
+            return grid.compute_bounds(body)[1].get_x()
+
+        self.pump_until(lambda: left() < 0)
+        ok, bounds = grid.compute_bounds(body)
+        self.assertTrue(ok)
+        # Allocated scrolled sideways, its margins outside its bounds.
+        self.assertEqual(bounds.get_x(), grid.get_margin_start() - rows.get_value())
+        self.assertEqual(
+            bounds.get_x() + bounds.get_width() + grid.get_margin_end(), body.get_width()
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
